@@ -1,0 +1,11 @@
+{
+  "orders": 2400,
+  "merchants": 40,
+  "gmv_vnd": 1572463000,
+  "practice_rows": 50,
+  "practice_net_matches": 50,
+  "practice_date_matches": 50,
+  "practice_exact_matches": 50,
+  "in_transit_count": 219,
+  "in_transit_contractual_net_vnd": 125672038
+}
