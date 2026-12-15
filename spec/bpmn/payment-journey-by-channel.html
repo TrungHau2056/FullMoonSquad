@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Merchant payment journey: As-Is and To-Be flows by channel</title>
+<style>
+:root{box-sizing:border-box;color-scheme:light;--bg:#fff;--tx:#2C2C2A;--mu:#5F5E5A;--ln:#5F5E5A;--l1:#F1EFE8;--l2:#FAFAF7;--lb:#D3D1C7;--pf:#E6F1FB;--ps:#185FA5;--pt:#0C447C;--df:#FAEEDA;--ds:#854F0B;--dt:#633806;--tf:#E1F5EE;--ts:#0F6E56;--tt:#085041;--cf:#EEEDFE;--cs:#534AB7;--ct:#3C3489;--rd:#A32D2D}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#1a1a19;--tx:#F1EFE8;--mu:#B4B2A9;--ln:#B4B2A9;--l1:#2A2A28;--l2:#232322;--lb:#444441;--pf:#0C447C;--ps:#85B7EB;--pt:#B5D4F4;--df:#633806;--ds:#EF9F27;--dt:#FAC775;--tf:#085041;--ts:#5DCAA5;--tt:#9FE1CB;--cf:#3C3489;--cs:#AFA9EC;--ct:#CECBF6;--rd:#F09595}}
+body{margin:0;padding:16px;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1{font-size:20px;margin:0 0 4px;font-weight:600}h2{font-size:16px;margin:0 0 4px;font-weight:600}
+.sub{margin:0 0 12px;color:var(--mu)}
+nav{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}
+nav button{font:inherit;border:1px solid var(--lb);background:var(--l2);color:var(--tx);border-radius:16px;padding:4px 12px;cursor:pointer}
+nav button[aria-pressed="true"]{background:var(--pf);border-color:var(--ps);color:var(--pt);font-weight:600}
+nav button .soon{color:var(--mu);font-weight:400;font-size:12px}
+nav .lbl{color:var(--mu);margin-right:4px;font-size:13px}
+.wrap{overflow-x:auto;margin-top:8px}svg{display:block;width:100%;min-width:1520px;height:auto}
+svg text{font:12px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;fill:var(--tx)}
+.l0{fill:var(--l1)}.l1{fill:var(--l2)}.lb{fill:var(--lb)}.lnk{stroke:var(--lb);fill:none}
+.p{fill:var(--pf);stroke:var(--ps)}.d{fill:var(--df);stroke:var(--ds)}.t{fill:var(--tf);stroke:var(--ts)}.c{fill:var(--cf);stroke:var(--cs)}
+svg text.tp{fill:var(--pt)}svg text.td{fill:var(--dt)}svg text.tt{fill:var(--tt)}svg text.tc{fill:var(--ct)}svg text.m{fill:var(--mu);font-size:11px}
+.e{stroke:var(--ln);stroke-width:1.5;fill:none}.pn{fill:var(--rd)}svg text.pnt{fill:var(--bg);font-weight:600;font-size:11px}
+.strip{fill:var(--l1);stroke:var(--lb)}.w{font-weight:500}svg text.ps{font-size:11.5px}
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:14px}
+.facts div{background:var(--l2);border:1px solid var(--lb);border-radius:8px;padding:10px 12px}
+.facts h3{font-size:13px;margin:0 0 4px;font-weight:600}.facts p,.facts ul{margin:0;font-size:13px;color:var(--tx)}.facts ul{padding-left:18px}
+code{font-size:12px;background:var(--l1);padding:0 3px;border-radius:3px}
+.empty{border:1px dashed var(--lb);border-radius:8px;padding:40px;text-align:center;color:var(--mu);margin-top:8px}
+.scope{font-size:13px;color:var(--mu);margin:4px 0 0}
+</style></head><body>
+<h1>Merchant payment journey by channel</h1>
+<p class="sub">Order-to-cash in 8 stages (case study Appendix C), drawn per collection channel. Pick a channel and a view.</p>
+<nav id="views"><span class="lbl">View</span></nav>
+<nav id="channels"><span class="lbl">Channel</span></nav>
+<section id="out"></section>
+
+<script>
+/* ---------- Generic swimlane renderer: one spec per channel and view ---------- */
+const STAGES=['Sell and collect','Daily close','Reconcile','Detect differences','Find the cause','Remediate','Track and close','Report and tax'];
+const NS='http://www.w3.org/2000/svg';
+function drawFlow(spec){
+  const LH=84,TOP=54,nL=spec.lanes.length,BOT=TOP+nL*LH,H=BOT+150;
+  const S=document.createElementNS(NS,'svg');S.setAttribute('viewBox',`0 0 1520 ${H}`);S.setAttribute('role','img');S.setAttribute('aria-label',spec.aria);
+  const X=c=>215+c*165,Y=l=>TOP+LH/2+l*LH,A={};
+  function el(t,a,x){const e=document.createElementNS(NS,t);for(const k in a)e.setAttribute(k,a[k]);if(x!=null)e.textContent=x;S.appendChild(e);return e}
+  const df=document.createElementNS(NS,'defs');df.innerHTML='<marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M1 1L9 5L1 9Z" style="fill:var(--ln)"/></marker>';S.appendChild(df);
+  spec.lanes.forEach((n,i)=>{const y=TOP+i*LH;el('rect',{x:0,y,width:1520,height:LH,class:'l'+(i%2)});el('rect',{x:0,y,width:130,height:LH,class:'lb'});n.forEach((s,k)=>el('text',{x:12,y:y+LH/2+(k-(n.length-1)/2)*16,'dominant-baseline':'central',class:'w',style:'font-size:13px'},s))});
+  STAGES.forEach((s,c)=>{el('rect',{x:X(c)-80,y:8,width:160,height:38,rx:6,class:'lb'});el('text',{x:X(c),y:27,'text-anchor':'middle','dominant-baseline':'central',class:'w'},(c+1)+'. '+s);if(c<7)el('line',{x1:X(c)+82.5,x2:X(c)+82.5,y1:TOP,y2:BOT,class:'lnk','stroke-dasharray':'3 4'})});
+  function N(id,c,l,t,ln,pain){const x=X(c),y=Y(l);A[id]={x,y,h:t=='d'?75:71,v:t=='d'?30:25,b:t=='c'?19:(t=='d'?30:25)};
+    if(t=='d')el('polygon',{points:`${x},${y-30} ${x+75},${y} ${x},${y+30} ${x-75},${y}`,class:'d'});
+    else if(t=='c'){const b=y+19;el('path',{d:`M${x-71},${y-25}H${x+71}V${b}Q${x+35.5},${b+10} ${x},${b}T${x-71},${b}Z`,class:'c'})}
+    else el('rect',{x:x-71,y:y-25,width:142,height:50,rx:t=='t'?25:6,class:t});
+    const off=t=='c'?-3:0;
+    ln.forEach((s,i)=>el('text',{x,y:y+off+(i-(ln.length-1)/2)*14.5,'text-anchor':'middle','dominant-baseline':'central',class:'t'+t},s));
+    if(pain){const px=t=='d'?x-52:x-68,py=t=='d'?y-24:y-27;el('circle',{cx:px,cy:py,r:9,class:'pn'});el('text',{x:px,y:py,'text-anchor':'middle','dominant-baseline':'central',class:'pnt'},pain)}}
+  spec.nodes.forEach(n=>N(...n));
+  const g={X,Y,A,
+    R:i=>[A[i].x+A[i].h,A[i].y],L:i=>[A[i].x-A[i].h,A[i].y],T:i=>[A[i].x,A[i].y-A[i].v],B:i=>[A[i].x,A[i].y+A[i].b],
+    E:d=>el('path',{d,class:'e','marker-end':'url(#ar)'}),Q:d=>el('path',{d,class:'e'}),
+    txt:(x,y,s,anchor)=>el('text',{x,y,'text-anchor':anchor||'middle',class:'m'},s)};
+  g.H=(a,b)=>`M${a[0]},${a[1]}L${b[0]},${b[1]}`;
+  spec.edges(g);
+  const LY=BOT+22,lg=(sh,tx,x)=>{el(...sh);el('text',{x:x+36,y:LY,'dominant-baseline':'central'},tx)};
+  lg(['rect',{x:30,y:LY-8,width:28,height:16,rx:8,class:'t'}],'Start / end',30);
+  lg(['rect',{x:170,y:LY-8,width:28,height:16,rx:3,class:'p'}],'Process or action',170);
+  lg(['polygon',{points:`364,${LY-9} 378,${LY} 364,${LY+9} 350,${LY}`,class:'d'}],'Decision',350);
+  lg(['path',{d:`M480,${LY-8}H508V${LY+6}Q501,${LY+12} 494,${LY+6}T480,${LY+6}Z`,class:'c'}],'Document or data',480);
+  el('circle',{cx:688,cy:LY,r:8,class:'pn'});el('text',{x:704,y:LY,'dominant-baseline':'central'},'Difficulty at this stage (see below)');
+  const SY=BOT+42;el('rect',{x:20,y:SY,width:1480,height:100,rx:8,class:'strip'});
+  el('text',{x:36,y:SY+19,class:'w',style:'font-size:13px'},'Difficulties today, by stage');
+  spec.pains.forEach((p,i)=>{const x=36+i*185;el('circle',{cx:x+9,cy:SY+35,r:9,class:'pn'});el('text',{x:x+9,y:SY+35,'text-anchor':'middle','dominant-baseline':'central',class:'pnt'},i+1);p.forEach((s,k)=>el('text',{x:x+24,y:SY+35+k*14,'dominant-baseline':'central',class:'ps'},s))});
+  return S;
+}
+
+/* ---------- Channel specs ---------- */
+const FLOWS={asis:{},tobe:{}};
+
+/* CARDS, As-Is: card-present payment on a terminal at the counter */
+FLOWS.asis.cards={
+  title:'Cards: As-Is process flow (current state)',
+  scope:'Scope: card-present payments on a card terminal at the counter (POS channel, method CARD). Online card checkout is drawn in the Website flow.',
+  aria:'Swimlane diagram of the as-is card payment journey in eight stages with eight numbered difficulties',
+  lanes:[['Customer','(cardholder)'],['Merchant','cashier'],['Merchant owner','and accountant'],['Tax','authority'],["Merchant's","bank account"],['Acquirer or','card gateway'],['Card scheme','and issuer']],
+  nodes:[
+    ['c0',0,0,'t',['Pays by card:','tap, chip or swipe']],
+    ['s0',0,1,'p',['Enters order in POS,','types amount into','card terminal'],1],
+    ['a0',0,5,'p',['Authorises, captures;','fee set by domestic','or intl card rail']],
+    ['i0',0,6,'p',['Issuer approves and','debits cardholder']],
+    ['s1',1,1,'p',['Closes terminal batch,','keeps paper slips']],
+    ['f1',1,2,'p',['Owner checks bank','app: card sales','not credited yet'],2],
+    ['b1',1,4,'p',['T+2: one net credit','per batch on the','bank statement']],
+    ['a1',1,5,'c',['T+2 settlement file:','one net lump sum']],
+    ['f2',2,2,'p',['Accountant matches','orders, slips, file','and bank in Excel'],3],
+    ['d3',3,2,'d',['Sales = payout','+ fees?'],4],
+    ['b3',3,4,'c',['Statement shows a','CHARGEBACK debit']],
+    ['a3',3,5,'p',['Debits merchant,','asks for documents']],
+    ['i3',3,6,'p',['Cardholder disputes;','issuer raises','chargeback']],
+    ['s4',4,1,'p',['Searches paper slips','and approval codes']],
+    ['f4',4,2,'p',['Calls acquirer','hotline or RM with','transaction details'],5],
+    ['a4',4,5,'p',['Looks up the','transaction, answers','days later']],
+    ['s5',5,1,'p',['Voids or refunds on','terminal; POS order','left unchanged']],
+    ['f5',5,2,'p',['E-mails evidence,','fee claims and','refund requests'],6],
+    ['a5',5,5,'p',['Reviews claim, sends','chargeback reply','to the scheme']],
+    ['i5',5,6,'p',['Scheme and issuer','decide the dispute']],
+    ['f6',6,2,'p',['Chases open claims','and deadlines in','notebook or Excel'],7],
+    ['b6',6,4,'p',['Re-credit (if won)','on bank statement']],
+    ['a6',6,5,'p',['Sends outcome:','re-credit if won,','debit kept if lost']],
+    ['f7',7,2,'p',['Books revenue gross','from POS, issues','e-invoices'],8],
+    ['t7',7,3,'t',['Tax and VAT','returns submitted']]
+  ],
+  edges:({X,Y,R,L,T,B,E,Q,H,txt})=>{
+    // 1. Sell and collect
+    E(H(B('c0'),T('s0')));
+    E(`M${X(0)},${Y(1)+25}V${Y(5)-25}`);txt(X(0)+6,Y(3)+4,'card data','start');
+    E(H(B('a0'),T('i0')));
+    // 2. Daily close
+    E(H(R('s0'),L('s1')));E(H(B('s1'),T('f1')));E(H(R('a0'),L('a1')));
+    E(H(T('a1'),B('b1')));txt(X(1)+6,Y(4)+40,'pays net','start');
+    // 3. Reconcile: slips, bank statement and settlement file all reach the accountant
+    Q(`M${R('a1')[0]},${Y(5)}H${X(1)+80}V${Y(2)}`);Q(`M${R('b1')[0]},${Y(4)}H${X(1)+80}`);
+    E(`M${R('f1')[0]},${Y(2)}H${L('f2')[0]}`);
+    E(H(R('f2'),L('d3')));
+    // 4. Detect differences
+    E(`M${X(3)},${Y(2)-30}V${Y(1)-36}H${X(7)}V${Y(2)-25}`);txt(X(3)+8,Y(1)-22,'Yes: no action','start');
+    E(H(R('d3'),L('f4')));txt(X(3)+84,Y(2)+15,'No');
+    E(H(T('i3'),B('a3')));E(H(T('a3'),B('b3')));
+    E(`M${R('b3')[0]},${Y(4)}H${X(4)-40}V${Y(2)+25}`);txt(X(3)+78,Y(4)+16,'found late','start');
+    // 5. Find the cause
+    E(H(T('f4'),B('s4')));E(H(B('f4'),T('a4')));
+    E(H(R('f4'),L('f5')));
+    // 6. Remediate
+    E(H(T('f5'),B('s5')));E(H(B('f5'),T('a5')));E(H(B('a5'),T('i5')));
+    E(H(R('f5'),L('f6')));
+    // 7. Track and close
+    E(`M${R('i5')[0]},${Y(6)}H${X(6)}V${Y(5)+25}`);
+    E(H(T('a6'),B('b6')));E(H(T('b6'),B('f6')));
+    E(H(R('f6'),L('f7')));
+    // 8. Report and tax
+    E(H(B('f7'),T('t7')));
+  },
+  pains:[
+    ['Terminal is separate from','POS: amount typed by','hand, slip has no','order number'],
+    ['Batch total proves only','the terminal; money','arrives T+2, so nothing','to check the same day'],
+    ['Payout is a net lump sum;','fee differs for domestic','and intl cards and','changes by contract date'],
+    ['T+2 money in transit','looks missing; fee','overcharges unseen when','books copy the payout'],
+    ['Acquirer needs the txn','ID and approval code;','the cashier may not','have kept the slip'],
+    ['Dispute evidence (slip,','invoice, delivery proof)','collected by hand','against a deadline'],
+    ['Missed chargeback','deadline = money lost;','cases closed on reply,','not on re-credit'],
+    ['Fees, refunds and','chargebacks not booked,','so revenue and VAT','are overstated']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Cardholder, cashier, owner and accountant, the acquirer or card gateway (the bank as acquirer in real life; <code>ONEPAY</code> in the sandbox), the card scheme (Visa, Mastercard, NAPAS) and the issuing bank.</p></div>
+   <div><h3>Money path and timing</h3><p>Captured at the counter, batched by the acquirer, paid as one net credit per batch. Sandbox contract: T+2 business days, cut-off 17:00, plus 1 day of grace before a payout counts as late.</p></div>
+   <div><h3>Fees to check</h3><p>Processing fee on what the customer paid: domestic rail 1.76%, international rail 2.75% in the sandbox contracts. The rail is the one whose fee matches the fee actually charged, otherwise domestic.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>POS order (sales software)</li><li>Terminal slip and batch report</li><li>Acquirer settlement file (portal or e-mail)</li><li>Bank statement line <code>PAYOUT …</code> or <code>CHARGEBACK …</code></li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>IN_TRANSIT</code> (no action), <code>FEE_OVERCHARGE</code>, <code>FEE_NOT_ACCRUED</code>, <code>SETTLEMENT_LATE</code>, <code>PROVIDER_HOLD</code>, <code>CHARGEBACK</code>, <code>REFUND_NOT_SYNCED</code>, <code>DUPLICATE_CAPTURE</code>, <code>FALSE_PAYMENT_SUCCESS</code>, <code>ORDER_MAPPING_ERROR</code>.</p></div>
+   <div><h3>In the dataset</h3><p>196 card payments at the counter across 33 merchants (73 more on websites), 2 held by the provider, and 15 chargeback debits on bank statements.</p></div>`
+};
+
+/* ---------- Shared layout for channels paid out by a third party ----------
+   Lanes: 0 customer, 1 merchant ops, 2 owner/accountant, 3 tax, 4 merchant bank, 5 third party.
+   n = node texts by id; optional ids (b3, s4, s5) are skipped when absent. */
+function stdFlow(o){
+  const n=o.n,P=[1,2,3,4,5,6,7,8];
+  const nodes=[
+    ['c0',0,0,'t',n.c0],['s0',0,1,'p',n.s0,1],['x0',0,5,'p',n.x0],
+    ['s1',1,1,'p',n.s1],['f1',1,2,'p',n.f1,2],['b1',1,4,'p',n.b1],['x1',1,5,'c',n.x1],
+    ['f2',2,2,'p',n.f2,3],['d3',3,2,'d',n.d3,4],
+    ['f4',4,2,'p',n.f4,5],['x4',4,5,'p',n.x4],
+    ['f5',5,2,'p',n.f5,6],['x5',5,5,'p',n.x5],
+    ['f6',6,2,'p',n.f6,7],['b6',6,4,'p',n.b6],['x6',6,5,'p',n.x6],
+    ['f7',7,2,'p',n.f7,8],['t7',7,3,'t',n.t7||['Tax and VAT','returns submitted']]];
+  if(n.b3)nodes.push(['b3',3,4,'c',n.b3]);
+  if(n.s4)nodes.push(['s4',4,1,'p',n.s4]);
+  if(n.s5)nodes.push(['s5',5,1,'p',n.s5]);
+  return {title:o.title,scope:o.scope,aria:o.aria,pains:o.pains,facts:o.facts,
+    lanes:[o.lanes[0],o.lanes[1],['Merchant owner','and accountant'],['Tax','authority'],["Merchant's","bank account"],o.lanes[2]],
+    nodes,
+    edges:({X,Y,R,L,T,B,E,Q,H,txt})=>{
+      E(H(B('c0'),T('s0')));
+      E(`M${X(0)},${Y(1)+25}V${Y(5)-25}`);txt(X(0)+6,Y(3)+4,o.e.x0,'start');
+      E(H(R('s0'),L('s1')));E(H(B('s1'),T('f1')));E(H(R('x0'),L('x1')));
+      E(H(T('x1'),B('b1')));txt(X(1)+6,Y(4)+40,o.e.b1||'pays net','start');
+      Q(`M${R('x1')[0]},${Y(5)}H${X(1)+80}V${Y(2)}`);Q(`M${R('b1')[0]},${Y(4)}H${X(1)+80}`);
+      E(`M${R('f1')[0]},${Y(2)}H${L('f2')[0]}`);E(H(R('f2'),L('d3')));
+      E(`M${X(3)},${Y(2)-30}V${Y(1)-36}H${X(7)}V${Y(2)-25}`);txt(X(3)+8,Y(1)-22,o.e.yes||'Yes: no action','start');
+      E(H(R('d3'),L('f4')));txt(X(3)+84,Y(2)+15,'No');
+      if(n.b3){E(`M${R('b3')[0]},${Y(4)}H${X(4)-40}V${Y(2)+25}`);txt(X(3)+78,Y(4)+16,o.e.b3||'found late','start')}
+      if(n.s4)E(H(T('f4'),B('s4')));
+      E(H(B('f4'),T('x4')));E(H(R('f4'),L('f5')));
+      if(n.s5)E(H(T('f5'),B('s5')));
+      E(H(B('f5'),T('x5')));E(H(R('f5'),L('f6')));
+      E(H(R('x5'),L('x6')));E(H(T('x6'),B('b6')));E(H(T('b6'),B('f6')));
+      E(H(R('f6'),L('f7')));E(H(B('f7'),T('t7')));
+    }};
+}
+
+/* CASH, As-Is: notes and coins at the counter, no intermediary */
+FLOWS.asis.cash={
+  title:'Cash: As-Is process flow (current state)',
+  scope:'Scope: notes and coins taken at the counter (POS channel, method CASH). No intermediary: the only checks are the drawer count and the later bank deposit.',
+  aria:'Swimlane diagram of the as-is cash collection journey in eight stages with eight numbered difficulties',
+  lanes:[['Customer'],['Merchant','cashier'],['Merchant owner','and accountant'],['Tax','authority'],["Merchant's","bank account"]],
+  nodes:[
+    ['c0',0,0,'t',['Pays in cash']],
+    ['s0',0,1,'p',['Enters sale in POS,','gives change from','the float'],1],
+    ['s1',1,1,'p',['Counts drawer at end','of shift vs POS report']],
+    ['f1',1,2,'p',['Owner takes cash,','notes count on paper,','keeps some in safe'],2],
+    ['b1',1,4,'p',['Cash deposited days','later as one lump sum']],
+    ['f2',2,2,'p',['Accountant matches','POS cash, count sheets','and deposits in Excel'],3],
+    ['d3',3,2,'d',['Counted =','POS cash?'],4],
+    ['s4',4,1,'p',['Recounts, recalls','voids and change','given']],
+    ['f4',4,2,'p',['Owner reviews shift,','asks the cashier,','checks camera'],5],
+    ['s5',5,1,'p',['Repays shortfall or','signs a note']],
+    ['f5',5,2,'p',['Decides who pays or','absorbs the shortage'],6],
+    ['f6',6,2,'p',['Notes shortfalls in','a notebook'],7],
+    ['f7',7,2,'p',['Books revenue from','POS, issues','e-invoices'],8],
+    ['t7',7,3,'t',['Tax and VAT','returns submitted']]
+  ],
+  edges:({X,Y,R,L,T,B,E,Q,H,txt})=>{
+    E(H(B('c0'),T('s0')));E(H(R('s0'),L('s1')));E(H(B('s1'),T('f1')));
+    E(`M${X(1)},${Y(2)+25}V${Y(4)-25}`);txt(X(1)+6,Y(3)+4,'deposits later','start');
+    Q(`M${R('b1')[0]},${Y(4)}H${X(1)+80}V${Y(2)}`);
+    E(`M${R('f1')[0]},${Y(2)}H${L('f2')[0]}`);E(H(R('f2'),L('d3')));
+    E(`M${X(3)},${Y(2)-30}V${Y(1)-36}H${X(7)}V${Y(2)-25}`);txt(X(3)+8,Y(1)-22,'Yes: no action','start');
+    E(H(R('d3'),L('f4')));txt(X(3)+84,Y(2)+15,'No');
+    E(H(T('f4'),B('s4')));E(H(R('f4'),L('f5')));E(H(T('f5'),B('s5')));E(H(R('f5'),L('f6')));
+    E(H(R('f6'),L('f7')));E(H(B('f7'),T('t7')));
+  },
+  pains:[
+    ['No electronic trace:','only the POS entry','proves the sale; float','mixed with takings'],
+    ['Same-day count is','possible but on paper;','cash held back from','the deposit is unseen'],
+    ['Deposits are lump sums','days later, mixed with','owner money, not tied','to a day of sales'],
+    ['A short drawer is','found only if someone','checks; deposit gaps','read as timing'],
+    ['Depends on the','cashier’s memory; no','log of voids or who','opened the drawer'],
+    ['No rule for who pays;','shortages often','absorbed or written','off silently'],
+    ['Repeat shortfalls by','shift or cashier are','not tracked over','time'],
+    ['Books show POS sales,','not cash actually kept;','large or split deposits','are AML flags']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Customer, cashier, owner and accountant, and the bank where cash is deposited. No payment provider, so there is no payout file and no fee.</p></div>
+   <div><h3>Money path and timing</h3><p>Cash goes into the drawer at once. Expected cash = POS cash sales of the day (sandbox SLA 0 days). It reaches the bank only when the owner deposits it.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>POS sale and end-of-shift report</li><li>Paper or photo count sheet</li><li>Deposit slip and bank statement line</li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>CASH_DRAWER_SHORT</code>, plus owner top-ups or personal transfers that are not sales (AML signal for the bank).</p></div>
+   <div><h3>In the dataset</h3><p>213 cash payments across 36 merchants; 202 daily drawer counts, 15 of them short, about VND 1.02 million short in total.</p></div>`
+};
+
+/* QR CODES, As-Is: VietQR transfers, static account transfers and gateway QR (VNPAY) at the counter */
+FLOWS.asis.qr=stdFlow({
+  title:'QR codes: As-Is process flow (current state)',
+  scope:'Scope: QR payments at the counter: VietQR and bank transfer to the merchant’s account (instant) and gateway QR such as VNPAY-QR (paid out next day, after a fee).',
+  aria:'Swimlane diagram of the as-is QR code payment journey in eight stages with eight numbered difficulties',
+  lanes:[['Customer'],['Merchant','cashier'],['QR gateway','or Napas']],
+  e:{x0:'transfer',b1:'credits'},
+  n:{
+    c0:['Scans QR in bank','app, types amount','and note'],
+    s0:['Shows printed QR,','checks the payer’s','phone screen'],
+    x0:['Napas or gateway','routes the transfer'],
+    s1:['Looks at alerts on','owner’s phone or','trusts screenshots'],
+    f1:['Owner reads bank','alerts: names and','amounts, no orders'],
+    b1:['Instant credit per','VietQR; gateway QR','next day, net of fee'],
+    x1:['T+1 gateway file','(VNPAY-QR only)'],
+    f2:['Matches orders to','statement lines by','amount, time, name'],
+    d3:['Each order has','a credit?'],
+    s4:['Recalls who paid,','looks for payer','screenshot'],
+    f4:['Calls bank or','gateway to trace;','calls the customer'],
+    x4:['Traces by reference','days later'],
+    f5:['Asks customer to pay','the rest; refunds by','hand transfer'],
+    x5:['Gateway refunds','gateway-QR payments'],
+    f6:['Tracks unmatched','credits and partials','in Excel'],
+    b6:['Refund or reversal','on the statement'],
+    x6:['Refund confirmed','in a later batch'],
+    f7:['Books revenue; left-','over credits booked','as other income']
+  },
+  pains:[
+    ['Static QR: customer','types amount and note,','so the transfer has','no order number'],
+    ['Edited screenshots','and many alerts with','names, not orders;','owner’s phone only'],
+    ['Same amounts collide;','notes are free text;','gateway QR arrives','next day net of fee'],
+    ['Unmatched credits','look like unpaid','orders; partial','payments missed'],
+    ['Tracing needs bank','reference and time','that nobody wrote','down'],
+    ['Customer may be asked','to pay twice when the','credit is just','unmatched'],
+    ['Unmatched credits','pile up in suspense','and are never','cleared'],
+    ['Owner top-ups and','personal transfers','mixed with sales:','revenue and VAT off']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Customer and their bank app, cashier, owner and accountant, Napas (VietQR) or a QR gateway (VNPAY in the sandbox), and the merchant’s bank.</p></div>
+   <div><h3>Money path and timing</h3><p>VietQR: credited to the merchant’s account at once, no fee (sandbox SLA 1 day, cut-off 17:00). Plain bank transfer: same day, cut-off 15:00. VNPAY-QR: T+1, fee 0.88%.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>POS order</li><li>Bank alerts and statement lines with payer name and free-text note</li><li>Gateway settlement file (VNPAY-QR only)</li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>TRANSFER_UNMATCHED</code>, <code>PARTIAL_PAYMENT</code>, <code>IN_TRANSIT</code>, <code>FEE_OVERCHARGE</code> (gateway QR), <code>FALSE_PAYMENT_SUCCESS</code>, non-sales credits such as owner top-ups.</p></div>
+   <div><h3>In the dataset</h3><p>At the counter: 243 VietQR (9 partial, 1 failed), 110 bank transfers (24 pending, 4 partial) and 121 VNPAY-QR payments. About 40 statement credits are plain transfers with only a name.</p></div>`
+});
+
+/* E-WALLET, As-Is: MoMo and ZaloPay at the counter */
+FLOWS.asis.ewallet=stdFlow({
+  title:'E-wallet: As-Is process flow (current state)',
+  scope:'Scope: e-wallet payments at the counter (MoMo, ZaloPay). Wallet checkout on the merchant’s website is drawn in the Website flow.',
+  aria:'Swimlane diagram of the as-is e-wallet payment journey in eight stages with eight numbered difficulties',
+  lanes:[['Customer'],['Merchant','cashier'],['E-wallet','provider']],
+  e:{x0:'payment'},
+  n:{
+    c0:['Pays by wallet app','(MoMo, ZaloPay)'],
+    s0:['Enters order in POS,','checks wallet app','says paid'],
+    x0:['Captures payment,','deducts wallet fee'],
+    s1:['Checks the wallet','app list at close'],
+    f1:['Owner sees wallet','balance, not a','bank credit'],
+    b1:['T+1: one net credit','per wallet on the','bank statement'],
+    x1:['T+1 payout report','per wallet'],
+    f2:['Downloads wallet','reports, matches to','POS and bank'],
+    d3:['Sales = payout','+ fees?'],
+    s4:['Looks up the txn in','the wallet app'],
+    f4:['Opens ticket in the','wallet portal or','calls hotline'],
+    x4:['Wallet support','answers days later'],
+    s5:['Refunds in wallet','app; POS order','left as paid'],
+    f5:['Claims overcharges','and held money, asks','for refunds'],
+    x5:['Reviews; releases','hold or refunds','the customer'],
+    f6:['Checks ticket status','in each portal'],
+    b6:['Released money in','a later payout'],
+    x6:['Pays released','money in a later','batch'],
+    f7:['Books revenue gross','from POS, issues','e-invoices']
+  },
+  pains:[
+    ['Wallet merchant app','is separate from POS;','wallet txn ID is not','on the order'],
+    ['App shows gross sales;','money sits with the','wallet until the','next-day payout'],
+    ['Each wallet has its','own report; MoMo fee','rose from 1.1% to 1.5%','on 15 Oct 2026'],
+    ['Old fee in the sheet','makes a correct payout','look short; held txns','look like losses'],
+    ['Each wallet has its','own portal and','ticket rules'],
+    ['Evidence collected','per ticket; customer','refunds wait behind','fee claims'],
+    ['Tickets closed in the','portal before the','money comes back'],
+    ['Wallet fees and','refunds not booked;','revenue and VAT','overstated']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Customer, cashier, owner and accountant, the wallet provider (MoMo, ZaloPay) and the merchant’s bank.</p></div>
+   <div><h3>Money path and timing</h3><p>Wallet captures at the counter and pays one net credit per day: T+1 business day, cut-off 17:00, plus 1 day of grace.</p></div>
+   <div><h3>Fees to check</h3><p>MoMo 1.10% until 14 Oct 2026, 1.50% from 15 Oct 2026; ZaloPay 1.20% (sandbox contracts). Use the rate in force on the transaction date.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>POS order</li><li>Wallet merchant app and payout report</li><li>Bank statement line <code>PAYOUT MOMO …</code> / <code>PAYOUT ZALOPAY …</code></li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>IN_TRANSIT</code> (no action), <code>STALE_FEE_SCHEDULE</code>, <code>FEE_OVERCHARGE</code>, <code>FEE_NOT_ACCRUED</code>, <code>PROVIDER_HOLD</code>, <code>SETTLEMENT_LATE</code>, <code>CANCEL_NOT_REFUNDED</code>, <code>REFUND_NOT_SYNCED</code>.</p></div>
+   <div><h3>In the dataset</h3><p>280 wallet payments at the counter across 35 merchants (3 held by the provider), plus 122 on websites.</p></div>`
+});
+
+/* WEBSITE, As-Is: online checkout through a payment gateway */
+FLOWS.asis.web=stdFlow({
+  title:'Website: As-Is process flow (current state)',
+  scope:'Scope: prepaid orders on the merchant’s own website or app, paid online by card, wallet, gateway QR or transfer. Cash on delivery is drawn in the COD flow.',
+  aria:'Swimlane diagram of the as-is website checkout journey in eight stages with eight numbered difficulties',
+  lanes:[['Online','customer'],['Website and','order system'],['Payment','gateway']],
+  e:{x0:'redirect',b1:'pays net'},
+  n:{
+    c0:['Checks out online:','card, wallet or QR'],
+    s0:['Creates web order,','sends customer to','the gateway'],
+    x0:['Captures payment;','a retry can charge','twice'],
+    s1:['Marks order paid','from gateway','callback'],
+    f1:['Owner checks','gateway dashboards,','not the bank'],
+    b1:['T+1 or T+2: net','credit per gateway','per batch'],
+    x1:['Settlement file','per gateway'],
+    f2:['Matches web orders,','gateway files and','bank in Excel'],
+    d3:['Orders =','payout + fees?'],
+    s4:['Exports order and','callback history'],
+    f4:['E-mails gateways','with order and','transaction refs'],
+    x4:['Checks logs,','answers days later'],
+    s5:['Cancels order on','site; payment not','linked to it'],
+    f5:['Asks refunds for','cancelled or double','charges; claims gaps'],
+    x5:['Refunds customer or','pays the shortfall'],
+    f6:['Checks refunds one','by one; handles','complaints'],
+    b6:['Top-up or refund','debit on statement'],
+    x6:['Settles it in a','later batch'],
+    f7:['Books web orders as','revenue, issues','e-invoices']
+  },
+  pains:[
+    ['Web order ID, gateway','ref and txn ID differ;','a failed callback','mislabels the order'],
+    ['Cancellations and','shipping happen after','payment; dashboard','shows gross only'],
+    ['Several gateways, each','with its own file and','timing; refs carry','spaces or wrong order'],
+    ['Double charges and','paid-but-cancelled','orders hidden in','batch totals'],
+    ['Order, gateway and','bank refs compared','by hand'],
+    ['Customer refunds wait','behind fee claims; no','priority for customer','money'],
+    ['Refund status checked','one by one; complaints','can reach the bank'],
+    ['Cancelled or refunded','orders stay in','revenue; e-invoices','not adjusted']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Online customer, the website and order system (own site or Sapo, Haravan), payment gateways (OnePay, VNPAY, MoMo, ZaloPay in the sandbox), owner and accountant, and the merchant’s bank.</p></div>
+   <div><h3>Money path and timing</h3><p>Captured at checkout, paid as one net credit per gateway: cards T+2, wallets and gateway QR T+1, cut-off 17:00. Same fee rules as at the counter, on what the customer paid including shipping.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>Web order with its own reference</li><li>Gateway dashboard and settlement file</li><li>Bank statement line per gateway batch</li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>ORDER_MAPPING_ERROR</code>, <code>DUPLICATE_CAPTURE</code>, <code>CANCEL_NOT_REFUNDED</code>, <code>SHIPPING_OMITTED</code>, <code>REFUND_NOT_SYNCED</code>, <code>FEE_OVERCHARGE</code>, <code>IN_TRANSIT</code>.</p></div>
+   <div><h3>In the dataset</h3><p>WEB channel: 73 card, 122 wallet, 50 gateway QR, 86 VietQR and 44 transfer payments; 15 orders were cancelled after the sale.</p></div>`
+});
+
+/* MARKETPLACE, As-Is: Shopee, TikTok Shop, Lazada, GrabFood, ShopeeFood */
+FLOWS.asis.market=stdFlow({
+  title:'Marketplace: As-Is process flow (current state)',
+  scope:'Scope: orders sold on e-commerce and food-delivery platforms (Shopee, TikTok Shop, Lazada, GrabFood, ShopeeFood). The platform collects the money and pays the seller after deductions.',
+  aria:'Swimlane diagram of the as-is marketplace journey in eight stages with eight numbered difficulties',
+  lanes:[['Buyer'],['Shop staff','(seller centre)'],['Marketplace','platform']],
+  e:{x0:'buyer pays platform',b1:'pays net'},
+  n:{
+    c0:['Orders and pays','on the platform app'],
+    s0:['Accepts order in','seller centre,','packs and ships'],
+    x0:['Holds money in','escrow until','delivery confirmed'],
+    s1:['Sees order marked','completed after','delivery'],
+    f1:['Owner checks seller','wallet balance in','the app'],
+    b1:['Withdrawal or auto','payout: one lump','sum'],
+    x1:['Income report: fees,','subsidy, penalties'],
+    f2:['Matches orders,','income reports and','bank in Excel'],
+    d3:['Payout =','contract net?'],
+    s4:['Pulls delivery times','and photos from','seller centre'],
+    f4:['Opens dispute ticket','in seller centre'],
+    x4:['Support replies with','policy links'],
+    f5:['Appeals penalties,','disputes returns,','claims subsidies'],
+    x5:['Platform reviews','the appeal'],
+    f6:['Re-checks appeals','in each platform'],
+    b6:['Reversal arrives in','a later payout'],
+    x6:['Reverses penalty in','a later income','report'],
+    f7:['Books payout as','revenue, issues','e-invoices']
+  },
+  pains:[
+    ['Orders live in each','platform’s seller','centre, outside POS','and the books'],
+    ['Balance is net of many','deductions; release','takes 1 to 7 business','days by platform'],
+    ['Many deduction lines','per order; ad charges','not tied to orders;','fees change by policy'],
+    ['Subsidy, withholding','and penalties muddle','totals; returns show','up weeks later'],
+    ['Small sellers have no','own contract: unclear','which fee terms','apply'],
+    ['Delivery proof pulled','per order; appeal','windows are short'],
+    ['Appeals expire or are','rejected unnoticed;','reversals not checked'],
+    ['Net payout booked as','revenue: commission,','subsidy, withholding','missing; VAT base off']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Buyer, shop staff using each seller centre, the platform (which also runs delivery), owner and accountant, and the merchant’s bank.</p></div>
+   <div><h3>Money path and timing</h3><p>Buyer pays the platform; money is released after delivery and paid out net. Sandbox SLAs: ShopeeFood T+1, Shopee and Lazada T+2, TikTok Shop T+3, GrabFood T+7.</p></div>
+   <div><h3>Deductions to check</h3><p>Commission on seller basis (Shopee and Lazada 8.5%, TikTok 9.5%, ShopeeFood 20.5%, GrabFood 25.5%), payment fee 1.5–2%, withholding 1.5% for household sellers (a sandbox term, not a tax rate), shipping, penalties, platform subsidy added back.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>Seller-centre order and income report</li><li>Payout line per platform on the bank statement</li><li>Ad charges netted with no order reference</li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>COMMISSION_NOT_ACCRUED</code>, <code>WITHHOLDING_NOT_ACCRUED</code>, <code>PLATFORM_SUBSIDY_MISSING</code>, <code>PAYOUT_NETTING</code>, <code>PROVIDER_HOLD</code>, <code>REFUND_NOT_SYNCED</code>, <code>IN_TRANSIT</code>.</p></div>
+   <div><h3>In the dataset</h3><p>713 platform orders across Shopee (197), TikTok (168), ShopeeFood (122), Lazada (113) and GrabFood (113); 8 held, 15 penalty lines, 24 ad adjustments.</p></div>`
+});
+
+/* COD, As-Is: cash on delivery collected by a carrier */
+FLOWS.asis.cod=stdFlow({
+  title:'COD: As-Is process flow (current state)',
+  scope:'Scope: website or social orders shipped with a carrier (GHN, GHTK, J&T) who collects cash on delivery and later remits it, net of the carrier fee.',
+  aria:'Swimlane diagram of the as-is cash on delivery journey in eight stages with eight numbered difficulties',
+  lanes:[['Customer','(receiver)'],['Shop staff','(packing)'],['Carrier (GHN,','GHTK, J&T)']],
+  e:{x0:'parcel',b1:'remits net'},
+  n:{
+    c0:['Orders online, pays','cash on delivery'],
+    s0:['Creates waybill in','carrier app, ships','the parcel'],
+    x0:['Courier delivers,','collects the cash'],
+    s1:['Checks delivery','status in carrier','app'],
+    f1:['Owner sees COD','balance in carrier','app, not in bank'],
+    b1:['About 7 business','days later: one','net lump sum'],
+    x1:['COD statement: list','of waybills, fees'],
+    f2:['Matches waybills,','COD statements and','bank in Excel'],
+    d3:['All delivered','COD paid?'],
+    s4:['Lists delivered','waybills not paid'],
+    f4:['Calls or messages','carrier rep on Zalo'],
+    x4:['Checks courier and','hub records'],
+    f5:['Sends list of unpaid','waybills, asks to','remit'],
+    x5:['Remits late or','disputes the list'],
+    f6:['Chases the rep','again by phone'],
+    b6:['Late remittance','on the statement'],
+    x6:['Pays in a later','remittance'],
+    f7:['Books revenue at','delivery, issues','e-invoices']
+  },
+  pains:[
+    ['Waybill number is not','linked to the order','in the sales software'],
+    ['Delivered is not paid:','cash stays with the','carrier for days'],
+    ['One remittance covers','many waybills; returns','and failed deliveries','mixed in'],
+    ['No due date per','waybill, so overdue','cash goes unnoticed'],
+    ['Depends on one rep','and chat history'],
+    ['Full COD claimed','instead of net after','fee; evidence','gathered by hand'],
+    ['Chasing stops once','partly paid; unpaid','COD written off','silently'],
+    ['Uncollected COD and','carrier fees not','booked: revenue and','VAT overstated']
+  ],
+  facts:`
+   <div><h3>Who is involved</h3><p>Customer, packing staff, the carrier and its courier, owner and accountant, and the merchant’s bank.</p></div>
+   <div><h3>Money path and timing</h3><p>Courier collects cash at the door; the carrier remits it net of its fee. Sandbox rule: start from the order time, 7 business days, plus 1 day of grace. Carriers are not licensed payment intermediaries, so the money is protected only by the contract.</p></div>
+   <div><h3>Fees to check</h3><p>Carrier fee 1.5% of COD plus VND 11,000 per waybill (GHN, GHTK, J&T in the sandbox). The claim is the net after this fee, not the full COD.</p></div>
+   <div><h3>Records the merchant holds today</h3><ul><li>Web or social order</li><li>Waybill and delivery status in the carrier app</li><li>COD statement and bank line <code>PAYOUT GHN …</code></li></ul></div>
+   <div><h3>Differences typical of this channel</h3><p><code>COD_NOT_REMITTED</code>, <code>IN_TRANSIT</code> (no action), <code>FEE_OVERCHARGE</code>, returns not reversed in the books.</p></div>
+   <div><h3>In the dataset</h3><p>146 COD waybills across 22 merchants; 108 remitted, 38 still pending at the 2 Dec 2026 cut-off.</p></div>`
+});
+
+/* ---------- Page shell ---------- */
+const CHANNELS=[['cash','Cash'],['cards','Cards'],['qr','QR codes'],['ewallet','E-wallet'],['web','Website'],['market','Marketplace'],['cod','COD']];
+const VIEWS=[['asis','As-Is (current)'],['tobe','To-Be (desired)']];
+let st={view:'asis',ch:'cards'};
+function parseHash(){const [v,c]=location.hash.slice(1).split('/');if(FLOWS[v])st.view=v;if(CHANNELS.some(x=>x[0]==c))st.ch=c}
+function navBtns(id,items,key){const n=document.getElementById(id);n.querySelectorAll('button').forEach(b=>b.remove());
+  items.forEach(([k,label])=>{const b=document.createElement('button');b.setAttribute('aria-pressed',st[key]==k);b.textContent=label;
+    if(key=='ch'&&!FLOWS[st.view][k]){const s=document.createElement('span');s.className='soon';s.textContent=' · soon';b.appendChild(s)}
+    b.onclick=()=>{st[key]=k;location.hash=st.view+'/'+st.ch};n.appendChild(b)})}
+function render(){parseHash();navBtns('views',VIEWS,'view');navBtns('channels',CHANNELS,'ch');
+  const out=document.getElementById('out');out.innerHTML='';const f=FLOWS[st.view][st.ch];
+  const name=CHANNELS.find(x=>x[0]==st.ch)[1],vname=st.view=='asis'?'As-Is':'To-Be';
+  if(!f){out.innerHTML=`<div class="empty">${name}: ${vname} flow not drawn yet.</div>`;return}
+  const h=document.createElement('h2');h.textContent=f.title;out.appendChild(h);
+  const p=document.createElement('p');p.className='scope';p.textContent=f.scope;out.appendChild(p);
+  const w=document.createElement('div');w.className='wrap';w.appendChild(drawFlow(f));out.appendChild(w);
+  if(f.facts){const d=document.createElement('div');d.className='facts';d.innerHTML=f.facts;out.appendChild(d)}}
+addEventListener('hashchange',render);render();
+</script></body></html>
