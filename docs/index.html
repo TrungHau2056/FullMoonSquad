@@ -110,12 +110,14 @@ body.picking [data-feedback-block].feedback-hover{outline:2px solid var(--pri);o
 .feedback-form select{width:100%;padding:7px;border:1px solid var(--line);border-radius:6px}
 .feedback-form .status{color:var(--red);min-height:1.3em}
 @media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.side{display:flex;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}.logo{display:none}.nav{width:auto;white-space:nowrap}}
+.nav[hidden]{display:none}.btn:disabled{opacity:.5;cursor:default}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="side">
     <div class="logo"><span class="brand-mark" aria-hidden="true">FM</span><span>Trợ lý đối soát<small>Full Moon Squad · Hack4Biz</small></span></div>
+    <button class="nav" data-go="setup">Thiết lập</button>
     <button class="nav" data-go="tq">Tổng quan</button>
     <button class="nav" data-go="ds">Đối soát</button>
     <button class="nav" data-go="cd">Chờ duyệt <span class="n" id="ncd"></span></button>
@@ -253,9 +255,9 @@ const VC={'ORD-00047':'Vận hành gửi khiếu nại J&T theo vận đơn, đ�
  'ORD-00373':'CSKH báo khách và đề nghị hoàn 931.000 đ; kế toán đề nghị điều chỉnh sổ (cần thêm người duyệt thứ hai).',
  'ORD-00219':'Kế toán cần đối chiếu cả ORD-00219 và ORD-00220, xác nhận giao dịch 178.000 đ thuộc ORD-00220, rồi ghi kết quả kiểm tra. Nếu cần chỉnh sổ, lập đề xuất để hai người duyệt.'};
 
-const nextStep=c=>c.next??VC[c.id];
+const nextStep=c=>(c.next??VC[c.id])?.replace(/^Kế toán cần/,config().staff==='Chủ cửa hàng tự làm'?'Chủ cửa hàng cần':'Kế toán cần');
 let S;
-const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'tq',tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],qa:{},flash:'',f:{doitac:'',nguoi:'',q:''}};};
+const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'setup',configs:{},tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],qa:{},flash:'',f:{doitac:'',nguoi:'',q:''}};};
 reset();
 const $=s=>document.querySelector(s);
 const ev=(n,d)=>S.log.unshift({n,d,shop:S.shop,who:S.role,t:new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})});
@@ -416,8 +418,34 @@ function ng(){return `<div class="card"><div class="hd"><h2>Nguồn số liệu<
   <tr><td>Sao kê ngân hàng</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span> <span class="tbd">tài khoản định danh ngân hàng (DR-019)</span></td></tr></table></div>
   <div class="limits">Nguồn nào chưa đủ số liệu trong ngày thì trợ lý không mở chênh lệch cho nguồn đó và ghi "Chưa đủ số liệu để kết luận".</div></div>`;}
 
-const TITLES={tq:'Tổng quan',ds:'Đối soát',cd:'Chờ duyệt',nk:'Nhật ký',ng:'Nguồn số liệu'};
-const feedbackBlocks={
+const config=()=>S.configs[S.shop]??={step:0,staff:'',linked:new Set(),done:false};
+const sources=()=>[
+  ['Đơn hàng',SHOPS[S.shop].scope.split(' · ')[1],'Xuất danh sách đơn có mã đơn, ngày bán và tổng tiền.'],
+  ['Thanh toán',S.shop==='MCH-018'?'COD và cổng thanh toán':S.shop==='MCH-011'?'Sàn và cổng thanh toán':'Giao dịch POS','Lấy bảng kê cùng kỳ có mã đơn, mã giao dịch, phí và tiền thực nhận.'],
+  ['Ngân hàng','Sao kê tài khoản nhận tiền','Chọn cùng kỳ sao kê, gồm ngày ghi có, số tiền và nội dung chuyển khoản.']
+];
+function setup(){
+  const {step,staff,linked,done}=config();
+  const labels=['Người phụ trách','Kết nối dữ liệu','Đối soát lần đầu'];
+  const action=(id,label,disabled=false)=>`<button class="btn pri" data-setup="${id}" ${disabled?'disabled':''}>${label}</button>`;
+  return `<div style="max-width:760px;margin:auto">
+    <p class="muted">Bước ${step+1}/3 · ${labels[step]}</p>
+    <progress style="width:100%;accent-color:#007a3d" max="3" value="${step+1}"></progress>
+    <div class="card pad" data-feedback-block="${['team','connect','first-run'][step]}">
+    ${step===0?`<h2>Ai phụ trách đối soát cho ${SHOPS[S.shop].name}?</h2>
+    <p>Chọn cửa hàng ở đầu trang. Bạn đang thiết lập với vai trò chủ cửa hàng.</p>
+    ${['Chủ cửa hàng tự làm','Kế toán bán thời gian','Kế toán toàn thời gian'].map(v=>`<label style="display:block;padding:12px 0"><input type="radio" name="staff" value="${v}" ${staff===v?'checked':''}> ${v}</label>`).join('')}
+    <p class="muted">Lựa chọn này dùng để gợi ý người kiểm tra. Bản demo chưa cấp quyền tài khoản thật.</p>${action('next','Hướng dẫn kết nối',!staff)}`:
+    step===1?`<h2>Chuẩn bị dữ liệu cùng kỳ</h2><p>Thử kết nối bằng dữ liệu mẫu. Không cần nhập thông tin đăng nhập hay tải sao kê thật.</p>
+    ${sources().map(([name,channel,hint],i)=>`<section class="card pad" data-feedback-block="source${i}"><b>${name} · ${channel}</b><p>${hint}</p>${linked.has(i)?'<span class="chip c-grn">✓ Đã kết nối mẫu</span>':action(i,'Kết nối mẫu')}</section>`).join('')}
+    ${action('next',`Kiểm tra nguồn (${linked.size}/3)`,linked.size!==3)}`:
+    `<h2>${done?'Đã đối soát mẫu':'Sẵn sàng đối soát'}</h2><p>${staff} · 3/3 nguồn đã kết nối</p>
+    <p>${SHOPS[S.shop].scope} trong bộ đề.</p><p>Demo dùng ${cs().length} tình huống từ đề và dữ liệu mô phỏng để minh họa kết quả.</p>
+    ${action('run',done?'Mở Tổng quan':'Chạy đối soát mẫu')}`}
+    <div class="acts">${step?'<button class="btn" data-setup="back">Quay lại</button>':''}<button class="btn" data-setup="skip">Xem ngay demo có sẵn</button></div></div></div>`;
+}
+const TITLES={setup:'Thiết lập', tq:'Tổng quan',ds:'Đối soát',cd:'Chờ duyệt',nk:'Nhật ký',ng:'Nguồn số liệu'};
+const feedbackBlocks={team:'Người phụ trách',connect:'Kết nối dữ liệu',source0:'Nguồn đơn hàng',source1:'Nguồn thanh toán',source2:'Sao kê', 'first-run':'Đối soát lần đầu',
   screen:'Toàn bộ màn hình',assistant:'Trợ lý gợi ý',metrics:'Chỉ số đối soát',
   'next-step':'Việc cần làm','approval-queue':'Hàng chờ duyệt',monitoring:'Đang theo dõi',
   'order-list':'Danh sách đối soát','order-detail':'Chi tiết đơn',evidence:'Bằng chứng đối soát',
@@ -532,8 +560,11 @@ function render(){
   $('#role').innerHTML=ROLES.map(r=>`<option ${r===S.role?'selected':''}>${r}</option>`).join('');
   $('#title').textContent=TITLES[S.screen]+' · '+SHOPS[S.shop].name;
   document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('on',b.dataset.go===S.screen));
-  const n=pend().length;$('#ncd').textContent=n||'';$('#ncd').style.display=n?'':'none';
-  $('#body').innerHTML=({tq,ds,cd,nk,ng})[S.screen]();
+  const setting=S.screen==='setup';
+  $('#role').disabled=setting;
+  document.querySelectorAll('.nav').forEach(b=>b.hidden=setting?b.dataset.go!=='setup':b.dataset.go==='setup'&&!owner());
+  const n=setting?0:pend().length;$('#ncd').textContent=n||'';$('#ncd').style.display=n?'':'none';
+  $('#body').innerHTML=({setup,tq,ds,cd,nk,ng})[S.screen]();
   markFeedbackBlocks();
   S.flash='';
 }
@@ -549,6 +580,16 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('button,tr[data-sel],tr[data-open]');if(!t||t.closest('dialog'))return;const D=t.dataset;
   if(t.id==='reset'){reset();render();return;}
   if(D.clearSearch!==undefined){S.f.q='';render();return;}
+  if(D.setup!==undefined){
+    const c=config(),key=D.setup;
+    if(key==='next')c.step++;
+    else if(key==='back')c.step--;
+    else if(key==='skip'||key==='run'){
+      if(key==='run'&&!c.done){c.done=true;ev('Đối soát mẫu',c.staff+' · 3 nguồn · '+cs().length+' tình huống');}
+      S.screen='tq';
+    }else c.linked.add(Number(key));
+    render();return;
+  }
   if(D.go){S.screen=D.go;render();return;}
   if(D.tab){S.tab=D.tab;render();return;}
   if(D.open){S.screen='ds';S.tab='all';S.sel=D.open;render();return;}
@@ -588,6 +629,7 @@ document.addEventListener('submit',e=>{
   const f=e.target.closest('form[data-ask]');if(!f)return;e.preventDefault();const v=f.querySelector('input').value.trim();if(!v)return;const k=f.dataset.ask,c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:v,a:answer(v,c)});ev('Hỏi trợ lý',v);render();
 });
 document.addEventListener('change',e=>{
+  if(e.target.name==='staff'){config().staff=e.target.value;config().done=false;$('[data-setup=next]').disabled=false;}
   if(e.target.id==='shop'){S.shop=e.target.value;S.sel=null;S.f={doitac:'',nguoi:'',q:''};render();}
   if(e.target.id==='role'){S.role=e.target.value;S.mine=true;S.screen=(owner()||second())?'tq':'ds';render();}
   if(e.target.id==='fdt'){S.f.doitac=e.target.value;render();}

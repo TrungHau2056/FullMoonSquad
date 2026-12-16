@@ -1,10 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { put } from '@vercel/blob';
 
-const screens = new Set(['tq', 'ds', 'cd', 'nk', 'ng']);
+const screens = new Set(['setup', 'tq', 'ds', 'cd', 'nk', 'ng']);
 const shops = new Set(['MCH-011', 'MCH-015', 'MCH-018']);
 const blocks = new Set([
-  'screen', 'assistant', 'metrics', 'next-step', 'approval-queue', 'monitoring',
+  'team','connect','source0','source1','source2','first-run','screen', 'assistant', 'metrics', 'next-step', 'approval-queue', 'monitoring',
   'order-list', 'order-detail', 'evidence', 'proposal', 'audit', 'sources',
 ]);
 
