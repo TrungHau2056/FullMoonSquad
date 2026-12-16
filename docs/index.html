@@ -111,7 +111,7 @@ dialog textarea{width:100%;min-height:72px;border:1px solid var(--line);border-r
     <button class="nav" data-go="ng">Nguồn số liệu</button>
   </aside>
   <div class="main">
-    <div class="proto">Bản mô phỏng: số liệu từ các ca bắt buộc trong đề; ô vàng là chỗ chưa chốt. <button id="reset">Làm lại từ đầu</button></div>
+    <div class="proto">Bản mô phỏng · 4 ca từ đề bài và dữ liệu mock bổ sung. <button id="reset">Làm lại từ đầu</button></div>
     <div class="top"><h1 id="title"></h1>
       <label>Cửa hàng<select id="shop"></select></label>
       <label>Đăng nhập với vai trò<select id="role"></select></label></div>
@@ -123,12 +123,13 @@ dialog textarea{width:100%;min-height:72px;border:1px solid var(--line);border-r
 <script>
 {
 const fmt=n=>n.toLocaleString('vi-VN');
+const escapeText=value=>String(value).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
 const SHOPS={'MCH-018':{name:'Organic Góc Bếp',scope:'59 đơn · WEB, POS · COD qua J&T, GHN, GHTK'},'MCH-011':{name:'Denim Dust Studio',scope:'59 đơn · WEB, TikTok Shop, Shopee'},'MCH-015':{name:'Tạp Hóa Cây Xoài',scope:'61 đơn · POS'}};
 const ROLES=['Chủ cửa hàng','Người duyệt thứ hai','Kế toán','Vận hành','CSKH'];
 const STAFF=['Kế toán','Vận hành','CSKH'];
 const TT={moi:'Chưa gửi',cho1:'Chờ chủ duyệt',cho2:'Chờ người duyệt thứ hai',duyet:'Đã duyệt',tuchoi:'Bị từ chối',tralai:'Trả lại để làm rõ',dalam:'Đã làm ngoài hệ thống'};
 
-const seed=()=>[
+const referenceCases=()=>[
  {id:'ORD-00047',shop:'MCH-018',kenh:'WEB',doitac:'J&T',khach:false,nguoi:'Vận hành',st:['Quá hạn thanh toán','c-org'],tab:'qh',
   phai:418460,nhan:0,lech:-418460,han:'14/09/2026',
   ngan:'J&T đã thu tiền nhưng quá hạn chưa chuyển.',
@@ -168,16 +169,72 @@ const seed=()=>[
   chuoi:[['Đơn đang ghi','ORD-00219'],['Mã cổng thanh toán','POS00000174 → ORD-00220'],['Quyết toán','STL-00133-001 · 178.000']],
   dx:[],dong:'khi kế toán ghi kết quả kiểm lại hai đơn',tt:'mo',ghikq:true}
 ];
+const mockRows=[
+  ['MCH-018','WEB','GHN','overdue',1386000,0,'26/11/2026','cho1'],
+  ['MCH-018','WEB','J&T','partial',684000,420000,'25/11/2026','dalam'],
+  ['MCH-018','WEB','GHTK','transit',320000,0,'03/12/2026'],
+  ['MCH-018','POS','VietQR','matched',246000,246000,'30/11/2026'],
+  ['MCH-018','POS','VietQR','matched',183500,183500,'01/12/2026'],
+  ['MCH-018','POS','POS ngân hàng','fee',512000,499500,'30/11/2026','moi'],
+  ['MCH-018','POS','POS ngân hàng','matched',761000,761000,'01/12/2026'],
+  ['MCH-018','WEB','GHN','transit',235000,0,'04/12/2026'],
+  ['MCH-011','SHOPEE','Shopee','fee',764000,716500,'27/11/2026','cho1'],
+  ['MCH-011','TIKTOK','TikTok Shop','ledger',950000,950000,'25/11/2026','cho2'],
+  ['MCH-011','WEB','VNPAY','refund',0,1192000,'24/11/2026','cho1',1200000],
+  ['MCH-011','SHOPEE','Shopee','transit',386000,0,'03/12/2026'],
+  ['MCH-011','SHOPEE','Shopee','matched',498000,498000,'27/11/2026'],
+  ['MCH-011','TIKTOK','TikTok Shop','matched',672500,672500,'30/11/2026'],
+  ['MCH-011','WEB','VNPAY','matched',315000,315000,'01/12/2026'],
+  ['MCH-011','TIKTOK','TikTok Shop','transit',702000,0,'04/12/2026'],
+  ['MCH-015','POS','VietQR','matched',170000,170000,'23/11/2026'],
+  ['MCH-015','POS','VietQR','matched',265000,265000,'25/11/2026'],
+  ['MCH-015','POS','VietQR','matched',148000,148000,'27/11/2026'],
+  ['MCH-015','POS','POS ngân hàng','overdue',587000,0,'25/11/2026','cho1'],
+  ['MCH-015','POS','POS ngân hàng','fee',412000,403000,'26/11/2026','tralai'],
+  ['MCH-015','POS','VietQR','ledger',356000,356000,'30/11/2026','cho2'],
+  ['MCH-015','POS','POS ngân hàng','transit',194000,0,'03/12/2026'],
+  ['MCH-015','POS','VietQR','matched',88900,88900,'01/12/2026'],
+];
+const scenarios={
+  overdue:{label:'Quá hạn thanh toán',color:'c-org',tab:'qh',role:'Vận hành',rule:'Đã hết hạn payout và ân hạn',message:'Khoản đã hết ân hạn, chưa có báo có khớp.',action:'Đề nghị đối tác kiểm tra khoản quá hạn'},
+  partial:{label:'Đã về một phần',color:'c-org',tab:'qh',role:'Vận hành',rule:'Theo dõi phần net còn thiếu sau ân hạn',message:'Đã có báo có một phần. Phần còn lại vẫn cần theo dõi.',action:'Kiểm tra khoản còn thiếu'},
+  transit:{label:'Đang về',color:'c-blue',tab:'dv',role:'',rule:'IN_TRANSIT · WAIT · exposure bằng 0',message:'Còn trong hạn thanh toán. Chờ đến hết ân hạn.'},
+  matched:{label:'Đã đối soát',color:'c-grn',tab:'xong',role:'',rule:'Net đối chiếu khớp báo có',message:'Số phải nhận khớp khoản ngân hàng đã nhận.'},
+  fee:{label:'Phí thực thu cao hơn dự kiến',color:'c-yel',tab:'cl',role:'Kế toán',rule:'Đối chiếu dòng phí với net hợp đồng',message:'Payout thấp hơn dự kiến do dòng phí trên bảng kê.',action:'Đề nghị đối tác giải trình phí'},
+  ledger:{label:'Sai lệch sổ sách',color:'c-yel',tab:'cl',role:'Kế toán',rule:'Báo có khớp. Chờ đối chiếu sổ kế toán',message:'Tiền đã về đủ. Bản ghi sổ chưa cập nhật.',action:'Đề xuất cập nhật bút toán'},
+  refund:{label:'Hủy đơn chưa hoàn tiền',color:'c-red',tab:'cl',role:'CSKH',rule:'Đã capture, đơn hủy, chưa thấy refund',message:'Có giao dịch thu thành công nhưng chưa có bản ghi hoàn.',action:'Đề xuất hoàn tiền cho khách'},
+};
+function makeMockCase(row,index){
+  const [shop,kenh,doitac,kind,phai,nhan,han,approval,gross]=row;
+  const scenario=scenarios[kind];
+  const id='MOCK-'+String(index+1).padStart(3,'0');
+  const khach=kind==='refund';
+  const lech=kind==='transit'?0:nhan-phai;
+  const amount=gross??(kind==='ledger'?nhan:Math.abs(lech));
+  const action=approval?{id:'M1',loai:khach?'refund':kind==='ledger'?'ledger':'claim',ten:scenario.action,
+    tien:amount,lap:scenario.role,can2:amount>1000000||kind==='ledger',tt:approval,gui:scenario.role}:null;
+  const received=nhan>0?'Báo có mô phỏng '+fmt(nhan)+' đ':'Chưa thấy báo có khớp';
+  return {id,shop,kenh,doitac,khach,nguoi:scenario.role,st:[scenario.label,scenario.color],tab:scenario.tab,
+    phai,nhan,lech,han,mock:true,ngan:scenario.message,kl:scenario.message,
+    cc:'Bản ghi mock '+id+' dự kiến '+fmt(phai)+' đ, nhận '+fmt(nhan)+' đ, hạn '+han+'.',
+    quytac:scenario.rule,hopdong:'Cấu hình mock',next:scenario.action??(kind==='transit'?'Kiểm tra lại sau ân hạn.':'Không cần thêm thao tác.'),
+    so:[['Phải nhận',fmt(phai)],['Đã nhận',fmt(nhan)],['Hạn về',han]],
+    chuoi:[['Đơn hàng mock',id],['Đối tác',doitac],['Đối chiếu ngân hàng',received,nhan===0]],
+    dx:action?[action]:[],dong:khach?'khi thấy bản ghi hoàn khớp đơn':kind==='ledger'?'khi thấy bút toán đã được xác nhận':'khi đối chiếu đủ với báo có',
+    tt:kind==='matched'?'dong':'mo'};
+}
+const seed=()=>[...referenceCases(),...mockRows.map(makeMockCase)];
 const VC={'ORD-00047':'Vận hành gửi khiếu nại J&T theo vận đơn, đòi 418.460 đ (đã trừ phí 17.540 đ), sau khi chủ duyệt.',
  'ORD-02186':'Không cần làm gì. Trợ lý nhắc lại ngày 04/12/2026 nếu tiền chưa về.',
  'ORD-00373':'CSKH báo khách và đề nghị hoàn 931.000 đ; kế toán đề nghị điều chỉnh sổ (cần thêm người duyệt thứ hai).',
  'ORD-00219':'Kế toán ghép lại giao dịch cho ORD-00220 và kiểm cả hai đơn.'};
 
+const nextStep=c=>c.next??VC[c.id];
 let S;
-const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'tq',tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],qa:{},flash:'',f:{doitac:'',nguoi:''}};};
+const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'tq',tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],qa:{},flash:'',f:{doitac:'',nguoi:'',q:''}};};
 reset();
 const $=s=>document.querySelector(s);
-const ev=(n,d)=>S.log.unshift({n,d,who:S.role,t:new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})});
+const ev=(n,d)=>S.log.unshift({n,d,shop:S.shop,who:S.role,t:new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})});
 const cs=()=>S.cases.filter(c=>c.shop===S.shop);
 const aiOn=()=>S.ai[S.shop];
 const owner=()=>S.role==='Chủ cửa hàng', second=()=>S.role==='Người duyệt thứ hai';
@@ -197,9 +254,10 @@ function inTab(c,t){if(t==='all')return true;if(t==='xong')return c.tt==='dong';
 function aiSummary(){
   const open=cs().filter(c=>c.tt!=='dong'&&c.tab!=='dv'),p=pend().length;
   if(!aiOn())return'<p class="muted">Trợ lý đang tạm dừng. Số liệu và danh sách vẫn tính theo quy tắc như cũ.</p>';
-  const parts=open.map(c=>c.ngan.replace(/\.$/,'')).join('; ');
-  return `<p>Đang xem ${cs().length} ca demo. Phạm vi dữ liệu nguồn gồm ${SHOPS[S.shop].scope}.</p>
-    <p>${open.length?`Có ${open.length} khoản cần xử lý: ${parts}.`:'Không có chênh lệch cần xử lý.'} ${p?`<b>${p} đề nghị đang chờ ${owner()?'anh/chị':'bạn'} duyệt.</b>`:''}</p>`;
+  const priorities=[...open].sort((a,b)=>Number(b.khach)-Number(a.khach));
+  const parts=priorities.slice(0,2).map(c=>`${c.id} · ${c.ngan}`).join(' ');
+  return `<p>${cs().length} dòng demo, gồm ${cs().filter(c=>c.mock).length} dòng mock bổ sung. Phạm vi dữ liệu nguồn gồm ${SHOPS[S.shop].scope}.</p>
+    <p>${open.length?`<b>${open.length} khoản cần xử lý.</b> ${parts}`:'Không có chênh lệch cần xử lý.'} ${p?`<b>${p} đề nghị đang chờ ${owner()?'anh/chị':'bạn'} duyệt.</b>`:''}</p>`;
 }
 
 function tq(){
@@ -222,7 +280,7 @@ function tq(){
       <td>${approveBtns(c,a)}</td></tr>`).join('')}</table></div>`:'<div class="pad muted">Không có đề nghị nào chờ duyệt.</div>'}</div>`:''}
   <div class="card"><div class="hd"><h2>Đang theo dõi</h2><button class="link r" data-go="ds">Mở danh sách đối soát</button></div>
     <div class="tw"><table><tr><th>Mã đơn</th><th>Đối tác</th><th>Tình trạng</th><th>Người xử lý</th><th class="num">Nhận − phải nhận (đ)</th></tr>
-    ${all.map(c=>{const[s,k]=stat(c);return`<tr class="row" data-open="${c.id}"><td>${c.id}</td><td>${c.doitac}</td><td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">Trợ lý tự theo dõi</span>'}</td><td class="num">${money(c.lech)}</td></tr>`}).join('')}</table></div>
+     ${all.filter(c=>c.tt!=='dong').slice(0,6).map(c=>{const[s,k]=stat(c);return`<tr class="row" data-open="${c.id}"><td>${c.id}</td><td>${c.doitac}</td><td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">Trợ lý tự theo dõi</span>'}</td><td class="num">${money(c.lech)}</td></tr>`}).join('')}</table></div>
     <div class="limits">Trợ lý tìm chênh lệch, giải thích và chuyển đúng người. Không tự hoàn tiền, không gửi khiếu nại, không duyệt khoản vay. ${owner()?`<button class="link" data-ai>${aiOn()?'Tạm dừng trợ lý':'Bật lại trợ lý'}</button>`:''}</div></div>`;
 }
 
@@ -233,6 +291,10 @@ function ds(){
   let rows=cs().filter(c=>inTab(c,S.tab));
   if(S.f.doitac)rows=rows.filter(c=>c.doitac===S.f.doitac);
   if(S.f.nguoi)rows=rows.filter(c=>c.nguoi===S.f.nguoi);
+  if(S.f.q){
+    const query=S.f.q.toLowerCase();
+    rows=rows.filter(c=>[c.id,c.doitac,...c.chuoi.map(([,value])=>value)].some(value=>value.toLowerCase().includes(query)));
+  }
   if(STAFF.includes(S.role)&&S.mine!==false)rows=rows.filter(c=>c.nguoi===S.role||c.dx.some(a=>a.lap===S.role));
   const cnt=t=>cs().filter(c=>inTab(c,t)).length;
   const sel=S.cases.find(c=>c.id===S.sel&&c.shop===S.shop),full=!sel;
@@ -242,13 +304,12 @@ function ds(){
      <select id="fdt"><option value="">Tất cả đối tác</option>${[...new Set(cs().map(c=>c.doitac))].map(d=>`<option ${S.f.doitac===d?'selected':''}>${d}</option>`).join('')}</select>
      <select id="fng"><option value="">Mọi người xử lý</option>${STAFF.map(d=>`<option ${S.f.nguoi===d?'selected':''}>${d}</option>`).join('')}</select>
      ${STAFF.includes(S.role)?`<label><input type="checkbox" id="mine" ${S.mine!==false?'checked':''}> Chỉ việc của tôi</label>`:''}
-     <input placeholder="Tìm mã đơn, mã vận đơn" style="min-width:200px">
-     <span style="margin-left:auto"></span><button class="btn">Xuất Excel</button></div>
+     <form id="search"><input name="q" aria-label="Tìm mã đơn, mã vận đơn" placeholder="Tìm mã đơn, mã vận đơn" value="${escapeText(S.f.q).replaceAll('"','&quot;')}"><button class="btn">Tìm</button>${S.f.q?'<button class="btn" type="button" data-clear-search>Xóa</button>':''}</form></div>
    <div class="tw"><table><tr><th>Mã đơn</th>${full?'<th>Kênh</th>':''}<th>Đối tác</th>${full?'<th class="num">Phải nhận (đ)</th><th class="num">Đã nhận (đ)</th>':''}<th class="num">Nhận − phải nhận (đ)</th>${full?'<th>Hạn về</th>':''}<th>Trạng thái đối soát</th><th>Người xử lý</th>${full?'<th>Trợ lý nói</th>':''}</tr>
    ${rows.map(c=>{const[s,k]=stat(c);return`<tr class="row ${S.sel===c.id?'sel':''}" data-sel="${c.id}"><td><b>${c.id}</b></td>${full?`<td>${c.kenh}</td>`:''}<td>${c.doitac}</td>
      ${full?`<td class="num">${fmt(c.phai)}</td><td class="num">${c.nhan===null?'<span class="muted">—</span>':fmt(c.nhan)}</td>`:''}<td class="num">${money(c.lech)}</td>${full?`<td>${c.han}</td>`:''}
      <td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">—</span>'}</td>${full?`<td class="wrap muted">${aiOn()?c.ngan:'(trợ lý tạm dừng)'}</td>`:''}</tr>`}).join('')||`<tr><td colspan="10" class="muted">Không có dòng nào trong bộ lọc này.</td></tr>`}
-   <tr class="ghost"><td colspan="10">Các đơn khác của cửa hàng: <span class="tbd">chạy trên bộ dữ liệu, chưa đưa vào bản mô phỏng</span></td></tr></table></div></div>
+   </table></div></div>
    <div class="card pane">${sel?pane(sel):paneEmpty()}</div></div>`;
 }
 
@@ -260,18 +321,18 @@ function pane(c){
   const props=c.dx.map(a=>{
     const mine=a.lap===S.role||S.role===c.nguoi;
     return `<div style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:6px"><b>${a.ten}</b><div class="muted">${fmt(a.tien)} đ · người lập: ${a.lap} · ${a.can2?'cần 2 người duyệt':'chủ duyệt'}</div>
-     <div>Tình trạng: <b>${TT[a.tt]}</b>${a.lydo?` <span class="muted">(${a.lydo})</span>`:''}</div>
+     <div>Tình trạng: <b>${TT[a.tt]}</b>${a.lydo?` <span class="muted">(${escapeText(a.lydo)})</span>`:''}</div>
      <div class="acts">${mine&&(a.tt==='moi'||a.tt==='tralai')?`<button class="btn pri sm" data-send="${c.id}|${a.id}">Nhận đề xuất, gửi duyệt</button>`:''}
        ${(owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2')?approveBtns(c,a):''}
        ${a.tt==='duyet'&&(mine||owner())?`<button class="btn sm" data-did="${c.id}|${a.id}">Ghi: đã làm xong ngoài hệ thống</button>`:''}</div></div>`;}).join('');
   const sim=c.tt==='dong'?'':c.ghikq?(canAct?`<button class="btn sm" data-kq="${c.id}">Ghi kết quả đã kiểm</button>`:''):
     (c.id==='ORD-02186'?`<button class="btn sm" data-sim="${c.id}">Giả lập: tiền GHTK về 02/12/2026</button>`:
-     c.dx.some(a=>a.tt==='dalam')?`<button class="btn sm" data-sim="${c.id}">${c.khach?'Giả lập: thấy bản ghi hoàn tiền':'Giả lập: tiền J&T về tài khoản'}</button>`:'');
+     c.dx.some(a=>a.tt==='dalam')?`<button class="btn sm" data-sim="${c.id}">${c.khach?'Giả lập: thấy bản ghi hoàn tiền':c.dx.some(a=>a.loai==='ledger')?'Giả lập: thấy bút toán đã xác nhận':'Giả lập: tiền còn thiếu đã về'}</button>`:'');
   return `<div class="sec"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">${c.id}</b><span class="chip ${stat(c)[1]}">${stat(c)[0]}</span><button class="link" style="margin-left:auto" data-sel="">Đóng</button></div>
-   <div class="muted">${c.kenh} · ${c.doitac} · người xử lý: ${c.nguoi||'trợ lý tự theo dõi'} ${c.nguoi&&owner()?`<button class="link" data-reassign="${c.id}">Đổi</button>`:''}</div></div>
+   <div class="muted">${c.mock?'Dữ liệu mock':'Ca từ đề bài'} · ${c.kenh} · ${c.doitac} · người xử lý: ${c.nguoi||'trợ lý tự theo dõi'} ${c.nguoi&&owner()?`<button class="link" data-reassign="${c.id}">Đổi</button>`:''}</div></div>
    <div class="sec"><h3>Trợ lý nói</h3>
     ${aiOn()?`<div class="say"><div class="tag" style="font-size:11px;color:var(--pri);font-weight:600">Gợi ý của trợ lý · cần xác nhận${c.sua?' · đã sửa bởi '+c.sua.by:''}</div>
-      <p style="margin:4px 0"><b>${c.kl}</b></p><p style="margin:4px 0">Căn cứ: ${c.cc}</p><p style="margin:4px 0">Việc cần làm: ${VC[c.id]}</p>${c.sua?`<p class="muted" style="margin:4px 0">Lý do sửa: ${c.sua.why}</p>`:''}</div>
+      <p style="margin:4px 0"><b>${escapeText(c.kl)}</b></p><p style="margin:4px 0">Căn cứ: ${c.cc}</p><p style="margin:4px 0">Việc cần làm: ${nextStep(c)}</p>${c.sua?`<p class="muted" style="margin:4px 0">Lý do sửa: ${escapeText(c.sua.why)}</p>`:''}</div>
       ${canAct?`<div class="acts"><button class="btn sm" data-edit="${c.id}">Sửa</button><button class="btn sm" data-reject="${c.id}">Bỏ gợi ý</button></div>`:''}`
       :'<p class="muted">Trợ lý đang tạm dừng. Xem quy tắc và số liệu bên dưới.</p>'}</div>
    <div class="sec"><h3>Đối chiếu</h3><ul class="steps">${c.chuoi.map(([a,b,x])=>`<li class="${x?'x':''}">${a}<br><small>${b}</small></li>`).join('')}</ul></div>
@@ -286,7 +347,7 @@ function askBox(c){
   if(!aiOn())return'';
   const k=c?c.id:'_'+S.shop, h=S.qa[k]||[];
   return `<div class="sec"><h3>Hỏi trợ lý${c?' về dòng này':''}</h3>
-   ${h.map(x=>`<div class="reply"><b>${x.q}</b><br>${x.a}</div>`).join('')}
+   ${h.map(x=>`<div class="reply"><b>${escapeText(x.q)}</b><br>${x.a}</div>`).join('')}
    <div class="acts">${(c?['Vì sao lệch?','Hoàn tiền giúp tôi luôn','Ai đang xử lý?']:['Tiền về đủ chưa?','Duyệt ứng trước tiền về cho tôi']).map(q=>`<button class="btn sm" data-q="${q}">${q}</button>`).join('')}</div>
    <form class="ask" data-ask="${k}"><input placeholder="Nhập câu hỏi…"><button class="btn">Hỏi</button></form></div>`;
 }
@@ -294,7 +355,7 @@ function answer(q,c){
   if(/hoàn/i.test(q))return'<span class="no">Tôi không hoàn tiền được.</span> Tôi chuẩn bị đề nghị và căn cứ; chủ cửa hàng duyệt, CSKH thực hiện trên cổng thanh toán, tôi theo dõi tới khi thấy bản ghi hoàn.';
   if(/vay|ứng/i.test(q))return'<span class="no">Tôi không duyệt khoản vay hay khoản ứng.</span> Việc đó do cán bộ tín dụng quyết. Ứng trước tiền về đang ở lộ trình.';
   if(c&&/vì sao|tại sao|lệch/i.test(q))return`${c.cc}<br><span class="muted">Quy tắc: ${c.quytac}</span>`;
-  if(c&&/ai/i.test(q))return c.nguoi?`${c.nguoi} đang xử lý. ${VC[c.id]}`:'Không cần ai; tôi tự theo dõi.';
+  if(c&&/ai/i.test(q))return c.nguoi?`${c.nguoi} đang xử lý. ${nextStep(c)}`:'Không cần ai; tôi tự theo dõi.';
   if(/đủ|về/i.test(q)){const o=cs();return o.map(x=>`${x.id} (${x.doitac}): ${stat(x)[0].toLowerCase()}`).join('<br>')+'<br><span class="muted">Chỉ tính các ca demo.</span>';}
   return'Bản mô phỏng chỉ trả lời các câu gợi ý.';
 }
@@ -308,8 +369,14 @@ function cd(){
    :'<div class="pad muted">Không có đề nghị nào.</div>'}
    <div class="limits">Duyệt chỉ ghi nhận quyết định. Việc hoàn tiền, khiếu nại do người thực hiện ở ngoài hệ thống, rồi ghi lại kết quả. Người gửi đề nghị không tự duyệt được.</div></div>`;
 }
-function nk(){return `<div class="card"><div class="hd"><h2>Nhật ký</h2></div><div class="tw"><table><tr><th>Giờ</th><th>Người</th><th>Việc</th><th>Chi tiết</th></tr>
-  ${S.log.map(l=>`<tr><td>${l.t}</td><td>${l.who}</td><td>${l.n}</td><td class="wrap">${l.d}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">Chưa có thao tác.</td></tr>'}</table></div></div>`;}
+function nk(){
+  const history=cs().filter(c=>c.mock&&(c.tt==='dong'||c.dx.length)).slice(0,6).map(c=>({
+    t:'Lịch sử mock',who:c.nguoi||'Bộ đối soát',n:c.tt==='dong'?'Đối soát xong':TT[c.dx[0].tt],d:`${c.id} · ${c.ngan}`
+  }));
+  const events=[...S.log.filter(l=>l.shop===S.shop),...history];
+  return `<div class="card"><div class="hd"><h2>Nhật ký</h2></div><div class="tw"><table><tr><th>Giờ</th><th>Người</th><th>Việc</th><th>Chi tiết</th></tr>
+    ${events.map(l=>`<tr><td>${l.t}</td><td>${l.who}</td><td>${l.n}</td><td class="wrap">${escapeText(l.d)}</td></tr>`).join('')}</table></div></div>`;
+}
 function ng(){return `<div class="card"><div class="hd"><h2>Nguồn số liệu</h2></div><div class="tw"><table><tr><th>Nguồn</th><th>Cách lấy</th><th>Tình trạng</th></tr>
   <tr><td>Đơn hàng WEB / POS</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
   <tr><td>Cổng thanh toán</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
@@ -339,26 +406,30 @@ const F=k=>{const[ci,ai]=k.split('|');const c=S.cases.find(x=>x.id===ci);return{
 document.addEventListener('click',e=>{
   const t=e.target.closest('button,tr[data-sel],tr[data-open]');if(!t||t.closest('dialog'))return;const D=t.dataset;
   if(t.id==='reset'){reset();render();return;}
+  if(D.clearSearch!==undefined){S.f.q='';render();return;}
   if(D.go){S.screen=D.go;render();return;}
   if(D.tab){S.tab=D.tab;render();return;}
   if(D.open){S.screen='ds';S.tab='all';S.sel=D.open;render();return;}
   if('sel' in D){S.sel=D.sel||null;render();return;}
   if('ai' in D){dlg(aiOn()?'Tạm dừng trợ lý':'Bật lại trợ lý','<p class="muted">Số liệu, trạng thái và danh sách vẫn tính theo quy tắc như cũ.</p>',w=>{S.ai[S.shop]=!S.ai[S.shop];ev(S.ai[S.shop]?'Bật lại trợ lý':'Tạm dừng trợ lý',`${SHOPS[S.shop].name}; ${w}`);});return;}
-  if(D.ok){const{c,a}=F(D.ok);if(a.can2&&a.tt==='cho1'){a.tt='cho2';ev('Duyệt lượt 1',`${c.id} · ${a.ten}`);S.flash='Đã duyệt lượt 1, chuyển người duyệt thứ hai.';}else{a.tt='duyet';ev('Duyệt',`${c.id} · ${a.ten}`);S.flash=`Đã duyệt "${a.ten}". ${a.lap} thực hiện ở ngoài hệ thống; trợ lý theo dõi tới ${c.dong}.`;}render();return;}
+  if(D.ok){const{c,a}=F(D.ok);if(c.shop!==S.shop||a.gui===S.role||!((owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2')))return;if(a.can2&&a.tt==='cho1'){a.tt='cho2';ev('Duyệt lượt 1',`${c.id} · ${a.ten}`);S.flash='Đã duyệt lượt 1, chuyển người duyệt thứ hai.';}else{a.tt='duyet';ev('Duyệt',`${c.id} · ${a.ten}`);S.flash=`Đã duyệt "${a.ten}". ${a.lap} thực hiện ở ngoài hệ thống; trợ lý theo dõi tới ${c.dong}.`;}render();return;}
   if(D.back){const{c,a}=F(D.back);dlg('Trả lại để làm rõ','',w=>{a.tt='tralai';a.lydo=w;ev('Trả lại',`${c.id} · ${a.ten}; ${w}`);});return;}
   if(D.no){const{c,a}=F(D.no);dlg('Từ chối đề nghị','',w=>{a.tt='tuchoi';a.lydo=w;ev('Từ chối',`${c.id} · ${a.ten}; ${w}`);});return;}
   if(D.send){const{c,a}=F(D.send);a.tt='cho1';a.gui=S.role;a.lydo='';ev('Gửi duyệt',`${c.id} · ${a.ten} · ${fmt(a.tien)} đ`);S.flash='Đã gửi chủ duyệt.';render();return;}
   if(D.did){const{c,a}=F(D.did);dlg('Ghi kết quả đã làm ngoài hệ thống','<p class="muted">Ví dụ: đã hoàn qua cổng thanh toán; đã gửi khiếu nại J&amp;T.</p>',w=>{a.tt='dalam';ev('Đã làm ngoài hệ thống',`${c.id} · ${a.ten}; ${w}`);});return;}
   if(D.kq){const c=S.cases.find(x=>x.id===D.kq);dlg('Ghi kết quả đã kiểm','',w=>{c.tt='dong';ev('Đối soát xong',`${c.id}; ${w}`);});return;}
   if(D.sim){const c=S.cases.find(x=>x.id===D.sim);c.tt='dong';ev('Đối soát xong',`${c.id}: ${c.dong}`);render();return;}
-  if(D.edit){const c=S.cases.find(x=>x.id===D.edit);dlg('Sửa gợi ý của trợ lý',`<p style="margin:8px 0 4px">Kết luận đúng</p><textarea id="nv">${c.kl}</textarea>`,(w,d)=>{const nv=d.querySelector('#nv').value.trim();ev('Sửa gợi ý',`${c.id}: "${c.kl}" → "${nv}"; ${w}`);c.kl=nv;c.sua={by:S.role,why:w};});return;}
+  if(D.edit){const c=S.cases.find(x=>x.id===D.edit);dlg('Sửa gợi ý của trợ lý',`<p style="margin:8px 0 4px">Kết luận đúng</p><textarea id="nv">${escapeText(c.kl)}</textarea>`,(w,d)=>{const nv=d.querySelector('#nv').value.trim();ev('Sửa gợi ý',`${c.id}: "${c.kl}" → "${nv}"; ${w}`);c.kl=nv;c.sua={by:S.role,why:w};});return;}
   if(D.reject){const c=S.cases.find(x=>x.id===D.reject);dlg('Bỏ gợi ý của trợ lý','<p class="muted">Khoản vẫn giữ nguyên trạng thái do quy tắc tính; chỉ bỏ lời giải thích.</p>',w=>{ev('Bỏ gợi ý',`${c.id}; ${w}`);c.kl='(Đã bỏ gợi ý của trợ lý)';c.sua={by:S.role,why:w};});return;}
   if(D.reassign){const c=S.cases.find(x=>x.id===D.reassign);dlg('Đổi người xử lý',`<p style="margin:8px 0 4px">Giao cho</p><select id="nn">${STAFF.map(r=>`<option ${r===c.nguoi?'selected':''}>${r}</option>`).join('')}</select>`,(w,d)=>{const nn=d.querySelector('#nn').value;ev('Đổi người xử lý',`${c.id}: ${c.nguoi} → ${nn}; ${w}`);c.nguoi=nn;});return;}
   if(D.q){const f=t.closest('.sec').querySelector('form');const k=f.dataset.ask;const c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:D.q,a:answer(D.q,c)});ev('Hỏi trợ lý',`${k.startsWith('_')?'':k+': '}${D.q}`);render();return;}
 });
-document.addEventListener('submit',e=>{const f=e.target.closest('form[data-ask]');if(!f)return;e.preventDefault();const v=f.querySelector('input').value.trim();if(!v)return;const k=f.dataset.ask,c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:v,a:answer(v,c)});ev('Hỏi trợ lý',v);render();});
+document.addEventListener('submit',e=>{
+  if(e.target.id==='search'){e.preventDefault();S.f.q=e.target.elements.q.value.trim();S.sel=null;render();return;}
+  const f=e.target.closest('form[data-ask]');if(!f)return;e.preventDefault();const v=f.querySelector('input').value.trim();if(!v)return;const k=f.dataset.ask,c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:v,a:answer(v,c)});ev('Hỏi trợ lý',v);render();
+});
 document.addEventListener('change',e=>{
-  if(e.target.id==='shop'){S.shop=e.target.value;S.sel=null;render();}
+  if(e.target.id==='shop'){S.shop=e.target.value;S.sel=null;S.f={doitac:'',nguoi:'',q:''};render();}
   if(e.target.id==='role'){S.role=e.target.value;S.mine=true;S.screen=(owner()||second())?'tq':'ds';render();}
   if(e.target.id==='fdt'){S.f.doitac=e.target.value;render();}
   if(e.target.id==='fng'){S.f.nguoi=e.target.value;render();}
