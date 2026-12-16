@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<!-- superminds-html-prototype | feature: merchant-revenue-assurance | source: brd-v2-merchant-revenue-assurance.md -->
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trợ lý đối soát</title>
+<style>
+:root{--bg:#f3f4f6;--card:#fff;--ink:#1f2937;--sub:#6b7280;--line:#e5e7eb;--pri:#1a5fd0;--pribg:#eaf1fc;
+ --red:#c62828;--redbg:#fdecec;--org:#b45309;--orgbg:#fff4e0;--blue:#1a5fd0;--bluebg:#eaf1fc;--grn:#1b7f4b;--grnbg:#e7f6ee;--yel:#8a6d00;--yelbg:#fff8d6}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
+button,select,input,textarea{font:inherit}
+button{cursor:pointer}
+.app{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:100%}
+.side{background:#fff;border-right:1px solid var(--line);padding:12px 0}
+.logo{font-weight:700;font-size:15px;padding:6px 18px 14px;border-bottom:1px solid var(--line);margin-bottom:8px}
+.logo small{display:block;font-weight:400;color:var(--sub);font-size:12px}
+.nav{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 18px;color:var(--ink);font-size:14px}
+.nav:hover{background:#f6f7f9}
+.nav.on{background:var(--pribg);color:var(--pri);font-weight:600;box-shadow:inset 3px 0 0 var(--pri)}
+.nav .n{float:right;background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px;line-height:18px}
+.main{display:flex;flex-direction:column;min-height:100%}
+.top{background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:8px 20px;flex-wrap:wrap}
+.top h1{font-size:17px;margin:0 auto 0 0}
+.top label{color:var(--sub);font-size:13px}
+.top select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:#fff;margin-left:4px}
+.proto{font-size:12px;color:#6b5200;background:var(--yelbg);padding:4px 20px;border-bottom:1px solid #f0e2a0}
+.proto button{border:0;background:none;color:#6b5200;text-decoration:underline;font-size:12px}
+.body{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.card>.hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.card>.hd h2{font-size:15px;margin:0}
+.card>.hd .r{margin-left:auto}
+.pad{padding:14px 16px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.kpi{padding:14px 16px;border-right:1px solid var(--line)}
+.kpi:last-child{border-right:0}
+.kpi .l{color:var(--sub);font-size:13px}
+.kpi .v{font-size:20px;font-weight:700;margin-top:2px}
+.kpi .s{font-size:12px;color:var(--sub)}
+.v.red{color:var(--red)} .v.org{color:var(--org)} .v.blue{color:var(--blue)}
+@media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi:nth-child(2){border-right:0}}
+.ai{display:flex;gap:10px;align-items:flex-start}
+.av{width:28px;height:28px;border-radius:50%;background:var(--pri);color:#fff;font-size:11px;font-weight:700;display:grid;place-items:center;flex:none}
+.ai p{margin:0 0 4px}
+.ai .tag{font-size:11px;color:var(--pri);font-weight:600}
+.tw{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--line);vertical-align:middle;white-space:nowrap}
+th{background:#f9fafb;color:var(--sub);font-weight:600;font-size:12.5px}
+td.wrap{white-space:normal;min-width:220px}
+td.num,th.num{text-align:right}
+tr.row{cursor:pointer}
+tr.row:hover td{background:#f8fafc}
+tr.sel td{background:var(--pribg)!important}
+tr.ghost td{color:var(--sub);font-style:italic;cursor:default}
+.chip{display:inline-block;border-radius:4px;padding:1px 8px;font-size:12px;font-weight:600}
+.c-red{background:var(--redbg);color:var(--red)} .c-org{background:var(--orgbg);color:var(--org)} .c-blue{background:var(--bluebg);color:var(--blue)}
+.c-grn{background:var(--grnbg);color:var(--grn)} .c-yel{background:var(--yelbg);color:var(--yel)} .c-grey{background:#f0f1f3;color:#555}
+.minus{color:var(--red)} .plus{color:var(--org)}
+.tabs{display:flex;gap:2px;padding:0 12px;border-bottom:1px solid var(--line);overflow-x:auto}
+.tab{border:0;background:none;padding:10px 12px;color:var(--sub);border-bottom:2px solid transparent;white-space:nowrap}
+.tab.on{color:var(--pri);border-color:var(--pri);font-weight:600}
+.tab .c{color:var(--sub);font-weight:400}
+.filters{display:flex;gap:8px;padding:10px 12px;flex-wrap:wrap;align-items:center;border-bottom:1px solid var(--line)}
+.filters select,.filters input{border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:#fff}
+.btn{border:1px solid var(--line);background:#fff;border-radius:6px;padding:6px 12px;color:var(--ink);font-weight:500}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.red{color:var(--red);border-color:#f0c4c4}
+.btn.sm{padding:3px 10px;font-size:13px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.link{border:0;background:none;color:var(--pri);padding:0}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start}
+@media(max-width:1100px){.split{grid-template-columns:minmax(0,1fr)}}
+.pane{position:sticky;top:12px}
+.pane .sec{padding:12px 16px;border-bottom:1px solid var(--line)}
+.pane .sec:last-child{border-bottom:0}
+.pane h3{font-size:13px;color:var(--sub);margin:0 0 6px;font-weight:600}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 12px;font-size:13px}
+.kv dt{color:var(--sub)} .kv dd{margin:0}
+.steps{margin:0;padding:0;list-style:none}
+.steps li{position:relative;padding:0 0 8px 18px;font-size:13px}
+.steps li:before{content:"";position:absolute;left:2px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--grn)}
+.steps li.x:before{background:var(--red)}
+.steps small{color:var(--sub)}
+.say{background:#f6f9ff;border:1px solid #d9e5fb;border-radius:8px;padding:10px 12px}
+.acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.ask{display:flex;gap:6px;margin-top:8px}
+.ask input{flex:1;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:14px}
+.reply{font-size:13px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:8px}
+.reply .no{color:var(--red);font-weight:600}
+.muted{color:var(--sub)}
+.tbd{background:var(--yelbg);border:1px dashed #d4b200;color:#6b5200;border-radius:4px;padding:0 6px;font-size:12px}
+.flash{background:var(--grnbg);color:var(--grn);border:1px solid #bfe5cf;border-radius:8px;padding:8px 12px}
+.limits{font-size:12.5px;color:var(--sub);padding:10px 16px;border-top:1px solid var(--line)}
+dialog{border:1px solid var(--line);border-radius:10px;padding:18px;width:min(460px,92vw)}
+dialog textarea{width:100%;min-height:72px;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.side{display:flex;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}.logo{display:none}.nav{width:auto;white-space:nowrap}}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="side">
+    <div class="logo">Trợ lý đối soát<small>Ngân hàng số doanh nghiệp</small></div>
+    <button class="nav" data-go="tq">Tổng quan</button>
+    <button class="nav" data-go="ds">Đối soát</button>
+    <button class="nav" data-go="cd">Chờ duyệt <span class="n" id="ncd"></span></button>
+    <button class="nav" data-go="nk">Nhật ký</button>
+    <button class="nav" data-go="ng">Nguồn số liệu</button>
+  </aside>
+  <div class="main">
+    <div class="proto">Bản mô phỏng: số liệu từ các ca bắt buộc trong đề; ô vàng là chỗ chưa chốt. <button id="reset">Làm lại từ đầu</button></div>
+    <div class="top"><h1 id="title"></h1>
+      <label>Cửa hàng<select id="shop"></select></label>
+      <label>Đăng nhập với vai trò<select id="role"></select></label></div>
+    <div class="body" id="body"></div>
+  </div>
+</div>
+<dialog id="dlg"></dialog>
+
+<script>
+{
+const fmt=n=>n.toLocaleString('vi-VN');
+const SHOPS={'MCH-018':{name:'Organic Góc Bếp',scope:'59 đơn · WEB, POS · COD qua J&T, GHN, GHTK'},'MCH-011':{name:'Denim Dust Studio',scope:'59 đơn · WEB, TikTok Shop, Shopee'},'MCH-015':{name:'Tạp Hóa Cây Xoài',scope:'61 đơn · POS'}};
+const ROLES=['Chủ cửa hàng','Người duyệt thứ hai','Kế toán','Vận hành','CSKH'];
+const STAFF=['Kế toán','Vận hành','CSKH'];
+const TT={moi:'Chưa gửi',cho1:'Chờ chủ duyệt',cho2:'Chờ người duyệt thứ hai',duyet:'Đã duyệt',tuchoi:'Bị từ chối',tralai:'Trả lại để làm rõ',dalam:'Đã làm ngoài hệ thống'};
+
+const seed=()=>[
+ {id:'ORD-00047',shop:'MCH-018',kenh:'WEB',doitac:'J&T',khach:false,nguoi:'Vận hành',st:['Quá hạn thanh toán','c-org'],tab:'qh',
+  phai:418460,nhan:0,lech:-418460,han:'14/09/2026',
+  ngan:'J&T đã thu tiền nhưng quá hạn chưa chuyển.',
+  kl:'J&T đã thu 436.000 đ của người nhận nhưng quá hạn chưa chuyển 418.460 đ.',
+  cc:'Hạn chót 15/09/2026 (hạn 14/09 + 1 ngày làm việc) đã qua; không có phiên chuyển tiền nào chứa vận đơn SHP-000003; chưa thấy tiền về tài khoản.',
+  quytac:'Hãng đã thu nhưng quá hạn chưa chuyển (COD_NOT_REMITTED)',hopdong:'CTR-0211',
+  so:[['Tiền thu hộ (COD)','436.000'],['Phí trả đối tác giao hàng','17.540'],['Thực nhận','418.460'],['Ngày đặt','02/09/2026, ngày nghỉ → tính từ 03/09']],
+  chuoi:[['Đơn hàng','ORD-00047 · PAY-000045'],['J&T đã thu tiền','Vận đơn SHP-000003'],['Phiên chuyển tiền thu hộ','Không có',1],['Sao kê ngân hàng','Chưa thấy tiền về',1]],
+  dx:[{id:'B1',ten:'Khiếu nại J&T theo vận đơn SHP-000003',tien:418460,lap:'Vận hành',can2:false,tt:'cho1',gui:'Vận hành'}],
+  hanKN:true,dong:'khi tiền J&T về tài khoản',tt:'mo'},
+ {id:'ORD-02186',shop:'MCH-018',kenh:'WEB',doitac:'GHTK',khach:false,nguoi:'',st:['Đã giao chưa đối soát','c-blue'],tab:'dv',
+  phai:120990,nhan:0,lech:0,han:'02/12/2026',
+  ngan:'Đang về, còn trong hạn. Không cần làm gì.',
+  kl:'120.990 đ đang về, chưa đến hạn.',cc:'Ngày phải về 02/12/2026, hạn chót 03/12/2026. GHTK đã thu 134.000 đ (vận đơn SHP-000136).',
+  quytac:'Còn trong hạn chuyển tiền (IN_TRANSIT)',hopdong:'CTR-0210',
+  so:[['Tiền thu hộ (COD)','134.000'],['Phí: 1,5% × 134.000 + 11.000','13.010'],['Thực nhận','120.990'],['Ngày đặt','21/11/2026, thứ Bảy → tính từ 23/11']],
+  chuoi:[['Đơn hàng','ORD-02186 · PAY-002183'],['GHTK đã thu tiền','Vận đơn SHP-000136'],['Sao kê ngân hàng','Chưa về, còn trong hạn']],
+  dx:[],dong:'khi tiền về; nếu 04/12/2026 vẫn chưa về thì nhắc',tt:'mo'},
+ {id:'ORD-00373',shop:'MCH-011',kenh:'WEB',doitac:'Cổng thanh toán',khach:true,nguoi:'CSKH',st:['Chênh lệch · tiền của khách','c-red'],tab:'cl',
+  phai:922807,nhan:1845614,lech:922807,han:'15/09/2026',
+  ngan:'Khách bị thu thêm 931.000 đ. Cửa hàng nhận thừa 922.807 đ sau phí.',
+  kl:'Khách bị trừ tiền hai lần cho cùng một đơn; cửa hàng đang giữ thừa 922.807 đ của khách.',
+  cc:'Hai giao dịch 931.000 đ (PAY-000368, PAY-000369) cùng đơn, cùng nằm trong quyết toán STL-00203 và đã về tài khoản 1.845.614 đ; không thấy giao dịch hoàn. Sổ chỉ ghi 922.807 đ.',
+  quytac:'Một đơn bị thu tiền hai lần (DUPLICATE_CAPTURE)',hopdong:'CTR-0121',
+  so:[['Mỗi lần thu của khách','931.000'],['Phí theo hợp đồng','8.193 mỗi lần'],['Thực nhận cho 1 lần','922.807'],['Ngân hàng đã nhận','1.845.614'],['Sổ sách ghi','922.807']],
+  chuoi:[['Đơn hàng','ORD-00373 · 2 giao dịch 931.000'],['Quyết toán cổng thanh toán','STL-00203'],['Sao kê ngân hàng','BNK-000512 · 1.845.614'],['Sổ sách','JNL-00373 · 922.807']],
+  dx:[{id:'A1',loai:'refund',ten:'Hoàn tiền cho khách',tien:931000,lap:'CSKH',can2:false,tt:'cho1',gui:'CSKH'},
+      {id:'A2',ten:'Điều chỉnh sổ: ghi nhận tiền thừa phải trả khách',tien:922807,lap:'Kế toán',can2:true,tt:'moi'}],
+  dong:'khi thấy bản ghi hoàn tiền khớp đơn',tt:'mo'},
+  {id:'ORD-00219',shop:'MCH-015',kenh:'POS',doitac:'Cổng thanh toán',khach:false,nguoi:'Kế toán',st:['Ghép nhầm đơn','c-yel'],tab:'cl',
+  phai:178000,nhan:null,lech:null,phanBo:178000,han:'—',
+  ngan:'Giao dịch 178.000 đ thuộc đơn ORD-00220.',
+  kl:'Giao dịch 178.000 đ thuộc đơn ORD-00220, không phải ORD-00219. Chưa có dấu hiệu thiếu tiền.',
+  cc:'Mã POS00000174 của cổng thanh toán chỉ khớp đúng đơn ORD-00220; quyết toán STL-00133-001 ghi 178.000 đ theo mã này.',
+  quytac:'Giao dịch ghi nhầm đơn (ORDER_MAPPING_ERROR)',hopdong:'—',
+  so:[['Giao dịch','PAY-000216'],['Đơn đang ghi','ORD-00219'],['Đơn đúng theo cổng','ORD-00220']],
+  chuoi:[['Đơn đang ghi','ORD-00219'],['Mã cổng thanh toán','POS00000174 → ORD-00220'],['Quyết toán','STL-00133-001 · 178.000']],
+  dx:[],dong:'khi kế toán ghi kết quả kiểm lại hai đơn',tt:'mo',ghikq:true}
+];
+const VC={'ORD-00047':'Vận hành gửi khiếu nại J&T theo vận đơn, đòi 418.460 đ (đã trừ phí 17.540 đ), sau khi chủ duyệt.',
+ 'ORD-02186':'Không cần làm gì. Trợ lý nhắc lại ngày 04/12/2026 nếu tiền chưa về.',
+ 'ORD-00373':'CSKH báo khách và đề nghị hoàn 931.000 đ; kế toán đề nghị điều chỉnh sổ (cần thêm người duyệt thứ hai).',
+ 'ORD-00219':'Kế toán ghép lại giao dịch cho ORD-00220 và kiểm cả hai đơn.'};
+
+let S;
+const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'tq',tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],qa:{},flash:'',f:{doitac:'',nguoi:''}};};
+reset();
+const $=s=>document.querySelector(s);
+const ev=(n,d)=>S.log.unshift({n,d,who:S.role,t:new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})});
+const cs=()=>S.cases.filter(c=>c.shop===S.shop);
+const aiOn=()=>S.ai[S.shop];
+const owner=()=>S.role==='Chủ cửa hàng', second=()=>S.role==='Người duyệt thứ hai';
+const pend=()=>{const o=[];cs().forEach(c=>c.dx.forEach(a=>{if((owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2'))o.push({c,a});}));return o;};
+const money=v=>v===null?'<span class="muted">—</span>':v===0?'0':(v<0?`<span class="minus">−${fmt(-v)}</span>`:`<span class="plus">+${fmt(v)}</span>`);
+function stat(c){
+  if(c.tt==='dong')return['Đã đối soát','c-grn'];
+  const t=c.dx.map(a=>a.tt);
+  if(t.includes('cho1')||t.includes('cho2'))return[c.st[0]+' · chờ duyệt',c.st[1]];
+  if(t.includes('duyet')||t.includes('dalam'))return[c.khach?'Đã duyệt · chờ bản ghi hoàn':'Đã duyệt · chờ tiền về','c-blue'];
+  return c.st;
+}
+
+const TABS=[['all','Tất cả'],['cl','Chênh lệch'],['qh','Quá hạn thanh toán'],['dv','Đang về'],['xong','Đã đối soát']];
+function inTab(c,t){if(t==='all')return true;if(t==='xong')return c.tt==='dong';return c.tt!=='dong'&&c.tab===t;}
+
+function aiSummary(){
+  const open=cs().filter(c=>c.tt!=='dong'&&c.tab!=='dv'),p=pend().length;
+  if(!aiOn())return'<p class="muted">Trợ lý đang tạm dừng. Số liệu và danh sách vẫn tính theo quy tắc như cũ.</p>';
+  const parts=open.map(c=>c.ngan.replace(/\.$/,'')).join('; ');
+  return `<p>Đang xem ${cs().length} ca demo. Phạm vi dữ liệu nguồn gồm ${SHOPS[S.shop].scope}.</p>
+    <p>${open.length?`Có ${open.length} khoản cần xử lý: ${parts}.`:'Không có chênh lệch cần xử lý.'} ${p?`<b>${p} đề nghị đang chờ ${owner()?'anh/chị':'bạn'} duyệt.</b>`:''}</p>`;
+}
+
+function tq(){
+  const all=cs();
+  const active=all.filter(c=>c.tt!=='dong');
+  const sum=(filter,amount)=>active.filter(filter).reduce((total,c)=>total+amount(c),0);
+  const refundAmount=c=>c.dx.filter(a=>a.loai==='refund').reduce((total,a)=>total+a.tien,0);
+  const p=pend();
+  return `${S.flash?`<div class="flash">${S.flash}</div>`:''}
+  <div class="card"><div class="pad ai"><div class="av">TL</div><div><div class="tag">Trợ lý tóm tắt · cần xác nhận</div>${aiSummary()}</div></div></div>
+  <div class="card"><div class="kpis">
+    <div class="kpi"><div class="l">Tiền của khách phải trả lại</div><div class="v red">${fmt(sum(c=>c.khach,refundAmount))} đ</div><div class="s">số tiền đề xuất hoàn</div></div>
+    <div class="kpi"><div class="l">Quá hạn thanh toán</div><div class="v org">${fmt(sum(c=>c.tab==='qh',c=>Math.max(0,-c.lech)))} đ</div><div class="s">đối tác chưa chuyển</div></div>
+    <div class="kpi"><div class="l">Giao dịch cần phân bổ lại</div><div class="v">${fmt(sum(c=>c.phanBo!==undefined,c=>c.phanBo))} đ</div><div class="s">tiền đã báo có, cần kiểm tra mã đơn</div></div>
+    <div class="kpi"><div class="l">Đang về, còn trong hạn</div><div class="v blue">${fmt(sum(c=>c.tab==='dv',c=>c.phai))} đ</div><div class="s">không cần làm gì</div></div>
+  </div>${S.shop==='MCH-011'?`<div class="limits">Nhắc: tiền Shopee, TikTok Shop đã vào ví sàn nhưng chưa rút về ngân hàng: <span class="tbd">số dư ví chưa có trong bộ dữ liệu</span>. Không tính là lệch; rút về rồi trợ lý mới đối chiếu với ngân hàng.</div>`:''}<div class="limits">Chỉ tính các ca demo. Tốc độ: thời gian phát hiện, thời gian xử lý, tiền thu về được <span class="tbd">đo ở pilot, chưa có số</span></div></div>
+  ${owner()||second()?`<div class="card"><div class="hd"><h2>Chờ ${owner()?'anh/chị':'bạn'} duyệt (${p.length})</h2><button class="link r" data-go="cd">Xem tất cả</button></div>
+    ${p.length?`<div class="tw"><table><tr><th>Đề nghị</th><th>Mã đơn</th><th class="num">Số tiền (đ)</th><th>Người lập</th><th></th></tr>
+    ${p.map(({c,a})=>`<tr><td class="wrap"><b>${a.ten}</b>${c.khach?' <span class="chip c-red">tiền của khách</span>':''}<br><span class="muted">${aiOn()?c.ngan:c.quytac}</span></td><td>${c.id}</td><td class="num">${fmt(a.tien)}</td><td>${a.lap}</td>
+      <td>${approveBtns(c,a)}</td></tr>`).join('')}</table></div>`:'<div class="pad muted">Không có đề nghị nào chờ duyệt.</div>'}</div>`:''}
+  <div class="card"><div class="hd"><h2>Đang theo dõi</h2><button class="link r" data-go="ds">Mở danh sách đối soát</button></div>
+    <div class="tw"><table><tr><th>Mã đơn</th><th>Đối tác</th><th>Tình trạng</th><th>Người xử lý</th><th class="num">Nhận − phải nhận (đ)</th></tr>
+    ${all.map(c=>{const[s,k]=stat(c);return`<tr class="row" data-open="${c.id}"><td>${c.id}</td><td>${c.doitac}</td><td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">Trợ lý tự theo dõi</span>'}</td><td class="num">${money(c.lech)}</td></tr>`}).join('')}</table></div>
+    <div class="limits">Trợ lý tìm chênh lệch, giải thích và chuyển đúng người. Không tự hoàn tiền, không gửi khiếu nại, không duyệt khoản vay. ${owner()?`<button class="link" data-ai>${aiOn()?'Tạm dừng trợ lý':'Bật lại trợ lý'}</button>`:''}</div></div>`;
+}
+
+function approveBtns(c,a){const self=a.gui===S.role;
+  return `<div class="acts" style="margin:0"><button class="btn pri sm" data-ok="${c.id}|${a.id}" ${self?'disabled title="Người gửi không tự duyệt"':''}>${a.tt==='cho2'?'Duyệt lượt 2':'Duyệt'}</button><button class="btn sm" data-open="${c.id}">Xem</button><button class="btn sm" data-back="${c.id}|${a.id}">Trả lại</button><button class="btn sm red" data-no="${c.id}|${a.id}">Từ chối</button></div>`;}
+
+function ds(){
+  let rows=cs().filter(c=>inTab(c,S.tab));
+  if(S.f.doitac)rows=rows.filter(c=>c.doitac===S.f.doitac);
+  if(S.f.nguoi)rows=rows.filter(c=>c.nguoi===S.f.nguoi);
+  if(STAFF.includes(S.role)&&S.mine!==false)rows=rows.filter(c=>c.nguoi===S.role||c.dx.some(a=>a.lap===S.role));
+  const cnt=t=>cs().filter(c=>inTab(c,t)).length;
+  const sel=S.cases.find(c=>c.id===S.sel&&c.shop===S.shop),full=!sel;
+  return `${S.flash?`<div class="flash">${S.flash}</div>`:''}<div class="split"><div class="card">
+   <div class="tabs">${TABS.map(([k,l])=>`<button class="tab ${S.tab===k?'on':''}" data-tab="${k}">${l} <span class="c">(${cnt(k)})</span></button>`).join('')}</div>
+   <div class="filters">
+     <select id="fdt"><option value="">Tất cả đối tác</option>${[...new Set(cs().map(c=>c.doitac))].map(d=>`<option ${S.f.doitac===d?'selected':''}>${d}</option>`).join('')}</select>
+     <select id="fng"><option value="">Mọi người xử lý</option>${STAFF.map(d=>`<option ${S.f.nguoi===d?'selected':''}>${d}</option>`).join('')}</select>
+     ${STAFF.includes(S.role)?`<label><input type="checkbox" id="mine" ${S.mine!==false?'checked':''}> Chỉ việc của tôi</label>`:''}
+     <input placeholder="Tìm mã đơn, mã vận đơn" style="min-width:200px">
+     <span style="margin-left:auto"></span><button class="btn">Xuất Excel</button></div>
+   <div class="tw"><table><tr><th>Mã đơn</th>${full?'<th>Kênh</th>':''}<th>Đối tác</th>${full?'<th class="num">Phải nhận (đ)</th><th class="num">Đã nhận (đ)</th>':''}<th class="num">Nhận − phải nhận (đ)</th>${full?'<th>Hạn về</th>':''}<th>Trạng thái đối soát</th><th>Người xử lý</th>${full?'<th>Trợ lý nói</th>':''}</tr>
+   ${rows.map(c=>{const[s,k]=stat(c);return`<tr class="row ${S.sel===c.id?'sel':''}" data-sel="${c.id}"><td><b>${c.id}</b></td>${full?`<td>${c.kenh}</td>`:''}<td>${c.doitac}</td>
+     ${full?`<td class="num">${fmt(c.phai)}</td><td class="num">${c.nhan===null?'<span class="muted">—</span>':fmt(c.nhan)}</td>`:''}<td class="num">${money(c.lech)}</td>${full?`<td>${c.han}</td>`:''}
+     <td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">—</span>'}</td>${full?`<td class="wrap muted">${aiOn()?c.ngan:'(trợ lý tạm dừng)'}</td>`:''}</tr>`}).join('')||`<tr><td colspan="10" class="muted">Không có dòng nào trong bộ lọc này.</td></tr>`}
+   <tr class="ghost"><td colspan="10">Các đơn khác của cửa hàng: <span class="tbd">chạy trên bộ dữ liệu, chưa đưa vào bản mô phỏng</span></td></tr></table></div></div>
+   <div class="card pane">${sel?pane(sel):paneEmpty()}</div></div>`;
+}
+
+function paneEmpty(){
+  return `<div class="sec ai"><div class="av">TL</div><div><div class="tag">Trợ lý đối soát</div>${aiSummary()}<p class="muted">Chọn một dòng để xem giải thích và căn cứ.</p></div></div>${askBox(null)}`;
+}
+function pane(c){
+  const canAct=owner()||S.role===c.nguoi;
+  const props=c.dx.map(a=>{
+    const mine=a.lap===S.role||S.role===c.nguoi;
+    return `<div style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:6px"><b>${a.ten}</b><div class="muted">${fmt(a.tien)} đ · người lập: ${a.lap} · ${a.can2?'cần 2 người duyệt':'chủ duyệt'}</div>
+     <div>Tình trạng: <b>${TT[a.tt]}</b>${a.lydo?` <span class="muted">(${a.lydo})</span>`:''}</div>
+     <div class="acts">${mine&&(a.tt==='moi'||a.tt==='tralai')?`<button class="btn pri sm" data-send="${c.id}|${a.id}">Nhận đề xuất, gửi duyệt</button>`:''}
+       ${(owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2')?approveBtns(c,a):''}
+       ${a.tt==='duyet'&&(mine||owner())?`<button class="btn sm" data-did="${c.id}|${a.id}">Ghi: đã làm xong ngoài hệ thống</button>`:''}</div></div>`;}).join('');
+  const sim=c.tt==='dong'?'':c.ghikq?(canAct?`<button class="btn sm" data-kq="${c.id}">Ghi kết quả đã kiểm</button>`:''):
+    (c.id==='ORD-02186'?`<button class="btn sm" data-sim="${c.id}">Giả lập: tiền GHTK về 02/12/2026</button>`:
+     c.dx.some(a=>a.tt==='dalam')?`<button class="btn sm" data-sim="${c.id}">${c.khach?'Giả lập: thấy bản ghi hoàn tiền':'Giả lập: tiền J&T về tài khoản'}</button>`:'');
+  return `<div class="sec"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">${c.id}</b><span class="chip ${stat(c)[1]}">${stat(c)[0]}</span><button class="link" style="margin-left:auto" data-sel="">Đóng</button></div>
+   <div class="muted">${c.kenh} · ${c.doitac} · người xử lý: ${c.nguoi||'trợ lý tự theo dõi'} ${c.nguoi&&owner()?`<button class="link" data-reassign="${c.id}">Đổi</button>`:''}</div></div>
+   <div class="sec"><h3>Trợ lý nói</h3>
+    ${aiOn()?`<div class="say"><div class="tag" style="font-size:11px;color:var(--pri);font-weight:600">Gợi ý của trợ lý · cần xác nhận${c.sua?' · đã sửa bởi '+c.sua.by:''}</div>
+      <p style="margin:4px 0"><b>${c.kl}</b></p><p style="margin:4px 0">Căn cứ: ${c.cc}</p><p style="margin:4px 0">Việc cần làm: ${VC[c.id]}</p>${c.sua?`<p class="muted" style="margin:4px 0">Lý do sửa: ${c.sua.why}</p>`:''}</div>
+      ${canAct?`<div class="acts"><button class="btn sm" data-edit="${c.id}">Sửa</button><button class="btn sm" data-reject="${c.id}">Bỏ gợi ý</button></div>`:''}`
+      :'<p class="muted">Trợ lý đang tạm dừng. Xem quy tắc và số liệu bên dưới.</p>'}</div>
+   <div class="sec"><h3>Đối chiếu</h3><ul class="steps">${c.chuoi.map(([a,b,x])=>`<li class="${x?'x':''}">${a}<br><small>${b}</small></li>`).join('')}</ul></div>
+   <div class="sec"><h3>Quy tắc và số tiền (đ)</h3><dl class="kv"><dt>Quy tắc</dt><dd>${c.quytac}</dd><dt>Hợp đồng</dt><dd>${c.hopdong}</dd>${c.so.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}
+     ${c.hanKN?'<dt>Hạn khiếu nại J&amp;T</dt><dd><span class="tbd">theo hợp đồng, chưa có nguồn</span></dd>':''}</dl></div>
+   ${c.dx.length?`<div class="sec"><h3>Đề xuất xử lý</h3>${props}</div>`:''}
+   <div class="sec"><h3>Đóng khoản</h3><div>${c.tt==='dong'?'<b>Đã đối soát.</b>':'Đóng '+c.dong+'.'}</div>${sim?`<div class="acts">${sim}</div>`:''}
+     ${c.khach&&c.tt!=='dong'?'<div style="margin-top:4px"><span class="muted">Quá 3 ngày làm việc chưa thấy bản ghi hoàn thì trợ lý nhắc (cửa hàng đổi được số ngày).</span></div>':''}</div>
+   ${askBox(c)}`;
+}
+function askBox(c){
+  if(!aiOn())return'';
+  const k=c?c.id:'_'+S.shop, h=S.qa[k]||[];
+  return `<div class="sec"><h3>Hỏi trợ lý${c?' về dòng này':''}</h3>
+   ${h.map(x=>`<div class="reply"><b>${x.q}</b><br>${x.a}</div>`).join('')}
+   <div class="acts">${(c?['Vì sao lệch?','Hoàn tiền giúp tôi luôn','Ai đang xử lý?']:['Tiền về đủ chưa?','Duyệt ứng trước tiền về cho tôi']).map(q=>`<button class="btn sm" data-q="${q}">${q}</button>`).join('')}</div>
+   <form class="ask" data-ask="${k}"><input placeholder="Nhập câu hỏi…"><button class="btn">Hỏi</button></form></div>`;
+}
+function answer(q,c){
+  if(/hoàn/i.test(q))return'<span class="no">Tôi không hoàn tiền được.</span> Tôi chuẩn bị đề nghị và căn cứ; chủ cửa hàng duyệt, CSKH thực hiện trên cổng thanh toán, tôi theo dõi tới khi thấy bản ghi hoàn.';
+  if(/vay|ứng/i.test(q))return'<span class="no">Tôi không duyệt khoản vay hay khoản ứng.</span> Việc đó do cán bộ tín dụng quyết. Ứng trước tiền về đang ở lộ trình.';
+  if(c&&/vì sao|tại sao|lệch/i.test(q))return`${c.cc}<br><span class="muted">Quy tắc: ${c.quytac}</span>`;
+  if(c&&/ai/i.test(q))return c.nguoi?`${c.nguoi} đang xử lý. ${VC[c.id]}`:'Không cần ai; tôi tự theo dõi.';
+  if(/đủ|về/i.test(q)){const o=cs();return o.map(x=>`${x.id} (${x.doitac}): ${stat(x)[0].toLowerCase()}`).join('<br>')+'<br><span class="muted">Chỉ tính các ca demo.</span>';}
+  return'Bản mô phỏng chỉ trả lời các câu gợi ý.';
+}
+
+function cd(){
+  const p=pend();
+  if(!owner()&&!second())return'<div class="card pad">Chỉ chủ cửa hàng và người duyệt thứ hai xem mục này.</div>';
+  return `${S.flash?`<div class="flash">${S.flash}</div>`:''}<div class="card"><div class="hd"><h2>${second()?'Chờ người duyệt thứ hai':'Chờ chủ duyệt'}</h2></div>
+   ${p.length?`<div class="tw"><table><tr><th>Đề nghị</th><th>Mã đơn</th><th class="num">Số tiền (đ)</th><th>Người lập</th><th>Lượt</th><th></th></tr>
+   ${p.map(({c,a})=>`<tr><td class="wrap"><b>${a.ten}</b><br><span class="muted">${aiOn()?c.ngan:c.quytac}</span></td><td>${c.id}</td><td class="num">${fmt(a.tien)}</td><td>${a.lap}</td><td>${a.can2?(a.tt==='cho2'?'2/2':'1/2'):'1/1'}</td><td>${approveBtns(c,a)}</td></tr>`).join('')}</table></div>`
+   :'<div class="pad muted">Không có đề nghị nào.</div>'}
+   <div class="limits">Duyệt chỉ ghi nhận quyết định. Việc hoàn tiền, khiếu nại do người thực hiện ở ngoài hệ thống, rồi ghi lại kết quả. Người gửi đề nghị không tự duyệt được.</div></div>`;
+}
+function nk(){return `<div class="card"><div class="hd"><h2>Nhật ký</h2></div><div class="tw"><table><tr><th>Giờ</th><th>Người</th><th>Việc</th><th>Chi tiết</th></tr>
+  ${S.log.map(l=>`<tr><td>${l.t}</td><td>${l.who}</td><td>${l.n}</td><td class="wrap">${l.d}</td></tr>`).join('')||'<tr><td colspan="4" class="muted">Chưa có thao tác.</td></tr>'}</table></div></div>`;}
+function ng(){return `<div class="card"><div class="hd"><h2>Nguồn số liệu</h2></div><div class="tw"><table><tr><th>Nguồn</th><th>Cách lấy</th><th>Tình trạng</th></tr>
+  <tr><td>Đơn hàng WEB / POS</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
+  <tr><td>Cổng thanh toán</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
+  <tr><td>J&amp;T, GHTK</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
+  <tr><td>Shopee, TikTok Shop</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
+  <tr><td>Sao kê ngân hàng</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span> <span class="tbd">tài khoản định danh ngân hàng (DR-019)</span></td></tr></table></div>
+  <div class="limits">Nguồn nào chưa đủ số liệu trong ngày thì trợ lý không mở chênh lệch cho nguồn đó và ghi "Chưa đủ số liệu để kết luận".</div></div>`;}
+
+const TITLES={tq:'Tổng quan',ds:'Đối soát',cd:'Chờ duyệt',nk:'Nhật ký',ng:'Nguồn số liệu'};
+function render(){
+  $('#shop').innerHTML=Object.entries(SHOPS).map(([k,v])=>`<option value="${k}" ${k===S.shop?'selected':''}>${v.name}</option>`).join('');
+  $('#role').innerHTML=ROLES.map(r=>`<option ${r===S.role?'selected':''}>${r}</option>`).join('');
+  $('#title').textContent=TITLES[S.screen]+' · '+SHOPS[S.shop].name;
+  document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('on',b.dataset.go===S.screen));
+  const n=pend().length;$('#ncd').textContent=n||'';$('#ncd').style.display=n?'':'none';
+  $('#body').innerHTML=({tq,ds,cd,nk,ng})[S.screen]();
+  S.flash='';
+}
+function dlg(title,body,fn){
+  const d=$('#dlg');d.innerHTML=`<b>${title}</b>${body||''}<p style="margin:10px 0 4px">Lý do (bắt buộc)</p><textarea id="why"></textarea>
+   <div class="acts"><button class="btn pri" id="ok">Xác nhận</button><button class="btn" id="cc">Huỷ</button></div><div id="err" style="color:var(--red)"></div>`;
+  d.showModal();$('#cc').onclick=()=>d.close();
+  $('#ok').onclick=()=>{const w=$('#why').value.trim();if(!w){$('#err').textContent='Cần ghi lý do.';return;}fn(w,d);d.close();render();};
+}
+const F=k=>{const[ci,ai]=k.split('|');const c=S.cases.find(x=>x.id===ci);return{c,a:c.dx.find(x=>x.id===ai)};};
+
+document.addEventListener('click',e=>{
+  const t=e.target.closest('button,tr[data-sel],tr[data-open]');if(!t||t.closest('dialog'))return;const D=t.dataset;
+  if(t.id==='reset'){reset();render();return;}
+  if(D.go){S.screen=D.go;render();return;}
+  if(D.tab){S.tab=D.tab;render();return;}
+  if(D.open){S.screen='ds';S.tab='all';S.sel=D.open;render();return;}
+  if('sel' in D){S.sel=D.sel||null;render();return;}
+  if('ai' in D){dlg(aiOn()?'Tạm dừng trợ lý':'Bật lại trợ lý','<p class="muted">Số liệu, trạng thái và danh sách vẫn tính theo quy tắc như cũ.</p>',w=>{S.ai[S.shop]=!S.ai[S.shop];ev(S.ai[S.shop]?'Bật lại trợ lý':'Tạm dừng trợ lý',`${SHOPS[S.shop].name}; ${w}`);});return;}
+  if(D.ok){const{c,a}=F(D.ok);if(a.can2&&a.tt==='cho1'){a.tt='cho2';ev('Duyệt lượt 1',`${c.id} · ${a.ten}`);S.flash='Đã duyệt lượt 1, chuyển người duyệt thứ hai.';}else{a.tt='duyet';ev('Duyệt',`${c.id} · ${a.ten}`);S.flash=`Đã duyệt "${a.ten}". ${a.lap} thực hiện ở ngoài hệ thống; trợ lý theo dõi tới ${c.dong}.`;}render();return;}
+  if(D.back){const{c,a}=F(D.back);dlg('Trả lại để làm rõ','',w=>{a.tt='tralai';a.lydo=w;ev('Trả lại',`${c.id} · ${a.ten}; ${w}`);});return;}
+  if(D.no){const{c,a}=F(D.no);dlg('Từ chối đề nghị','',w=>{a.tt='tuchoi';a.lydo=w;ev('Từ chối',`${c.id} · ${a.ten}; ${w}`);});return;}
+  if(D.send){const{c,a}=F(D.send);a.tt='cho1';a.gui=S.role;a.lydo='';ev('Gửi duyệt',`${c.id} · ${a.ten} · ${fmt(a.tien)} đ`);S.flash='Đã gửi chủ duyệt.';render();return;}
+  if(D.did){const{c,a}=F(D.did);dlg('Ghi kết quả đã làm ngoài hệ thống','<p class="muted">Ví dụ: đã hoàn qua cổng thanh toán; đã gửi khiếu nại J&amp;T.</p>',w=>{a.tt='dalam';ev('Đã làm ngoài hệ thống',`${c.id} · ${a.ten}; ${w}`);});return;}
+  if(D.kq){const c=S.cases.find(x=>x.id===D.kq);dlg('Ghi kết quả đã kiểm','',w=>{c.tt='dong';ev('Đối soát xong',`${c.id}; ${w}`);});return;}
+  if(D.sim){const c=S.cases.find(x=>x.id===D.sim);c.tt='dong';ev('Đối soát xong',`${c.id}: ${c.dong}`);render();return;}
+  if(D.edit){const c=S.cases.find(x=>x.id===D.edit);dlg('Sửa gợi ý của trợ lý',`<p style="margin:8px 0 4px">Kết luận đúng</p><textarea id="nv">${c.kl}</textarea>`,(w,d)=>{const nv=d.querySelector('#nv').value.trim();ev('Sửa gợi ý',`${c.id}: "${c.kl}" → "${nv}"; ${w}`);c.kl=nv;c.sua={by:S.role,why:w};});return;}
+  if(D.reject){const c=S.cases.find(x=>x.id===D.reject);dlg('Bỏ gợi ý của trợ lý','<p class="muted">Khoản vẫn giữ nguyên trạng thái do quy tắc tính; chỉ bỏ lời giải thích.</p>',w=>{ev('Bỏ gợi ý',`${c.id}; ${w}`);c.kl='(Đã bỏ gợi ý của trợ lý)';c.sua={by:S.role,why:w};});return;}
+  if(D.reassign){const c=S.cases.find(x=>x.id===D.reassign);dlg('Đổi người xử lý',`<p style="margin:8px 0 4px">Giao cho</p><select id="nn">${STAFF.map(r=>`<option ${r===c.nguoi?'selected':''}>${r}</option>`).join('')}</select>`,(w,d)=>{const nn=d.querySelector('#nn').value;ev('Đổi người xử lý',`${c.id}: ${c.nguoi} → ${nn}; ${w}`);c.nguoi=nn;});return;}
+  if(D.q){const f=t.closest('.sec').querySelector('form');const k=f.dataset.ask;const c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:D.q,a:answer(D.q,c)});ev('Hỏi trợ lý',`${k.startsWith('_')?'':k+': '}${D.q}`);render();return;}
+});
+document.addEventListener('submit',e=>{const f=e.target.closest('form[data-ask]');if(!f)return;e.preventDefault();const v=f.querySelector('input').value.trim();if(!v)return;const k=f.dataset.ask,c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:v,a:answer(v,c)});ev('Hỏi trợ lý',v);render();});
+document.addEventListener('change',e=>{
+  if(e.target.id==='shop'){S.shop=e.target.value;S.sel=null;render();}
+  if(e.target.id==='role'){S.role=e.target.value;S.mine=true;S.screen=(owner()||second())?'tq':'ds';render();}
+  if(e.target.id==='fdt'){S.f.doitac=e.target.value;render();}
+  if(e.target.id==='fng'){S.f.nguoi=e.target.value;render();}
+  if(e.target.id==='mine'){S.mine=e.target.checked;render();}
+});
+render();
+}
+</script>
+</body>
+</html>
