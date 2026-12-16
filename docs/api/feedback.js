@@ -4,7 +4,7 @@ import { put } from '@vercel/blob';
 const screens = new Set(['setup', 'tq', 'ds', 'cd', 'nk', 'ng']);
 const shops = new Set(['MCH-011', 'MCH-015', 'MCH-018']);
 const blocks = new Set([
-  'team','connect','source0','source1','source2','first-run','screen', 'assistant', 'metrics', 'next-step', 'approval-queue', 'monitoring',
+  'channels','team','connect','source0','source1','source2','first-run','screen', 'assistant', 'metrics', 'next-step', 'approval-queue', 'monitoring',
   'order-list', 'order-detail', 'evidence', 'proposal', 'audit', 'sources',
 ]);
 
