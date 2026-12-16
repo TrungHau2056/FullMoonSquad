@@ -7,8 +7,8 @@
 
 Giúp merchant biết mỗi đơn đáng lẽ nhận bao nhiêu, khi nào tiền về, khoản nào lệch và ai cần xử lý. VPBank có thể giúp merchant đối soát, chuẩn bị hồ sơ khiếu nại và chọn dịch vụ thu tiền phù hợp.
 
-- Đối tượng ưu tiên theo BRD v1.1 là nhà bán lẻ nhỏ và vừa đa kênh, gồm hộ kinh doanh. Ưu tiên trải nghiệm cho COD và payout sàn; bộ máy chạy cả 2.400 đơn của 40 merchant trong dataset.
-- Nhân sự kế toán điều tra và soạn đề xuất. Chủ merchant xem hàng đợi và duyệt. Nhân sự ngân hàng hỗ trợ đối soát hoặc tư vấn dịch vụ theo phạm vi được phép. Hãng vận chuyển, sàn và cổng thanh toán nhận hồ sơ khi cần.
+- Đối tượng ưu tiên là doanh nghiệp nhỏ và hộ kinh doanh bán đa kênh. Hộ có thể có kế toán, kể cả bán thời gian, hoặc do chủ hộ tự đối soát. Ưu tiên trải nghiệm cho COD và payout sàn. MVP cần chạy cả 2.400 đơn của 40 merchant trong dataset.
+- Người phụ trách đối soát điều tra và soạn đề xuất. Chủ merchant quản lý hàng đợi và có thể tự đối soát khi không có kế toán. Luồng phê duyệt vẫn tuân theo R5. Nhân sự ngân hàng hỗ trợ đối soát hoặc tư vấn dịch vụ theo phạm vi được phép. Hãng vận chuyển, sàn và cổng thanh toán nhận hồ sơ khi cần.
 - Hiện trạng là đối chiếu thủ công file bán hàng, payout theo lô, sao kê và sổ. Luồng MVP nhận dữ liệu → chuẩn hóa và kiểm tra → dự báo theo hợp đồng → đối soát → giải thích và đề xuất → ghi nhận duyệt và lịch sử. Tích hợp có thể mô phỏng.
 - MVP chỉ tạo đề xuất. Phạm vi loại trừ gồm thực thi giao dịch, gửi claim, sửa sổ, nền tảng kế toán đầy đủ và triển khai kết nối production.
 
