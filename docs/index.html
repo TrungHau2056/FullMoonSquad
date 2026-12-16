@@ -6,30 +6,31 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trợ lý đối soát</title>
 <style>
-:root{--bg:#f3f4f6;--card:#fff;--ink:#1f2937;--sub:#6b7280;--line:#e5e7eb;--pri:#1a5fd0;--pribg:#eaf1fc;
+:root{--brand:#00b74f;--bg:#f4f7f5;--card:#fff;--ink:#26354f;--sub:#526176;--line:#e0e8e3;--pri:#007a3d;--pribg:#e7f6ec;
  --red:#c62828;--redbg:#fdecec;--org:#b45309;--orgbg:#fff4e0;--blue:#1a5fd0;--bluebg:#eaf1fc;--grn:#1b7f4b;--grnbg:#e7f6ee;--yel:#8a6d00;--yelbg:#fff8d6}
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--ink);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif}
 button,select,input,textarea{font:inherit}
 button{cursor:pointer}
-.app{display:grid;grid-template-columns:208px minmax(0,1fr);min-height:100%}
-.side{background:#fff;border-right:1px solid var(--line);padding:12px 0}
-.logo{font-weight:700;font-size:15px;padding:6px 18px 14px;border-bottom:1px solid var(--line);margin-bottom:8px}
-.logo small{display:block;font-weight:400;color:var(--sub);font-size:12px}
-.nav{display:block;width:100%;text-align:left;border:0;background:none;padding:9px 18px;color:var(--ink);font-size:14px}
+.app{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:100%}
+.side{background:#fff;border-right:1px solid var(--line);padding:16px 10px}
+.logo{display:flex;align-items:center;gap:10px;font-weight:750;font-size:15px;padding:8px 6px 19px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.logo small{display:block;font-weight:550;color:var(--sub);font-size:11px}
+.brand-mark{display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:11px;background:var(--pri);color:#fff;font-size:13px;font-weight:800;letter-spacing:.035em}
+.nav{display:block;width:100%;text-align:left;border:0;border-radius:8px;background:none;padding:10px 12px;color:var(--ink);font-size:14px}
 .nav:hover{background:#f6f7f9}
 .nav.on{background:var(--pribg);color:var(--pri);font-weight:600;box-shadow:inset 3px 0 0 var(--pri)}
 .nav .n{float:right;background:var(--red);color:#fff;border-radius:9px;font-size:11px;padding:0 6px;line-height:18px}
 .main{display:flex;flex-direction:column;min-height:100%}
-.top{background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:14px;padding:8px 20px;flex-wrap:wrap}
-.top h1{font-size:17px;margin:0 auto 0 0}
+.top{background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px;padding:14px 20px;flex-wrap:wrap}
+.top h1{font-size:20px;font-weight:780;letter-spacing:-.025em;margin:0 auto 0 0}
 .top label{color:var(--sub);font-size:13px}
 .top select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;background:#fff;margin-left:4px}
-.proto{font-size:12px;color:#6b5200;background:var(--yelbg);padding:4px 20px;border-bottom:1px solid #f0e2a0}
-.proto button{border:0;background:none;color:#6b5200;text-decoration:underline;font-size:12px}
+.proto{font-size:12px;color:var(--pri);background:var(--pribg);padding:6px 20px;border-bottom:1px solid var(--line)}
+.proto button{border:0;background:none;color:var(--pri);text-decoration:underline;font-size:12px}
 .body{padding:16px 20px;display:flex;flex-direction:column;gap:14px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px}
 .card>.hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
 .card>.hd h2{font-size:15px;margin:0}
 .card>.hd .r{margin-left:auto}
@@ -38,7 +39,7 @@ button{cursor:pointer}
 .kpi{padding:14px 16px;border-right:1px solid var(--line)}
 .kpi:last-child{border-right:0}
 .kpi .l{color:var(--sub);font-size:13px}
-.kpi .v{font-size:20px;font-weight:700;margin-top:2px}
+.kpi .v{font-size:22px;font-weight:750;font-variant-numeric:tabular-nums;margin-top:2px}
 .kpi .s{font-size:12px;color:var(--sub)}
 .v.red{color:var(--red)} .v.org{color:var(--org)} .v.blue{color:var(--blue)}
 @media(max-width:900px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.kpi:nth-child(2){border-right:0}}
@@ -85,7 +86,7 @@ tr.ghost td{color:var(--sub);font-style:italic;cursor:default}
 .steps li:before{content:"";position:absolute;left:2px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--grn)}
 .steps li.x:before{background:var(--red)}
 .steps small{color:var(--sub)}
-.say{background:#f6f9ff;border:1px solid #d9e5fb;border-radius:8px;padding:10px 12px}
+.say{background:#f0faf3;border:1px solid #cde7d5;border-radius:8px;padding:10px 12px}
 .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .ask{display:flex;gap:6px;margin-top:8px}
 .ask input{flex:1;border:1px solid var(--line);border-radius:6px;padding:6px 8px;font-size:14px}
@@ -97,13 +98,24 @@ tr.ghost td{color:var(--sub);font-style:italic;cursor:default}
 .limits{font-size:12.5px;color:var(--sub);padding:10px 16px;border-top:1px solid var(--line)}
 dialog{border:1px solid var(--line);border-radius:10px;padding:18px;width:min(460px,92vw)}
 dialog textarea{width:100%;min-height:72px;border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+dialog::backdrop{background:#15283a70}
+:focus-visible{outline:2px solid var(--pri);outline-offset:2px}
+.feedback-notice{margin:0 20px;padding:10px 12px;border:1px solid #a9d9ba;background:var(--pribg);color:var(--ink);border-radius:9px}
+.feedback-notice:empty{display:none}
+body.picking [data-feedback-block]{outline:1px dashed #6fb88e;outline-offset:-1px;cursor:crosshair}
+body.picking [data-feedback-block].feedback-hover{outline:2px solid var(--pri);outline-offset:0;background-color:#e7f6ec}
+.feedback-form{display:grid;gap:10px}
+.feedback-form h2,.feedback-form p{margin:0}
+.feedback-form label{display:grid;gap:5px;font-weight:600}
+.feedback-form select{width:100%;padding:7px;border:1px solid var(--line);border-radius:6px}
+.feedback-form .status{color:var(--red);min-height:1.3em}
 @media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.side{display:flex;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}.logo{display:none}.nav{width:auto;white-space:nowrap}}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="side">
-    <div class="logo">Trợ lý đối soát<small>Ngân hàng số doanh nghiệp</small></div>
+    <div class="logo"><span class="brand-mark" aria-hidden="true">FM</span><span>Trợ lý đối soát<small>Full Moon Squad · Hack4Biz</small></span></div>
     <button class="nav" data-go="tq">Tổng quan</button>
     <button class="nav" data-go="ds">Đối soát</button>
     <button class="nav" data-go="cd">Chờ duyệt <span class="n" id="ncd"></span></button>
@@ -114,11 +126,23 @@ dialog textarea{width:100%;min-height:72px;border:1px solid var(--line);border-r
     <div class="proto">Bản mô phỏng · 4 ca từ đề bài và dữ liệu mock bổ sung. <button id="reset">Làm lại từ đầu</button></div>
     <div class="top"><h1 id="title"></h1>
       <label>Cửa hàng<select id="shop"></select></label>
-      <label>Đăng nhập với vai trò<select id="role"></select></label></div>
+      <label>Đăng nhập với vai trò<select id="role"></select></label>
+      <button class="btn pri" id="feedback-toggle" aria-pressed="false">Góp ý</button></div>
+    <div id="feedback-notice" class="feedback-notice" role="status"></div>
     <div class="body" id="body"></div>
   </div>
 </div>
 <dialog id="dlg"></dialog>
+<dialog id="feedback-dialog" aria-labelledby="feedback-title">
+  <form id="feedback-form" class="feedback-form">
+    <h2 id="feedback-title">Góp ý giao diện</h2>
+    <p id="feedback-context" class="muted"></p>
+    <label>Khối màn hình<select id="feedback-block" name="block"></select></label>
+    <label>Nội dung góp ý<textarea name="message" required minlength="3" maxlength="1000" rows="5" placeholder="Điều gì chưa rõ hoặc cần thay đổi?"></textarea></label>
+    <p id="feedback-status" class="status" role="status"></p>
+    <div class="acts"><button type="submit" class="btn pri">Gửi góp ý</button><button type="button" id="feedback-close" class="btn">Đóng</button></div>
+  </form>
+</dialog>
 
 <script>
 {
@@ -393,6 +417,116 @@ function ng(){return `<div class="card"><div class="hd"><h2>Nguồn số liệu<
   <div class="limits">Nguồn nào chưa đủ số liệu trong ngày thì trợ lý không mở chênh lệch cho nguồn đó và ghi "Chưa đủ số liệu để kết luận".</div></div>`;}
 
 const TITLES={tq:'Tổng quan',ds:'Đối soát',cd:'Chờ duyệt',nk:'Nhật ký',ng:'Nguồn số liệu'};
+const feedbackBlocks={
+  screen:'Toàn bộ màn hình',assistant:'Trợ lý gợi ý',metrics:'Chỉ số đối soát',
+  'next-step':'Việc cần làm','approval-queue':'Hàng chờ duyệt',monitoring:'Đang theo dõi',
+  'order-list':'Danh sách đối soát','order-detail':'Chi tiết đơn',evidence:'Bằng chứng đối soát',
+  proposal:'Đề xuất xử lý',audit:'Nhật ký',sources:'Nguồn số liệu',
+};
+let feedbackContext;
+let hoveredBlock;
+const feedbackDialog=$('#feedback-dialog');
+const feedbackForm=$('#feedback-form');
+const feedbackNotice=$('#feedback-notice');
+
+function markFeedbackBlocks(){
+  const mark=(selector,key)=>{
+    const node=$('#body').querySelector(selector);
+    if(node)node.dataset.feedbackBlock=key;
+  };
+  if(S.screen==='tq'){
+    mark('.pad.ai','assistant');
+    mark('.kpis','metrics');
+    mark('.ai .say','next-step');
+    for(const heading of $('#body').querySelectorAll('.hd h2')){
+      if(heading.textContent.startsWith('Chờ '))heading.closest('.card').dataset.feedbackBlock='approval-queue';
+      if(heading.textContent==='Đang theo dõi')heading.closest('.card').dataset.feedbackBlock='monitoring';
+    }
+  }
+  if(S.screen==='ds'){
+    mark('.split > .card:first-child','order-list');
+    mark('.pane','order-detail');
+    const keys={'Trợ lý nói':'assistant','Đối chiếu':'evidence','Đề xuất xử lý':'proposal'};
+    for(const heading of $('#body').querySelectorAll('.pane h3')){
+      const key=keys[heading.textContent];
+      if(key)heading.closest('.sec').dataset.feedbackBlock=key;
+    }
+  }
+  const pageBlocks={cd:'approval-queue',nk:'audit',ng:'sources'};
+  if(pageBlocks[S.screen])mark('.card',pageBlocks[S.screen]);
+}
+
+function setFeedbackPicking(enabled){
+  document.body.classList.toggle('picking',enabled);
+  $('#feedback-toggle').setAttribute('aria-pressed',String(enabled));
+  $('#feedback-toggle').textContent=enabled?'Hủy chọn':'Góp ý';
+  hoveredBlock?.classList.remove('feedback-hover');
+  hoveredBlock=null;
+  feedbackNotice.innerHTML=enabled?'Chọn khối bạn muốn góp ý. <button type="button" class="link" id="feedback-from-list">Chọn từ danh sách</button>':'';
+}
+
+function openFeedback(block){
+  const available=new Set(['screen',...Array.from(document.querySelectorAll('#body [data-feedback-block]'),node=>node.dataset.feedbackBlock)]);
+  const order=S.screen==='ds'&&S.sel&&cs().some(c=>c.id===S.sel)?S.sel:null;
+  feedbackContext={shop:S.shop,screen:S.screen,order};
+  feedbackForm.reset();
+  $('#feedback-block').replaceChildren(...Array.from(available,key=>new Option(feedbackBlocks[key],key)));
+  $('#feedback-block').value=block;
+  $('#feedback-context').textContent=[TITLES[S.screen],SHOPS[S.shop].name,order].filter(Boolean).join(' · ');
+  $('#feedback-status').textContent='';
+  setFeedbackPicking(false);
+  feedbackDialog.showModal();
+}
+
+$('#feedback-toggle').addEventListener('click',()=>setFeedbackPicking(!document.body.classList.contains('picking')));
+$('#feedback-close').addEventListener('click',()=>feedbackDialog.close());
+document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&document.body.classList.contains('picking'))setFeedbackPicking(false);
+});
+document.addEventListener('pointerover',event=>{
+  if(!document.body.classList.contains('picking'))return;
+  const block=event.target.closest('[data-feedback-block]');
+  if(block===hoveredBlock)return;
+  hoveredBlock?.classList.remove('feedback-hover');
+  hoveredBlock=block;
+  hoveredBlock?.classList.add('feedback-hover');
+});
+document.addEventListener('click',event=>{
+  if(!document.body.classList.contains('picking'))return;
+  const block=event.target.closest('[data-feedback-block]');
+  if(!block&&event.target.id!=='feedback-from-list')return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  openFeedback(block?.dataset.feedbackBlock??'screen');
+},true);
+
+feedbackForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const formData=new FormData(feedbackForm);
+  const message=String(formData.get('message')??'').trim();
+  const status=$('#feedback-status');
+  if(message.length<3){status.textContent='Nhập ít nhất 3 ký tự.';return;}
+  const submit=feedbackForm.querySelector('button[type=submit]');
+  submit.disabled=true;
+  status.textContent='Đang gửi góp ý…';
+  try {
+    const response=await fetch('/api/feedback',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({...feedbackContext,block:formData.get('block'),message}),
+    });
+    if(!response.ok)throw new Error('Feedback request failed');
+    const {id}=await response.json();
+    feedbackDialog.close();
+    feedbackNotice.textContent=`Đã ghi nhận góp ý. Mã ${id.slice(0,8)}.`;
+    $('#feedback-toggle').focus();
+  } catch {
+    status.textContent='Chưa gửi được góp ý. Nội dung vẫn ở đây để bạn thử gửi lại.';
+  } finally {
+    submit.disabled=false;
+  }
+});
+
 function render(){
   $('#shop').innerHTML=Object.entries(SHOPS).map(([k,v])=>`<option value="${k}" ${k===S.shop?'selected':''}>${v.name}</option>`).join('');
   $('#role').innerHTML=ROLES.map(r=>`<option ${r===S.role?'selected':''}>${r}</option>`).join('');
@@ -400,6 +534,7 @@ function render(){
   document.querySelectorAll('.nav').forEach(b=>b.classList.toggle('on',b.dataset.go===S.screen));
   const n=pend().length;$('#ncd').textContent=n||'';$('#ncd').style.display=n?'':'none';
   $('#body').innerHTML=({tq,ds,cd,nk,ng})[S.screen]();
+  markFeedbackBlocks();
   S.flash='';
 }
 function dlg(title,body,fn){
