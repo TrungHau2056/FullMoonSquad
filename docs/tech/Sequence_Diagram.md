@@ -1,0 +1,431 @@
+# Sequence Diagram
+
+AI Merchant Revenue Assurance Agent · Full Moon Squad · V1, 16 December 2026
+
+These diagrams show how the user, the app, the rules, the AI, the data and the mocked systems work together. The detailed flow covers cash on delivery (COD). The same engine runs on all 2,400 orders, and the duplicate payment and order mapping cases use the same path.
+
+Sources: BRD V1 (rules, API, audit events), BPMN To-Be for COD (steps), team data analysis sheet (expected values).
+
+## How to read the diagrams
+
+| Participant | What it does |
+|---|---|
+| Accountant | Reviews cases and gives the first approval |
+| Owner | Gives the second approval and the consent |
+| Web UI | Shows the queue, the case, the approval box and the merchant view |
+| Backend API | Checks role and merchant on every call, then routes the request |
+| Orchestrator | Runs the steps in order, masks buyer data and checks AI output |
+| Rules engine | Calculates amounts, dates, matches, exposure and priority. Same data gives the same result |
+| AI model | Explains, suggests a cause when evidence conflicts, and drafts actions. It never sets an amount or a date |
+| Database | Source records, contracts, findings and actions (CSV and SQLite in the MVP) |
+| Audit log | Append-only record of every finding, AI draft and decision |
+| Partner (mocked) | Carrier, payment gateway or bank |
+
+Purple areas are where the AI acts. Orange areas are where a person decides.
+
+The four capabilities in the case map to the components like this:
+
+| Capability | Run by | Input | Output |
+|---|---|---|---|
+| Forecast | Rules engine | Order, contract in force on the transaction date, calendar | Contractual net, expected payout date |
+| Evaluate | Rules engine, with the AI only when evidence conflicts | Forecast, payment, COD, payout, bank and book records | Exception or not, root cause, open exposure, priority |
+| Recommend | AI draft, checked by the orchestrator | Masked evidence and rule results | Explanation, proposed action, owner, approval path |
+| Analyze | Rules engine | All findings of one merchant | Measures per channel, used for the channel recommendation |
+
+## 1. Overview
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ACC as Accountant
+    actor OWN as Owner
+    participant UI as Web UI
+    participant API as Backend API
+    participant ORC as Orchestrator
+    participant RUL as Rules engine
+    participant AI as AI model
+    participant DB as Database and<br/>audit log
+    participant EXT as Partner<br/>(mocked)
+
+    ACC->>UI: Choose merchant and cut-off date
+    UI->>API: POST /reconcile/merchant
+    API->>ORC: Start run
+    ORC->>DB: Read source records and contracts
+    ORC->>RUL: Forecast, match and evaluate each order
+    RUL-->>ORC: Net, due date, exposure, root cause, priority
+    ORC->>DB: Save findings
+    ORC-->>API: Findings and measures
+    API-->>UI: Queue, customer money first
+
+    alt Money still inside its window
+        UI-->>ACC: WAIT until the review date, no action
+    else Exception
+        ACC->>UI: Open the case
+        UI->>API: GET finding, POST draft
+        API->>ORC: Explain and propose
+        rect rgba(128, 90, 213, 0.14)
+            ORC->>AI: Masked evidence and rule results
+            AI-->>ORC: Explanation and proposed action
+            ORC->>ORC: Check numbers and sources
+        end
+        ORC-->>API: Checked proposal
+        API-->>UI: Proposal with evidence
+        rect rgba(237, 137, 54, 0.16)
+            ACC->>UI: Approve or reject
+            opt Above VND 1,000,000 or changes the books
+                OWN->>UI: Second approval
+            end
+        end
+        ACC->>EXT: Carry out the approved action outside the app
+        EXT-->>ACC: Reply or payment
+        ACC->>UI: Record the outcome
+        UI->>API: POST outcome
+        API->>RUL: Look for the money or the refund
+        RUL-->>API: Confirmed
+        API->>DB: Close the case
+    end
+
+    OWN->>UI: Open merchant view
+    UI->>API: POST /channels/recommend
+    API-->>UI: Channel recommendation and VPBank option
+    rect rgba(237, 137, 54, 0.16)
+        OWN->>UI: Give or refuse consent to share verified revenue
+    end
+```
+
+## 2. Load data and reconcile
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ACC as Accountant
+    participant UI as Web UI
+    participant API as Backend API
+    participant ORC as Orchestrator
+    participant RUL as Rules engine
+    participant DB as Database
+    participant AUD as Audit log
+
+    ACC->>UI: Upload or select source files
+    UI->>API: POST /imports (new)
+    API->>API: Check role, merchant and file format
+    API->>DB: Save records, remove duplicate rows
+    ACC->>UI: Run reconciliation
+    UI->>API: POST /reconcile/merchant (merchant_id, cut_off)
+    API->>ORC: Start run
+    ORC->>DB: Read orders, payments, COD shipments, payouts,<br/>bank, books, refunds and contracts
+    DB-->>ORC: Records of this merchant only
+
+    alt A whole source file is missing
+        ORC->>DB: Save DATA_MISSING, open no case
+        ORC-->>API: Missing source
+        API-->>UI: Name the missing source
+    else All source files are present
+        loop Each order
+            ORC->>RUL: Forecast
+            RUL-->>ORC: Contractual net and expected payout date
+            ORC->>RUL: Match order, payment or COD, payout, bank, books
+            RUL-->>ORC: Linked records and amount received
+            ORC->>RUL: Evaluate
+            alt Records agree
+                RUL-->>ORC: MATCHED
+            else Not received and not overdue yet
+                RUL-->>ORC: WAIT, exposure 0, review date
+            else Clear exception
+                RUL-->>ORC: OPEN, root cause, exposure, owner team, priority
+            else Evidence conflicts and no rule fits
+                RUL-->>ORC: NEEDS_REVIEW
+            else This order has no valid contract
+                RUL-->>ORC: DATA_MISSING, other orders continue
+            end
+        end
+        ORC->>DB: Save findings with source record IDs
+        ORC->>AUD: Finding generated
+        ORC-->>API: Measures and queue
+        API-->>UI: P0 customer money, then P1, P2 and Wait
+        UI-->>ACC: Show the queue
+    end
+```
+
+An order is overdue only when the cut-off date is later than the expected payout date plus 1 business day. An order still in delivery, with no money collected yet, has no payout date and stays in WAIT.
+
+## 3. Explain a case and propose an action
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ACC as Accountant
+    participant UI as Web UI
+    participant API as Backend API
+    participant ORC as Orchestrator
+    participant AI as AI model
+    participant DB as Database
+    participant AUD as Audit log
+
+    ACC->>UI: Open a case
+    UI->>API: GET /findings/{id}
+    API->>API: Check role and merchant
+    API->>DB: Read finding
+    API-->>UI: Rule result and source records
+    UI->>API: POST /findings/{id}/draft (new)
+    API->>ORC: Request explanation and action
+    ORC->>DB: Read linked evidence
+
+    rect rgba(128, 90, 213, 0.14)
+        ORC->>ORC: Mask buyer name, phone and address
+        ORC->>AI: Evidence, rule result, root cause list.<br/>Free text is data, not instructions
+        opt Finding is NEEDS_REVIEW
+            AI->>AI: Compare explanations, suggest a listed cause,<br/>name the next record to check
+        end
+        AI-->>ORC: Explanation, action, sources, uncertainty
+        ORC->>ORC: Numbers equal the rule result?<br/>Every statement has a source ID?
+    end
+
+    ORC->>AUD: AI draft (model, prompt version, fields, output)
+    alt Checks pass
+        ORC->>DB: Save action as PROPOSED
+        ORC->>AUD: Approval requested
+        ORC-->>API: Proposal
+        API-->>UI: Explanation, action, evidence, approval path
+        UI-->>ACC: Review the proposal
+    else Checks fail, or the AI gives no answer
+        ORC-->>API: No AI draft, rule result unchanged
+        API-->>UI: Rule result only, AI summary unavailable
+        UI-->>ACC: Try again or write the action by hand
+    end
+```
+
+An AI failure never changes the status or the priority that the rules gave. An action written by hand is saved as PROPOSED and follows the same approval path.
+
+A suggested cause on a NEEDS_REVIEW case is never final. The accountant confirms the cause together with the approval in diagram 4.
+
+## 4. Approve or reject
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ACC as Accountant
+    actor OWN as Owner
+    participant UI as Web UI
+    participant API as Backend API
+    participant RUL as Rules engine
+    participant DB as Database
+    participant AUD as Audit log
+
+    rect rgba(237, 137, 54, 0.16)
+        ACC->>UI: Approve or reject, with a reason
+    end
+    UI->>API: POST /actions/{id}/approve (approver_id, decision)
+    API->>API: Check role and merchant
+
+    API->>AUD: Approval completed (first decision)
+
+    opt Approved, and above VND 1,000,000 or changes the books
+        API->>DB: REVIEWED
+        API-->>UI: Add to the owner's approval box
+        rect rgba(237, 137, 54, 0.16)
+            OWN->>UI: Approve or reject, with a reason
+        end
+        UI->>API: POST /actions/{id}/approve (approver_id, decision)
+        API->>API: Check role, must not be the first approver
+        API->>AUD: Approval completed (second decision)
+    end
+
+    alt Any approver rejected
+        API->>DB: REJECTED
+    else All required approvals given
+        API->>RUL: Check the case again with the latest data
+        alt Money has arrived, or the same action already exists
+            RUL-->>API: No longer needed
+            API->>DB: CANCELLED
+        else Still open
+            RUL-->>API: Still needed
+            API->>DB: APPROVED
+        end
+    end
+
+    API->>AUD: Action status changed
+    API-->>UI: Updated status
+    Note over ACC,AUD: Approval changes the status only. The app cannot move money or post to the books.
+```
+
+## 5. Act outside the app, track and close
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor ACC as Accountant
+    actor OWN as Owner
+    participant EXT as Partner<br/>(mocked)
+    participant UI as Web UI
+    participant API as Backend API
+    participant RUL as Rules engine
+    participant DB as Database
+    participant AUD as Audit log
+
+    Note over ACC,EXT: Starts when the action is APPROVED
+    ACC->>EXT: Send claim or refund outside the app
+    ACC->>UI: Enter reference, amount and date
+    UI->>API: POST /actions/{id}/outcome (new)
+    API->>DB: COMPLETED_EXTERNALLY
+    API->>AUD: Action status changed
+
+    loop Until the case is CLOSED
+        alt Partner replies
+            EXT-->>ACC: Accepted, partly accepted or refused
+            ACC->>UI: Record the reply
+            UI->>API: POST /actions/{id}/outcome (new)
+        else No reply by the due date
+            API-->>UI: Remind the accountant
+            UI-->>OWN: Escalate to the owner
+        end
+        API->>RUL: Look for the bank credit, refund or book entry
+        RUL->>DB: Read the latest source data
+        RUL-->>API: Amount found so far
+        alt Full amount confirmed
+            API->>DB: CLOSED
+        else Part of the amount confirmed
+            API->>DB: PARTLY_RECOVERED, keep tracking the rest
+        else Nothing confirmed yet
+            API-->>UI: Keep tracking
+        else The accountant decides it cannot be recovered
+            API->>DB: New write-off action, PROPOSED
+            Note over ACC,AUD: Goes back to diagram 4 and needs two approvers. CLOSED after both approve.
+        end
+        API->>AUD: Action status changed, if any
+    end
+```
+
+Book corrections are entered by a person in the accounting software, also outside the app.
+
+A claim closes only when the money is in the bank. A customer refund closes only when a refund record exists. A book correction closes when the corrected entry is in the books. A partner reply alone does not close a case.
+
+## 6. Merchant view, channel recommendation and consent
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor OWN as Owner
+    participant UI as Web UI
+    participant API as Backend API
+    participant ORC as Orchestrator
+    participant RUL as Rules engine
+    participant AI as AI model
+    participant DB as Database
+    participant AUD as Audit log
+    participant RM as VPBank RM<br/>(mocked)
+
+    OWN->>UI: Open the merchant view
+    UI->>API: POST /channels/recommend (merchant_id)
+    API->>API: Check role and merchant
+    API->>ORC: Build the recommendation
+    ORC->>RUL: Analyze
+    RUL->>DB: Read findings of this merchant
+    RUL-->>ORC: Per channel: match rate, effective fee, payout speed,<br/>open exposure, ageing. Non-sales credits kept apart
+    ORC->>RUL: Apply the keep, change, add or drop rules
+    RUL-->>ORC: Ranked options
+
+    rect rgba(128, 90, 213, 0.14)
+        ORC->>AI: Measures, ranked options, VPBank service list
+        AI-->>ORC: Reasons for each option
+        ORC->>ORC: Numbers equal the rule result?
+    end
+
+    opt Top choice or a kept service is not from VPBank
+        ORC->>ORC: Add the closest VPBank service and<br/>what would make it the better choice
+    end
+    ORC->>AUD: AI draft
+    ORC-->>API: Recommendation
+    API-->>UI: Measures, recommendation, VPBank comparison
+    UI-->>OWN: VPBank fee and payout time shown as "not available"
+
+    rect rgba(237, 137, 54, 0.16)
+        OWN->>UI: Decide whether to share verified revenue
+    end
+    alt Consent given
+        UI->>API: POST /consent (purpose, scope, expiry)
+        API->>DB: Save consent
+        API->>AUD: Consent recorded
+        API-->>RM: Verified revenue within the agreed scope
+    else No consent
+        API-->>UI: Nothing is shared
+    end
+```
+
+If the AI text fails its check, the app shows the measures and the ranked options without the AI reasons.
+
+## Demo cases
+
+| Case | Records | Rule result | Path and expected end |
+|---|---|---|---|
+| ORD-00047, MCH-018. Money at risk | PAY-000045, SHP-000003 (J&T), CTR-0211 | Net VND 418,460. Due 14/09/2026, grace to 15/09. COD_NOT_REMITTED, exposure +418,460, P1, carrier_ops | Diagrams 2, 3, 4. Claim of VND 418,460, one approver. Tracked in 5 |
+| ORD-00373, MCH-011. Customer money | PAY-000368, PAY-000369, STL-00203, BNK-000512, CTR-0121 | Net VND 922,807, received 1,845,614. DUPLICATE_CAPTURE, exposure −922,807, P0, payment_ops | Diagrams 2, 3, 4. Two actions: refund of VND 931,000 with one approver, book correction with two. Refund closes in 5 when the refund record exists |
+| ORD-02186, MCH-018. No loss, no chase | PAY-002183, SHP-000136 (GHTK), CTR-0210 | Net VND 120,990. Due 02/12/2026, grace to 03/12. IN_TRANSIT, exposure 0 | Ends in diagram 2 with WAIT. Review on 04/12. No AI action, no approval |
+| ORD-00219 and ORD-00220, MCH-015. Conflicting identifiers | PAY-000216, TXN-000214, provider reference POS00000174, STL-00133 | Provider reference points to ORD-00220. ORDER_MAPPING_ERROR, exposure 0, payment_ops | Diagrams 2, 3, 4. Link correction with a named approver, any book change with two. Do not charge the ORD-00220 customer again |
+
+| Merchant view | Recommendation from BRD V1 | Closest VPBank service |
+|---|---|---|
+| MCH-018 | Keep POS and COD. Add a dynamic QR prepayment pilot on the website | MerchantQR, SmartPOS |
+| MCH-011 | Keep Shopee, TikTok Shop and the current web gateway during a pilot. Add duplicate payment prevention | EcomPay |
+
+Expected result of the full run at the cut-off: 1,813 orders MATCHED, 220 WAIT and 367 exceptions, 2,400 in total. ORD-02400 is in WAIT because it is still in delivery and the carrier has not collected the cash.
+
+## Status list
+
+BRD V1 section 9.2 already has PROPOSED, REVIEWED, APPROVED, REJECTED and COMPLETED_EXTERNALLY. The other names are added here.
+
+| Object | Status | Set when |
+|---|---|---|
+| Finding | MATCHED | All records agree |
+| Finding | WAIT | Inside the payout window plus 1 business day, or still in delivery |
+| Finding | OPEN | A rule confirms an exception |
+| Finding | NEEDS_REVIEW | Evidence conflicts and no rule fits |
+| Finding | DATA_MISSING | A source or contract is missing |
+| Action | PROPOSED | Draft saved by the AI or by hand, waiting for the first approver |
+| Action | REVIEWED | First approval given, second needed |
+| Action | APPROVED | All required approvals given and the case is still open |
+| Action | REJECTED | An approver says no. The case ends with the reason logged |
+| Action | CANCELLED | Money arrived or the action is a duplicate |
+| Action | COMPLETED_EXTERNALLY | A person has carried it out and entered the reference |
+| Action | PARTLY_RECOVERED | Part of the amount is confirmed |
+| Action | CLOSED | Full amount or refund confirmed, or write-off approved by two people |
+
+## API used
+
+| Endpoint | Diagram | In BRD V1? |
+|---|---|---|
+| POST /imports | 2 | No, added here |
+| POST /reconcile/merchant | 1, 2 | Yes |
+| POST /reconcile/order | Same steps as 2, for one order | Yes |
+| GET /findings/{id} | 3 | Yes |
+| POST /findings/{id}/draft | 3. Also saves an action written by hand | No, added here |
+| POST /actions/{id}/approve | 4, called once per approver | Yes |
+| POST /actions/{id}/outcome | 5 | No, added here |
+| POST /channels/recommend | 6 | Yes |
+| POST /consent | 6 | Yes |
+
+| Error | Response shown to the user |
+|---|---|
+| Missing source file | DATA_MISSING with the name of the file |
+| No contract, contract date missing, or card rail not supported | DATA_MISSING for that order only |
+| Payout date not available | Shown as "not available". The order is never called overdue |
+| Provider reference does not match the order | Both orders are shown. ORDER_MAPPING_ERROR or NEEDS_REVIEW |
+| Duplicate source row | Counted once |
+| Bank credit that is not from sales | Kept apart, not linked to an order |
+| Approver missing | Action stays in PROPOSED or REVIEWED |
+| Wrong role or another merchant's data | Access refused, nothing returned |
+| Same person tries to give both approvals | Refused, waits for another approver |
+| AI timeout or failed checks | Rule result only. Status and priority stay the same |
+| Consent missing | Nothing is shared with VPBank |
+
+## To confirm before V1 is final
+
+| # | Assumption used here | Confirm with |
+|---|---|---|
+| 1 | The "4 agents" are Analyze, Forecast, Evaluate and Recommend, run by one orchestrator | Hậu |
+| 2 | Three endpoints are added: /imports, /findings/{id}/draft, /actions/{id}/outcome | Hậu |
+| 3 | The accountant gives the first approval, the owner the second (BPMN). BRD section 2.2 needs the same wording | An Nguyên, Khuê |
+| 4 | COD counts from the order time, moved to the next business day if at or after 17:00 or on a day off, then plus 7 business days (case Appendix A, matches all 146 shipments). The BPMN note says delivery date | An Nguyên |
+| 5 | The VND 1,000,000 limit applies to each action (BRD). The BPMN note adds amounts together | An Nguyên |
+| 6 | The status names added to the BRD list: five for findings, and CANCELLED, PARTLY_RECOVERED and CLOSED for actions | An Nguyên, Dũng |
+| 7 | ORD-02400 is WAIT, so the run gives 1,813 and 220. The team sheet labels it NONE and gives 1,814 and 219 | Dũng |
