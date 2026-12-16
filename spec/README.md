@@ -4,6 +4,7 @@
 | --- | --- |
 | Đề chính thức Round 2, Chủ đề 2 | [PDF](brief/round-2-topic-2.pdf) |
 | Spec MVP và tiêu chí nghiệm thu | [SPEC.md](SPEC.md) |
+| Đối chiếu prototype 17/12/2026 | [Kết quả, bằng chứng và phần còn thiếu](prototype-review.md) |
 | BRD | [Bản external đã hiệu chỉnh bằng chứng](brd/revenue-assurance-brd-external.docx) |
 | BPMN As-Is | [Bản HTML Marketplace và COD](bpmn/as-is.html) |
 | Phê duyệt To-Be | [Luồng duyệt, yêu cầu bổ sung và từ chối](bpmn/proposal-review.md) |
