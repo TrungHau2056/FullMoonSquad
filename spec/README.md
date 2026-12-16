@@ -6,6 +6,7 @@
 | Spec MVP và tiêu chí nghiệm thu | [SPEC.md](SPEC.md) |
 | BRD | [Bản external đã hiệu chỉnh bằng chứng](brd/revenue-assurance-brd-external.docx) |
 | BPMN As-Is | [Bản HTML Marketplace và COD](bpmn/as-is.html) |
+| Phê duyệt To-Be | [Luồng duyệt, yêu cầu bổ sung và từ chối](bpmn/proposal-review.md) |
 | Luồng As-Is/To-Be theo kênh | [Bản HTML](bpmn/payment-journey-by-channel.html) |
 | To-Be COD tiếng Việt | [Claude Artifact](https://claude.ai/artifact/QqXB5gPVY63BLJEiv2dCrA#tobe-cod-vi). Bản export của artifact đang chờ bổ sung. |
 | Slide executive flow | [Bản hiệu chỉnh bằng chứng](bpmn/executive-flow.pptx). Bản này phục vụ đối chiếu luồng. Project Overview và ROI hoàn chỉnh theo §8.2 còn chờ xác minh. |
