@@ -1,0 +1,163 @@
+"""API gateway: chuỗi kiểm tra cho mọi request (trượt bước nào thì dừng và ghi audit).
+
+1. Xác thực: token hợp lệ, còn hạn → 401.
+2. Cô lập merchant: merchant_id CHỈ lấy từ phiên. Request ghi merchant khác → 403 "truy cập chéo merchant".
+   RM: phải chọn merchant và merchant đó phải có consent RM_VIEW còn hiệu lực.
+3. RBAC theo vai trò.
+4. Quy tắc nghiệp vụ (maker-checker, consent): ở approvals/, gọi từ route.
+5. Kiểm đầu vào: pydantic model ở route.
+6. Giới hạn tần suất cho API gọi AI.
+
+MVP: đăng nhập giả lập bằng user mẫu. Production: SSO/OAuth của VPBank, chỉ thay authenticate().
+"""
+from __future__ import annotations
+
+import secrets
+import time
+from collections import defaultdict, deque
+from dataclasses import dataclass
+
+from fastapi import Header, HTTPException, Request
+
+from .. import events as ev
+from ..approvals import consent as consent_svc
+from ..approvals.fsm import Actor
+
+USERS: dict[str, dict] = {
+    "u-018-owner": dict(name="Chị Lan", role="owner", merchant_id="MCH-018"),
+    "u-018-acct": dict(name="Anh Tú", role="accountant", merchant_id="MCH-018"),
+    "u-018-appr2": dict(name="Chị Hằng", role="approver2", merchant_id="MCH-018"),
+    "u-011-owner": dict(name="Anh Khoa", role="owner", merchant_id="MCH-011"),
+    "u-011-acct": dict(name="Chị Mai", role="accountant", merchant_id="MCH-011"),
+    "u-011-appr2": dict(name="Anh Phong", role="approver2", merchant_id="MCH-011"),
+    "u-015-owner": dict(name="Cô Hạnh", role="owner", merchant_id="MCH-015"),
+    "u-015-acct": dict(name="Anh Bình", role="accountant", merchant_id="MCH-015"),
+    "u-015-appr2": dict(name="Chị Thảo", role="approver2", merchant_id="MCH-015"),
+    "u-rm": dict(name="Anh Quân", role="rm", merchant_id=None),
+    "svc-agent": dict(name="Tài khoản kỹ thuật của agent", role="agent", merchant_id=None),
+}
+ROLE_LABELS = {"owner": "Chủ shop", "accountant": "Kế toán", "approver2": "Người duyệt cấp 2",
+               "rm": "RM VPBank", "agent": "Agent (tài khoản kỹ thuật)"}
+
+# quyền → vai trò được phép
+PERMISSIONS: dict[str, set[str]] = {
+    "view_orders": {"owner", "accountant", "approver2"},
+    "view_aggregate": {"owner", "accountant", "approver2", "rm"},
+    "view_actions": {"owner", "accountant", "approver2"},
+    "act": {"owner", "accountant", "approver2", "agent"},  # guard chi tiết nằm ở state machine
+    "run_ai": {"owner", "accountant", "approver2"},
+    "consent": {"owner", "accountant", "approver2"},
+    "channels": {"owner", "accountant", "rm"},
+    "financing": {"owner", "rm"},
+    "audit": {"owner", "accountant", "approver2"},
+}
+
+TOKEN_TTL_S = 8 * 3600
+AI_RATE_LIMIT = (20, 60)  # 20 lượt / 60 giây / user
+
+
+@dataclass
+class Principal:
+    user_id: str
+    name: str
+    role: str
+    home_merchant: str | None
+    merchant_id: str | None = None  # merchant đang thao tác trong request này
+
+    @property
+    def actor(self) -> Actor:
+        return Actor(user_id=self.user_id, role=self.role, name=self.name)
+
+
+class Sessions:
+    def __init__(self) -> None:
+        self._s: dict[str, tuple[str, float]] = {}
+        self._hits: dict[str, deque] = defaultdict(deque)
+
+    def login(self, user_id: str) -> str:
+        if user_id not in USERS:
+            raise HTTPException(401, detail=dict(code="unknown_user", message="Người dùng không tồn tại."))
+        tok = secrets.token_urlsafe(24)
+        self._s[tok] = (user_id, time.time() + TOKEN_TTL_S)
+        return tok
+
+    def resolve(self, token: str | None) -> str | None:
+        if not token or token not in self._s:
+            return None
+        uid, exp = self._s[token]
+        if exp < time.time():
+            del self._s[token]
+            return None
+        return uid
+
+    def rate_ok(self, user_id: str) -> bool:
+        n, window = AI_RATE_LIMIT
+        q, t = self._hits[user_id], time.time()
+        while q and q[0] < t - window:
+            q.popleft()
+        if len(q) >= n:
+            return False
+        q.append(t)
+        return True
+
+
+class Gate:
+    """Gói các bước kiểm của gateway; route gọi gate.check(...) ở đầu."""
+
+    def __init__(self, sessions: Sessions, container):
+        self.sessions, self.c = sessions, container
+
+    def _deny(self, status: int, code: str, message: str, p: Principal | None, request: Request,
+              merchant: str | None = None) -> HTTPException:
+        self.c.bus.publish(ev.ACCESS_DENIED, actor=p.user_id if p else "anonymous",
+                           merchant_id=(p.home_merchant if p and p.home_merchant else merchant),
+                           subject_id=request.url.path,
+                           payload=dict(reason=code, role=p.role if p else None, path=request.url.path,
+                                        method=request.method, session_merchant=p.home_merchant if p else None,
+                                        requested_merchant=merchant))
+        return HTTPException(status, detail=dict(code=code, message=message))
+
+    def check(self, request: Request, authorization: str | None, permission: str,
+              requested_merchant: str | None = None, x_merchant: str | None = None) -> Principal:
+        # 1. xác thực
+        token = (authorization or "").removeprefix("Bearer ").strip() or None
+        uid = self.sessions.resolve(token)
+        if not uid:
+            raise HTTPException(401, detail=dict(code="unauthenticated", message="Phiên đăng nhập không hợp lệ hoặc đã hết hạn."))
+        u = USERS[uid]
+        p = Principal(user_id=uid, name=u["name"], role=u["role"], home_merchant=u["merchant_id"])
+
+        # 3. RBAC (kiểm trước cô lập để agent/RM gọi sai API bị chặn sớm)
+        if p.role not in PERMISSIONS[permission]:
+            raise self._deny(403, "role_forbidden", f"Vai trò {ROLE_LABELS[p.role]} không có quyền này.", p, request,
+                             requested_merchant or x_merchant)
+
+        # 2. cô lập merchant
+        if p.role in ("owner", "accountant", "approver2"):
+            for m in (requested_merchant, x_merchant):
+                if m and m != p.home_merchant:
+                    raise self._deny(403, "cross_merchant", "Không được truy cập dữ liệu của merchant khác.", p, request, m)
+            p.merchant_id = p.home_merchant
+        elif p.role == "rm":
+            m = requested_merchant or x_merchant
+            if not m:
+                raise HTTPException(400, detail=dict(code="merchant_required", message="RM phải chọn merchant."))
+            if not consent_svc.active(self.c.conn, m, "RM_VIEW"):
+                raise self._deny(403, "consent_missing", "Merchant chưa đồng ý chia sẻ dữ liệu với RM.", p, request, m)
+            p.merchant_id = m
+        elif p.role == "agent":
+            # Agent chỉ đi qua AI gateway nội bộ; không có merchant nào qua API công khai.
+            p.merchant_id = requested_merchant or x_merchant
+
+        # 6. giới hạn tần suất cho AI
+        if permission == "run_ai" and not self.sessions.rate_ok(p.user_id):
+            raise self._deny(429, "rate_limited", "Gọi AI quá nhiều lần, thử lại sau 1 phút.", p, request, p.merchant_id)
+        return p
+
+
+def bearer(authorization: str | None = Header(default=None)) -> str | None:
+    return authorization
+
+
+def x_merchant(x_merchant_id: str | None = Header(default=None)) -> str | None:
+    return x_merchant_id

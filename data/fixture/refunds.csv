@@ -1,0 +1,2 @@
+refund_id,merchant_id,order_id,payment_id,amount_vnd,refunded_at
+RFD-F1111,MCH-011,ORD-F1111,PAY-F1111,820000,2026-10-21T09:00

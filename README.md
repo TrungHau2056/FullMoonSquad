@@ -7,6 +7,7 @@ AI Merchant Revenue Assurance Agent, Chủ đề 2.
 | [spec/](spec/) | Đề chính thức, spec MVP, BRD, BPMN và checklist đầu ra nộp bài. |
 | [project-plan/](project-plan/) | Timeline theo mã FM, ghi chú mentor và webinar, phân tích dữ liệu tham khảo. |
 | [Prototype](docs/index.html) | Demo HTML với bốn ca từ dataset mô phỏng. Tải file xuống và mở bằng trình duyệt. |
+| [backend/](backend/) | Bộ tính đối soát, duyệt, nhật ký, cổng AI (FastAPI, bản v0 lấy lại từ prototype cũ). Đang chạy trên dữ liệu tự dựng `data/fixture/`, chưa nối dataset đề. |
 
 Bản hiện tại dùng dữ liệu dựng sẵn. [Đối chiếu luồng với đề và BRD](spec/prototype-review.md). [Checklist hồ sơ](spec/SPEC.md#5-checklist-hồ-sơ-nộp-89).
 
@@ -31,3 +32,16 @@ node tests/prototype.cjs https://h4b-full-moon-squad.vercel.app/
 ```
 
 Bài kiểm tra dùng cửa sổ 1366 × 800 và 390 × 800. Có kiểm tra kết nối một phần rồi kết nối tất cả, P0 trước, hồ sơ thiếu chứng từ, duyệt lại từ lượt đầu, khoản lớn, sửa sổ dưới ngưỡng, WAIT, các cột nhật ký và đổi cửa hàng. Thử chọn khối góp ý mà không gửi dữ liệu. Bài kiểm tra chưa chạy thuật toán đối soát trên toàn bộ CSV hoặc xác minh bảo mật máy chủ.
+
+## Backend
+
+Cần Python 3.11. Chạy từ thư mục gốc:
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+cd backend; ..\.venv\Scripts\python.exe -m pytest -q        # 144 test
+..\.venv\Scripts\python.exe -m uvicorn app.api.main:app --port 8000
+```
+
+Bấm đúp `kiem-thu.cmd` để chạy 45 kịch bản và mở báo cáo trong `reports/`. Thiết kế cũ nằm ở [docs/tech/backend/](docs/tech/backend/). Phần trạng thái, luồng duyệt và API sẽ đổi theo [Sequence Diagram](docs/tech/Sequence_Diagram.md).

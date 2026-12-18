@@ -1,0 +1,172 @@
+"""LLM giả lập tất định (adapter cho port LLMProvider).
+
+Chỉ đọc đúng payload mà AI gateway gửi (giống một LLM thật), trả JSON theo schema của agent.
+Dùng để prototype chạy không cần khóa API và để test lặp lại được.
+Thay bằng adapter thật (Bedrock, Claude API...) trong adapters/llm/ mà không sửa gateway hay validator.
+"""
+from __future__ import annotations
+
+import json
+from datetime import date
+
+
+def _v(n: int) -> str:
+    return f"{n:,}".replace(",", ".") + " ₫"
+
+
+def _d(iso: str | None) -> str:
+    return date.fromisoformat(iso).strftime("%d/%m/%Y") if iso else "—"
+
+
+class MockLLM:
+    name = "mock"
+    model = "mock-deterministic-v1"
+
+    def complete(self, *, agent: str, system: str, payload: dict, temperature: float) -> str:
+        out = investigator(payload) if agent == "investigator" else advisor(payload)
+        return json.dumps(out, ensure_ascii=False)
+
+
+# ---------------------------------------------------------------- Investigator
+def investigator(p: dict) -> dict:
+    r = p["RULE_OUTPUT"]
+    code = r["root_cause_code"]
+    mid, oid = r["merchant_id"], r["order_id"]
+    pays = p.get("payments", [])
+    lines = p.get("settlement_lines", [])
+    banks = p.get("bank_statement", [])
+    orders = {o["order_id"]: o for o in p.get("sales_orders", [])}
+    base = dict(order_id=oid, merchant_id=mid, secondary_causes=[], proposed_link=None, notes="")
+
+    if code == "ORDER_MAPPING_ERROR":
+        mapping = r["extra"].get("mapping", [])
+        pid, claimed, actual = mapping[0]
+        pay = next(x for x in pays if x["payment_id"] == pid)
+        ref = (pay["provider_order_ref"] or "").strip()
+        line = next((ln for ln in lines if (ln["provider_txn_id"] or "").strip() == pay["provider_txn_id"]), None)
+        bank = banks[0] if banks else None
+        refs = [pid, pay["provider_txn_id"]] + ([line["line_id"]] if line else []) + ([bank["bank_line_id"]] if bank else [])
+        support = [f"{pid} có provider_order_ref {ref}, trùng channel_order_ref của {actual} ({actual} cùng merchant)."]
+        if line:
+            support.append(f"{line['line_id']} ghép {actual} qua mã cổng, net {_v(line['net_vnd'])}.")
+        if bank:
+            support.append(f"{bank['bank_line_id']} xác nhận tiền về {_v(bank['amount_vnd'])}.")
+        other_order = claimed if oid == actual else actual
+        has_own = any(x["order_id"] == other_order and x["payment_id"] != pid for x in pays)
+        hyps = [dict(code="ORDER_MAPPING_ERROR", supporting=support, against=[]),
+                dict(code="TRANSFER_UNMATCHED", supporting=[],
+                     against=[f"Tiền đã gắn qua mã tham chiếu {ref}, không phải báo có trôi nổi."])]
+        secondary = []
+        if not has_own:
+            secondary.append("FALSE_PAYMENT_SUCCESS")
+            hyps.append(dict(code="FALSE_PAYMENT_SUCCESS",
+                             supporting=[f"Chưa thấy thanh toán độc lập nào cho {claimed} trong dữ liệu được cung cấp."],
+                             against=["Cần kiểm log POS trước khi kết luận khách chưa trả."]))
+        amt = [line["net_vnd"]] if line else []
+        return base | dict(
+            status="PROPOSED", root_cause_code="ORDER_MAPPING_ERROR", confidence="high", evidence_refs=refs,
+            hypotheses=hyps, secondary_causes=secondary,
+            next_record_to_check=f"Thanh toán độc lập của {claimed} (log POS, sao kê cùng ngày)",
+            proposed_link=dict(record_id=pid, from_order=claimed, to_order=actual),
+            amounts_cited_vnd=amt, dates_cited=[],
+            summary=(f"{pid} gắn nhầm vào {claimed}; mã cổng {ref} chỉ {actual}. Đề xuất gắn lại vào {actual} "
+                     f"và rà {claimed} trước khi ghi nhận thiếu tiền."),
+            notes="Bản thân lỗi gắn mã không chứng minh thiếu tiền.")
+
+    if code == "TRANSFER_UNMATCHED":
+        cands = r["extra"].get("candidates", [])
+        pay = pays[0] if pays else {}
+        if len(cands) == 1:
+            b = next(x for x in banks if x["bank_line_id"] == cands[0])
+            return base | dict(
+                status="PROPOSED", root_cause_code="TRANSFER_UNMATCHED", confidence="medium",
+                evidence_refs=[oid, pay.get("payment_id", oid), b["bank_line_id"]],
+                hypotheses=[dict(code="TRANSFER_UNMATCHED",
+                                 supporting=[f"{b['bank_line_id']} cùng số tiền {_v(b['amount_vnd'])}, ngày {_d(b['value_date'])}, "
+                                             f"không có end_to_end_id.", "Không có báo có nào khác cùng số tiền trong cửa sổ ghép."],
+                                 against=["Không có mã tham chiếu nên không loại trừ được trùng hợp số tiền."])],
+                next_record_to_check=f"Xác nhận người chuyển của {b['bank_line_id']} với chủ shop",
+                proposed_link=dict(record_id=b["bank_line_id"], from_order=None, to_order=oid),
+                amounts_cited_vnd=[b["amount_vnd"]], dates_cited=[b["value_date"]],
+                summary=f"Đề xuất gắn {b['bank_line_id']} vào {oid}; cần người xác nhận vì ghép theo số tiền và ngày.")
+        return base | dict(
+            status="NEEDS_REVIEW", root_cause_code="TRANSFER_UNMATCHED", confidence="low", evidence_refs=[oid] + cands,
+            hypotheses=[dict(code="TRANSFER_UNMATCHED", supporting=[f"{len(cands)} báo có cùng số tiền"], against=[])],
+            next_record_to_check="Hỏi chủ shop nội dung chuyển khoản", summary="Nhiều ứng viên, không đủ căn cứ chọn.")
+
+    if code == "FALSE_PAYMENT_SUCCESS":
+        pay = pays[0] if pays else None
+        o = orders.get(oid, {})
+        refs = [oid] + ([pay["payment_id"]] if pay else [])
+        return base | dict(
+            status="PROPOSED", root_cause_code="FALSE_PAYMENT_SUCCESS", confidence="medium", evidence_refs=refs,
+            hypotheses=[
+                dict(code="FALSE_PAYMENT_SUCCESS",
+                     supporting=[f"Đơn ghi payment_status_reported = {o.get('payment_status_reported')}",
+                                 f"{pay['payment_id']} có trạng thái {pay['status']}" if pay else "Không có payment",
+                                 "Không có dòng settlement hay báo có ngân hàng"],
+                     against=[]),
+                dict(code="SETTLEMENT_LATE", supporting=[],
+                     against=["Không có capture thành công nên không có tiền nào để provider chuyển."])],
+            next_record_to_check="Log giao dịch trên terminal POS và biên lai in cho khách",
+            amounts_cited_vnd=[r["open_exposure_vnd"]], dates_cited=[],
+            summary=f"POS báo thành công nhưng giao dịch không được capture; khoản {_v(r['open_exposure_vnd'])} chưa thu được.")
+
+    return base | dict(status="NEEDS_REVIEW", root_cause_code=code or "NONE", confidence="low", evidence_refs=[oid],
+                       hypotheses=[dict(code=code or "NONE")], next_record_to_check="Người xem toàn bộ chứng từ",
+                       summary="Không đủ căn cứ.")
+
+
+# ---------------------------------------------------------------- Advisor
+def advisor(p: dict) -> dict:
+    r = p["RULE_OUTPUT"]
+    a = p.get("ACTION") or {}
+    shp = (p.get("cod_shipments") or [None])[0]
+    code = r["root_cause_code"]
+    oid, fid = r["order_id"], r["finding_id"]
+    nb = r.get("net_breakdown") or {}
+    exp, grace = r.get("expected_payout_date"), r.get("grace_end_date")
+    kind = "claim_draft" if a.get("action_type") in ("CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST") else "owner_explanation"
+    appr = a.get("required_approvals", 1)
+    appr_txt = "1 người duyệt có tên" if appr == 1 else "2 người duyệt có tên khác nhau"
+    refs = [x for x in r["evidence_refs"] if not x.startswith("TCK-")][:6]
+    amounts: list[int] = []
+    dates = [d for d in (exp, grace) if d]
+
+    if code == "COD_NOT_REMITTED":
+        cod, fee, net = (shp or {}).get("cod_amount_vnd", nb.get("customer_paid")), nb.get("processing_fee"), r["open_exposure_vnd"]
+        amounts = [net, cod, fee]
+        if kind == "claim_draft":
+            text = (f"Kính gửi {r['provider']},\n\nĐề nghị đối chiếu và chuyển tiền COD cho vận đơn "
+                    f"{(shp or {}).get('shipment_id', '')} (đơn {oid}). Số tiền thu hộ {_v(cod)}, phí vận chuyển theo hợp đồng "
+                    f"{r['contract_id']} là {_v(fee)}, số cần chuyển {_v(net)}. Hạn chuyển theo hợp đồng {_d(exp)}, "
+                    f"ân hạn tới {_d(grace)}. Tới ngày chốt {_d(r['cutoff_date'])} chưa có payout khớp.\n\n"
+                    f"Chứng từ: {', '.join(refs)}.\n\nHồ sơ này là bản nháp, cần {appr_txt} trước khi gửi.")
+        else:
+            text = (f"Hãng {r['provider']} đã thu hộ {_v(cod)} cho đơn {oid} nhưng chưa chuyển tiền. Sau phí {_v(fee)}, "
+                    f"shop cần nhận {_v(net)}, hạn {_d(exp)}, ân hạn {_d(grace)}. Đã quá hạn {r['days_overdue']} ngày. "
+                    f"Đề xuất: lập hồ sơ đòi {r['provider']}, cần {appr_txt}.")
+    elif code == "IN_TRANSIT":
+        amounts = [r["in_transit_vnd"]]
+        dates.append(r["recheck_date"]) if r.get("recheck_date") else None
+        text = (f"Đơn {oid}: {_v(r['in_transit_vnd'])} đang về, hạn {_d(exp)}, ân hạn {_d(grace)}. Đây không phải tiền mất. "
+                f"Không cần làm gì; nếu tới {_d(r.get('recheck_date'))} tiền chưa về thì hệ thống sẽ kiểm lại.")
+    elif code == "DUPLICATE_CAPTURE":
+        amounts = [abs(r["open_exposure_vnd"]), r["received_vnd"], r["entitled_net_vnd"], a.get("amount_vnd", 0)]
+        text = (f"Khách của đơn {oid} bị thu tiền hai lần. Shop nhận {_v(r['received_vnd'])}, trong khi theo hợp đồng chỉ "
+                f"được {_v(r['entitled_net_vnd'])}: đang giữ thừa {_v(abs(r['open_exposure_vnd']))} của khách. "
+                f"Đề xuất hoàn khách {_v(a.get('amount_vnd', 0))}, cần {appr_txt}. Bút toán sửa sổ là đề xuất riêng, "
+                f"luôn cần 2 người duyệt. Đây là ưu tiên P0: tiền của khách xử lý trước.")
+    elif code == "CANCEL_NOT_REFUNDED":
+        amounts = [abs(r["open_exposure_vnd"]), a.get("amount_vnd", 0)]
+        text = (f"Đơn {oid} đã hủy nhưng khách chưa được hoàn tiền. Đề xuất hoàn {_v(a.get('amount_vnd', 0))}, "
+                f"cần {appr_txt}. Ưu tiên P0.")
+    else:
+        amt = abs(r["open_exposure_vnd"]) or a.get("amount_vnd", 0)
+        amounts = [amt] if amt else []
+        text = (f"Đơn {oid} có ngoại lệ {code}. " + (f"Số tiền liên quan {_v(amt)}. " if amt else "Không lệch tiền. ")
+                + f"Đề xuất: {a.get('label', 'xem chứng từ')}, cần {appr_txt}.")
+    return dict(finding_id=fid, merchant_id=r["merchant_id"], kind=kind, text=text,
+                amounts_cited_vnd=[x for x in amounts if x is not None], dates_cited=dates, evidence_refs=refs,
+                recipient=a.get("recipient") if kind == "claim_draft" else None,
+                assumptions=[])

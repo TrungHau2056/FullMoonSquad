@@ -1,0 +1,23 @@
+code,category,default_owner,description
+COD_NOT_REMITTED,delay,carrier_ops,Hãng vận chuyển đã thu COD nhưng chưa chuyển tiền quá hạn
+PROVIDER_HOLD,delay,payment_ops,Provider/sàn đang giữ tiền
+SETTLEMENT_LATE,delay,payment_ops,Settlement về trễ hơn SLA
+DUPLICATE_CAPTURE,excess,payment_ops,Thu tiền khách hai lần
+CANCEL_NOT_REFUNDED,excess,merchant_finance,Đơn hủy nhưng chưa hoàn tiền khách
+FALSE_PAYMENT_SUCCESS,loss,payment_ops,POS báo thành công nhưng không có capture
+CHARGEBACK,loss,payment_ops,Bị chargeback
+PARTIAL_PAYMENT,loss,merchant_finance,Khách trả thiếu
+CASH_DRAWER_SHORT,loss,store_ops,Két tiền mặt thiếu
+SHIPPING_OMITTED,loss,merchant_finance,Phí ship khách trả không được trả lại
+PAYOUT_NETTING,loss,payment_ops,Payout bị cấn trừ khoản khác
+FEE_OVERCHARGE,loss,payment_ops,Phí thu cao hơn hợp đồng
+COMMISSION_NOT_ACCRUED,bookkeeping,merchant_finance,Hoa hồng chưa ghi sổ
+ORDER_MAPPING_ERROR,bookkeeping,payment_ops,Giao dịch gắn nhầm mã đơn
+FEE_NOT_ACCRUED,bookkeeping,merchant_finance,Phí chưa ghi sổ
+PLATFORM_SUBSIDY_MISSING,bookkeeping,merchant_finance,Trợ giá sàn chưa ghi nhận
+REFUND_NOT_SYNCED,bookkeeping,merchant_finance,Hoàn tiền chưa đảo trên sổ
+STALE_FEE_SCHEDULE,bookkeeping,merchant_finance,Sổ dùng biểu phí cũ
+TRANSFER_UNMATCHED,bookkeeping,bank_recon,Báo có chuyển khoản chưa gắn với đơn
+WITHHOLDING_NOT_ACCRUED,bookkeeping,merchant_finance,Khấu trừ payout chưa ghi sổ
+IN_TRANSIT,none,,Tiền còn trong hạn quyết toán
+NONE,none,,Đã khớp

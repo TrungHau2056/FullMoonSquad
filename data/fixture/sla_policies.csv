@@ -1,0 +1,3 @@
+policy_id,scope,anchor,sla_business_days,grace_business_days,note
+SLA-COD,COD,order_time,7,1,Phụ lục A
+SLA-DEFAULT,ALL,capture_time,,1,theo hợp đồng

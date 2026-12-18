@@ -1,0 +1,149 @@
+"""Điều phối 1 lượt chạy agent: dựng gói bằng chứng → AI gateway → validator (thử lại tối đa 1 lần) → audit.
+
+Kết quả AI chỉ là đề xuất. Investigator hợp lệ thì hành động chuyển NEEDS_INVESTIGATION → PROPOSED;
+trượt validator thì → NEEDS_REVIEW (người xem thủ công). Không có đường nào để AI duyệt hay thực thi.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+
+from .. import db
+from .. import events as ev
+from .. import repository as repo
+from ..ai_gateway.gateway import AIGateway, GatewayBlocked
+from ..audit.log import VN_TZ
+from ..validator.validator import CODE_RE, ValidationContext, validate
+from .specs import AGENTS
+
+MAX_ATTEMPTS = 2  # 1 lần gọi + tối đa 1 lần thử lại
+AMOUNT_KEYS = ("amount_vnd", "net_vnd", "gross_vnd", "fee_vnd", "cod_amount_vnd", "carrier_fee_vnd", "gmv_vnd", "total_vnd")
+
+
+def _record_ids(refs: list[str], prefix: str) -> list[str]:
+    return [r for r in refs if r.startswith(prefix)]
+
+
+def build_pack(scope: db.MerchantScope, finding: dict, action: dict | None) -> dict:
+    refs = finding["evidence_refs"]
+    order_ids = {finding["order_id"]}
+    for _, claimed, actual in finding["extra"].get("mapping", []):
+        order_ids |= {claimed, actual}
+    orders = [o for o in scope.table("sales_orders") if o["order_id"] in order_ids]
+    payments = [p for p in scope.table("payments") if p["payment_id"] in refs or p["order_id"] in order_ids]
+    lines = [ln for ln in scope.table("settlement_lines") if ln["line_id"] in refs]
+    banks = [b for b in scope.table("bank_statement") if b["bank_line_id"] in refs]
+    gl = [j for j in scope.table("gl_journal") if j["order_id"] in order_ids]
+    ships = [s for s in scope.table("cod_shipments") if s["order_id"] == finding["order_id"]]
+    tickets = [t for t in scope.table("ops_tickets") if t["ticket_id"] in refs]
+    untrusted = [dict(source="ops_tickets.note", record_id=t["ticket_id"], text=t["note"]) for t in tickets]
+    untrusted += [dict(source="bank_statement.description", record_id=b["bank_line_id"], text=b["description"])
+                  for b in banks if b.get("description")]
+    pack = dict(RULE_OUTPUT=finding, sales_orders=orders, payments=payments, settlement_lines=lines,
+                bank_statement=banks, gl_journal=gl, cod_shipments=ships, UNTRUSTED_DATA=untrusted)
+    if action:
+        pack["ACTION"] = action
+    return pack
+
+
+def known_tokens(spec, pack: dict) -> set[str]:
+    """Mã viết hoa nằm trong các trường có cấu trúc AI được đọc (không lấy từ UNTRUSTED_DATA)."""
+    out: set[str] = set()
+    for section, allowed in spec.allowed_fields.items():
+        if section == "RULE_OUTPUT":
+            continue
+        data = pack.get(section) or []
+        for r in (data if isinstance(data, list) else [data]):
+            for k in allowed:
+                v = r.get(k)
+                if isinstance(v, str):
+                    out |= set(CODE_RE.findall(v))
+    return out
+
+
+def allowed_numbers(pack: dict) -> tuple[set[int], set[str]]:
+    f = pack["RULE_OUTPUT"]
+    amounts = {f["gmv_vnd"], f["received_vnd"], f["in_transit_vnd"], abs(f["open_exposure_vnd"]), f["open_exposure_vnd"]}
+    for k in ("contractual_net_vnd", "entitled_net_vnd"):
+        if f.get(k) is not None:
+            amounts.add(f[k])
+    amounts |= {v for v in (f.get("net_breakdown") or {}).values() if isinstance(v, int)}
+    if pack.get("ACTION"):
+        amounts.add(pack["ACTION"]["amount_vnd"])
+    for section in ("payments", "settlement_lines", "bank_statement", "cod_shipments", "gl_journal", "sales_orders"):
+        for r in pack.get(section, []):
+            amounts |= {r[k] for k in AMOUNT_KEYS if isinstance(r.get(k), int)}
+    dates = {d for d in (f.get("expected_payout_date"), f.get("grace_end_date"), f.get("recheck_date"),
+                         f.get("cutoff_date"), (f.get("order_time") or "")[:10]) if d}
+    for r in pack.get("bank_statement", []):
+        dates.add(r["value_date"])
+    for r in pack.get("payments", []):
+        if r.get("captured_at"):
+            dates.add(r["captured_at"][:10])
+    return {a for a in amounts if a is not None}, dates
+
+
+class AgentRunner:
+    def __init__(self, conn, bus: ev.EventBus, gateway_for, root_codes: set[str]):
+        self.conn, self.bus, self.gateway_for, self.root_codes = conn, bus, gateway_for, root_codes
+
+    def run(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
+            simulate: str | None = None) -> dict:
+        spec = AGENTS[agent]
+        scope = db.MerchantScope(self.conn, merchant_id)
+        finding = repo.finding(self.conn, merchant_id, order_id)
+        if not finding:
+            raise KeyError(order_id)
+        acts = repo.actions(self.conn, merchant_id, finding["order_id"])
+        action = next((a for a in acts if a["action_id"] == action_id), None) if action_id else (acts[0] if acts else None)
+        pack = build_pack(scope, finding, action)
+        amounts, dates = allowed_numbers(pack)
+        vctx = ValidationContext(merchant_id=merchant_id, allowed_amounts=amounts, allowed_dates=dates,
+                                 root_codes=self.root_codes,
+                                 record_owner=lambda rid: db.owner_of_record(self.conn, rid),
+                                 known_tokens=known_tokens(spec, pack))
+        gateway: AIGateway = self.gateway_for(simulate)
+        run = dict(run_id=f"AIR-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, order_id=finding["order_id"],
+                   agent=agent, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),
+                   prompt_version=spec.prompt_version, simulate=simulate, attempts=[], action_id=action["action_id"] if action else None)
+        try:
+            for i in range(MAX_ATTEMPTS):
+                # Lần thử lại gửi kèm TÊN các kiểm tra bị trượt (không kèm output cũ hay dữ liệu) để model tự sửa.
+                attempt_pack = pack if i == 0 else pack | {"VALIDATION_FEEDBACK": {"failed_checks": vr.errors}}
+                res = gateway.run(agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate))
+                vr = validate(spec, res.raw, vctx)
+                run.update(provider=res.provider, model=res.model, fields_sent=res.fields_sent, cache_key=res.cache_key)
+                run["attempts"].append(dict(attempt=i + 1, cached=res.cached, validation=vr.as_dict()))
+                if vr.ok:
+                    break
+                self.bus.publish(ev.AI_VALIDATION_FAILED, actor=f"agent:{agent}", merchant_id=merchant_id,
+                                 subject_id=finding["finding_id"],
+                                 payload=dict(attempt=i + 1, failed_checks=vr.errors, prompt_version=spec.prompt_version))
+            run["output"] = vr.parsed if vr.ok else None
+            run["status"] = "VALID" if vr.ok else "NEEDS_REVIEW"
+            if vr.ok and agent == "investigator" and vr.parsed["status"] == "NEEDS_REVIEW":
+                run["status"] = "NEEDS_REVIEW"
+            run["kind"] = (vr.parsed or {}).get("kind") or ("investigation" if agent == "investigator" else None)
+            run["blocked_output"] = None if vr.ok else "Output bị validator chặn, không hiển thị cho người dùng."
+        except GatewayBlocked as e:
+            run.update(status="BLOCKED", output=None, blocked_reason=e.reason, blocked_detail=e.detail,
+                       provider=gateway.provider_info["provider"], model=gateway.provider_info["model"])
+        repo.save_ai_run(self.conn, run)
+
+        # Investigator mở khóa hành động; validator trượt thì chuyển người xem.
+        if agent == "investigator":
+            for a in acts:
+                if a["status"] == "NEEDS_INVESTIGATION":
+                    a["status"] = "PROPOSED" if run["status"] == "VALID" else "NEEDS_REVIEW"
+                    a["ai_run_id"] = run["run_id"]
+                    repo.save_action(self.conn, a)
+                    self.bus.publish(ev.ACTION_STATUS_CHANGED, actor=f"agent:{agent}", merchant_id=merchant_id,
+                                     subject_id=a["action_id"],
+                                     payload=dict(before="NEEDS_INVESTIGATION", after=a["status"], ai_run_id=run["run_id"]))
+        self.conn.commit()
+        self.bus.publish(ev.AI_DRAFT, actor=f"agent:{agent}", merchant_id=merchant_id, subject_id=finding["finding_id"],
+                         payload=dict(run_id=run["run_id"], model=run.get("model"), provider=run.get("provider"),
+                                      prompt_version=spec.prompt_version, input_fields=run.get("fields_sent", []),
+                                      status=run["status"], source_links=finding["evidence_refs"],
+                                      output=run.get("output") if run["status"] == "VALID" else None))
+        return run
