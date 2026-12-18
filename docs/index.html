@@ -109,7 +109,7 @@ body.picking [data-feedback-block].feedback-hover{outline:2px solid var(--pri);o
 .feedback-form label{display:grid;gap:5px;font-weight:600}
 .feedback-form select{width:100%;padding:7px;border:1px solid var(--line);border-radius:6px}
 .feedback-form .status{color:var(--red);min-height:1.3em}
-@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.side{display:flex;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}.logo{display:none}.nav{width:auto;white-space:nowrap}}
+@media(max-width:760px){.app{grid-template-columns:minmax(0,1fr)}.side{display:flex;overflow-x:auto;padding:0;border-right:0;border-bottom:1px solid var(--line)}.logo{display:none}.nav{flex:none;width:auto;white-space:nowrap}}
 .nav[hidden]{display:none}.btn:disabled{opacity:.5;cursor:default}
 
 .app.wizard{display:block;background:radial-gradient(ellipse at 12% 22%,#def5e9,transparent 48%),#f5f8f8}
@@ -155,6 +155,63 @@ label.choice{cursor:pointer}
 .wizard .top{gap:10px;padding:12px 16px}.wizard .top label{order:3;display:flex;align-items:center;width:100%}.wizard .top select{flex:1;margin-left:12px}
 .choice{gap:10px;padding:12px}.choice svg{width:34px;height:34px;padding:6px}section.choice{flex-wrap:wrap}section.choice span{min-width:70%}
 .panel footer .pri{padding-inline:12px}.choice .btn{width:100%}}
+.connect-all{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.split.reading{grid-template-columns:minmax(0,2fr) minmax(0,3fr)}
+.reading .pane{position:static;scroll-margin-top:12px;overflow-wrap:anywhere}
+.reading .pane:focus{outline:none}
+.detail-title{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.reading .pane .sec:first-child button{white-space:nowrap}
+.reading .tabs{flex-wrap:wrap;padding:6px}
+.reading .tab{padding:6px;font-size:13px}
+.reading #search{display:flex;flex:1 1 100%;gap:5px}
+.reading #search input{flex:1}
+.short-list{max-height:60vh;overflow-y:auto}
+.short-row{display:grid;width:100%;text-align:left;grid-template-columns:1fr auto;gap:4px;padding:12px 16px;border:0;border-bottom:1px solid var(--line);color:inherit;background:white}
+.short-row:hover{background:#f5faf7}
+.short-row[aria-pressed=true]{background:var(--pribg);box-shadow:inset 4px 0 var(--pri)}
+.short-row small,.short-row .chip{grid-column:1/-1;justify-self:start}
+.short-row small{color:var(--sub)}
+@media(max-width:980px){
+  .split.reading{display:block}
+  .reading>.card:first-child{display:none}
+}
+@media(min-width:981px){
+  .reading>.card:first-child{position:sticky;top:12px;max-height:calc(100vh - 24px);display:flex;flex-direction:column}
+  .short-list{min-height:0}
+  .reading .steps{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+}
+#log-filter{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;padding:12px 16px;background:#f6faf8}
+#log-filter label{font-size:12px;font-weight:600;color:var(--sub)}
+#log-filter select,#log-filter input{display:block;margin-top:4px;padding:9px;width:100%;background:white;border:1px solid #cddbd5;border-radius:8px;color:var(--ink);font-size:14px;font-weight:400}
+.audit td{white-space:normal;overflow-wrap:anywhere}
+.audit td:nth-child(5),.audit td:first-child{white-space:nowrap}
+.audit .chip{display:block;width:max-content;margin-top:3px}
+.audit tr[hidden]{display:none}
+@media(max-width:1050px){
+  #log-filter{grid-template-columns:1fr 1fr}
+  .audit thead{display:none}
+  .audit tbody tr{display:block;padding:10px 16px;border-bottom:1px solid var(--line)}
+  .audit td{display:grid;grid-template-columns:115px 1fr;border:0;padding:3px 0}
+  .audit td:before{content:attr(data-label);color:var(--sub);font-size:13px}
+  .audit .chip{grid-column:2}
+}
+.channel summary{cursor:pointer;color:var(--pri)}
+.channel[open] summary{border-bottom:1px solid var(--line);padding-bottom:10px}
+.risk{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;background:#f5f9f7}
+[data-feedback-block="approval-queue"] td:last-child{white-space:normal;min-width:200px}
+@media(max-width:1000px){
+  [data-feedback-block="approval-queue"] table tr:first-child,[data-feedback-block="monitoring"] table tr:first-child{display:none}
+  [data-feedback-block="approval-queue"] table tr,[data-feedback-block="monitoring"] table tr{display:flex;flex-wrap:wrap;align-items:center;padding:12px;gap:8px;border-bottom:1px solid var(--line)}
+  [data-feedback-block="approval-queue"] table td,[data-feedback-block="monitoring"] table td{border:0;padding:0;white-space:normal}
+  [data-feedback-block="approval-queue"] table td.wrap,[data-feedback-block="approval-queue"] table td:last-child{width:100%}
+  [data-feedback-block="approval-queue"] table td:nth-child(4):before{content:"Người lập · "}
+  [data-feedback-block="monitoring"] table td.num:before{content:"Rủi ro ròng · "}
+  [data-feedback-block="monitoring"] td.num:after,[data-feedback-block="approval-queue"] td.num:after{content:" đ"}
+  .acts .btn.sm{min-height:36px}
+  .reading .pane .detail-title{display:grid;grid-template-columns:1fr auto}
+  .reading .pane .sec:first-child .chip{grid-row:2;grid-column:1/-1;justify-self:start}
+  .reading .pane .sec:first-child .link[data-sel]{grid-column:2;grid-row:1}
+}
 </style>
 </head>
 <body>
@@ -206,7 +263,7 @@ const referenceCases=()=>[
   kl:'J&T đã thu 436.000 đ của người nhận nhưng quá hạn chưa chuyển 418.460 đ.',
   cc:'Hạn chót 15/09/2026 (hạn 14/09 + 1 ngày làm việc) đã qua; không có phiên chuyển tiền nào chứa vận đơn SHP-000003; chưa thấy tiền về tài khoản.',
   quytac:'Hãng đã thu nhưng quá hạn chưa chuyển (COD_NOT_REMITTED)',hopdong:'CTR-0211',
-  so:[['Tiền thu hộ (COD)','436.000'],['Phí trả đối tác giao hàng','17.540'],['Thực nhận','418.460'],['Ngày đặt','02/09/2026, ngày nghỉ → tính từ 03/09']],
+  so:[['Tiền thu hộ (COD)','436.000'],['Phí trả đối tác giao hàng','17.540'],['Phải nhận sau phí','418.460'],['Ngày đặt','02/09/2026, ngày nghỉ → tính từ 03/09']],
   chuoi:[['Đơn hàng','ORD-00047 · PAY-000045'],['J&T đã thu tiền','Vận đơn SHP-000003'],['Phiên chuyển tiền thu hộ','Không có',1],['Sao kê ngân hàng','Chưa thấy tiền về',1]],
   dx:[{id:'B1',loai:'claim',ten:'Khiếu nại J&T theo vận đơn SHP-000003',tien:418460,lap:'Vận hành',can2:false,tt:'cho1',gui:'Vận hành'}],
   hanKN:true,dong:'khi tiền J&T về tài khoản',tt:'mo'},
@@ -215,7 +272,7 @@ const referenceCases=()=>[
   ngan:'Đang về, còn trong hạn. Không cần làm gì.',
   kl:'120.990 đ đang về, chưa đến hạn.',cc:'Ngày phải về 02/12/2026, hạn chót 03/12/2026. GHTK đã thu 134.000 đ (vận đơn SHP-000136).',
   quytac:'Còn trong hạn chuyển tiền (IN_TRANSIT)',hopdong:'CTR-0210',
-  so:[['Tiền thu hộ (COD)','134.000'],['Phí: 1,5% × 134.000 + 11.000','13.010'],['Thực nhận','120.990'],['Ngày đặt','21/11/2026, thứ Bảy → tính từ 23/11']],
+  so:[['Tiền thu hộ (COD)','134.000'],['Phí: 1,5% × 134.000 + 11.000','13.010'],['Phải nhận sau phí','120.990'],['Ngày đặt','21/11/2026, thứ Bảy → tính từ 23/11']],
   chuoi:[['Đơn hàng','ORD-02186 · PAY-002183'],['GHTK đã thu tiền','Vận đơn SHP-000136'],['Sao kê ngân hàng','Chưa về, còn trong hạn']],
   dx:[],dong:'khi tiền về; nếu 04/12/2026 vẫn chưa về thì nhắc',tt:'mo'},
  {id:'ORD-00373',shop:'MCH-011',kenh:'WEB',doitac:'Cổng thanh toán',khach:true,nguoi:'CSKH',st:['Chênh lệch · tiền của khách','c-red'],tab:'cl',
@@ -227,7 +284,7 @@ const referenceCases=()=>[
   so:[['Mỗi lần thu của khách','931.000'],['Phí theo hợp đồng','8.193 mỗi lần'],['Thực nhận cho 1 lần','922.807'],['Ngân hàng đã nhận','1.845.614'],['Sổ sách ghi','922.807']],
   chuoi:[['Đơn hàng','ORD-00373 · 2 giao dịch 931.000'],['Quyết toán cổng thanh toán','STL-00203'],['Sao kê ngân hàng','BNK-000512 · 1.845.614'],['Sổ sách','JNL-00373 · 922.807']],
   dx:[{id:'A1',loai:'refund',ten:'Hoàn tiền cho khách',tien:931000,lap:'CSKH',can2:false,tt:'cho1',gui:'CSKH'},
-      {id:'A2',ten:'Điều chỉnh sổ: ghi nhận tiền thừa phải trả khách',tien:922807,lap:'Kế toán',can2:true,tt:'moi'}],
+      {id:'A2',loai:'ledger',ten:'Điều chỉnh sổ: ghi nhận tiền thừa phải trả khách',tien:922807,lap:'Kế toán',can2:true,tt:'moi'}],
   dong:'khi thấy bản ghi hoàn tiền khớp đơn',tt:'mo'},
   {id:'ORD-00219',shop:'MCH-015',kenh:'POS',doitac:'Cổng thanh toán',khach:false,nguoi:'Kế toán',st:['Ghép nhầm đơn','c-yel'],tab:'cl',
   phai:178000,nhan:null,lech:null,phanBo:178000,han:'—',
@@ -236,8 +293,8 @@ const referenceCases=()=>[
   cc:'Mã POS00000174 của cổng thanh toán chỉ khớp đúng đơn ORD-00220; quyết toán STL-00133-001 ghi 178.000 đ theo mã này.',
   quytac:'Giao dịch ghi nhầm đơn (ORDER_MAPPING_ERROR)',hopdong:'—',
   so:[['Giao dịch','PAY-000216'],['Đơn đang ghi','ORD-00219'],['Đơn đúng theo cổng','ORD-00220']],
-  chuoi:[['Đơn đang ghi','ORD-00219'],['Mã cổng thanh toán','POS00000174 → ORD-00220'],['Quyết toán','STL-00133-001 · 178.000']],
-  dx:[],dong:'khi kế toán ghi kết quả kiểm lại hai đơn',tt:'mo',ghikq:true}
+  chuoi:[['Đơn đang ghi','ORD-00219 · PAY-000216'],['Mã cổng thanh toán','TXN-000214 · POS00000174 → ORD-00220'],['Quyết toán','STL-00133-001 · 178.000']],
+  dx:[],dong:'khi người phụ trách ghi kết quả kiểm lại hai đơn',tt:'mo',ghikq:true}
 ];
 const mockRows=[
   ['MCH-018','WEB','GHN','overdue',1386000,0,'26/11/2026','cho1'],
@@ -281,7 +338,7 @@ function makeMockCase(row,index){
   const khach=kind==='refund';
   const lech=kind==='transit'?0:nhan-phai;
   const amount=gross??(kind==='ledger'?nhan:Math.abs(lech));
-  const action=approval?{id:'M1',loai:khach?'refund':kind==='ledger'?'ledger':'claim',ten:scenario.action,
+  const action=approval?{id:'M1',loai:khach?'refund':kind==='ledger'?'ledger':kind==='fee'?'fee':'claim',ten:scenario.action,
     tien:amount,lap:scenario.role,can2:amount>1000000||kind==='ledger',tt:approval,gui:scenario.role}:null;
   const received=nhan>0?'Báo có mô phỏng '+fmt(nhan)+' đ':'Chưa thấy báo có khớp';
   return {id,shop,kenh,doitac,khach,nguoi:scenario.role,st:[scenario.label,scenario.color],tab:scenario.tab,
@@ -299,18 +356,37 @@ const VC={'ORD-00047':'Vận hành gửi khiếu nại J&T theo vận đơn, đ�
  'ORD-00373':'CSKH báo khách và đề nghị hoàn 931.000 đ; kế toán đề nghị điều chỉnh sổ (cần thêm người duyệt thứ hai).',
  'ORD-00219':'Kế toán cần đối chiếu cả ORD-00219 và ORD-00220, xác nhận giao dịch 178.000 đ thuộc ORD-00220, rồi ghi kết quả kiểm tra. Nếu cần chỉnh sổ, lập đề xuất để hai người duyệt.'};
 
-const nextStep=c=>(c.next??VC[c.id])?.replace(/^Kế toán cần/,config().staff==='Chủ cửa hàng tự làm'?'Chủ cửa hàng cần':'Kế toán cần');
+const nextStep=c=>(c.next??VC[c.id])?.replace(/^Kế toán cần/,c.nguoi+' cần');
+// Priority is independent of the assistant and never changes the source order.
+function priority(c){
+  if(c.tt==='dong')return 4;
+  if(c.khach)return 0;
+  if(c.tab==='dv')return 3;
+  if(c.tab==='qh'||c.dx.some(a=>a.loai==='claim'))return 1;
+  return 2;
+}
+const byPriority=(a,b)=>priority(a)-priority(b);
 let S;
-const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'setup',configs:{},tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],qa:{},flash:'',f:{doitac:'',nguoi:'',q:''}};};
+const reset=()=>{S={cases:seed(),shop:'MCH-018',role:'Chủ cửa hàng',screen:'setup',configs:{},tab:'all',sel:null,ai:{'MCH-018':true,'MCH-011':true,'MCH-015':true},log:[],history:sampleHistory(),qa:{},flash:'',f:{doitac:'',nguoi:'',q:''}};};
 reset();
 const $=s=>document.querySelector(s);
-const ev=(n,d)=>S.log.unshift({n,d,shop:S.shop,who:S.role,t:new Date().toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'})});
+function sampleHistory(){
+  // Snapshot the initial demo state only. Dates are illustrative, not source timestamps.
+  return mockRows.map(makeMockCase).filter(c=>c.tt==='dong'||c.dx.length).map((c,i)=>({
+    shop:c.shop,order:c.id,who:c.nguoi||'Bộ đối soát',sample:true,
+    n:c.tt==='dong'?'Đối soát xong':TT[c.dx[0].tt],d:c.ngan,
+    at:Date.UTC(2026,11,2,9,-i*15)
+  }));
+}
+function ev(n,d,order=''){
+  S.log.unshift({n,d,order,shop:S.shop,who:S.role,at:Date.now()});
+}
 const cs=()=>S.cases.filter(c=>c.shop===S.shop);
 const aiOn=()=>S.ai[S.shop];
 const owner=()=>S.role==='Chủ cửa hàng', second=()=>S.role==='Người duyệt thứ hai';
 const mayReview=(c,a)=>c.shop===S.shop&&a.gui!==S.role&&((owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2'));
-const pend=()=>{const o=[];cs().forEach(c=>c.dx.forEach(a=>{if((owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2'))o.push({c,a});}));return o;};
-const money=v=>v===null?'<span class="muted">—</span>':v===0?'0':(v<0?`<span class="minus">−${fmt(-v)}</span>`:`<span class="plus">+${fmt(v)}</span>`);
+const pend=()=>{const o=[];cs().forEach(c=>c.dx.forEach(a=>{if((owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2'))o.push({c,a});}));return o.sort((x,y)=>byPriority(x.c,y.c));};
+const money=v=>v===null?'<span class="muted">—</span>':v===0?'0':(v<0?`<span class="plus">−${fmt(-v)}</span>`:`<span class="minus">+${fmt(v)}</span>`);
 function stat(c){
   if(c.tt==='dong')return['Đã đối soát','c-grn'];
   const t=c.dx.map(a=>a.tt);
@@ -326,7 +402,7 @@ function inTab(c,t){if(t==='all')return true;if(t==='xong')return c.tt==='dong';
 function aiSummary(){
   const open=cs().filter(c=>c.tt!=='dong'&&c.tab!=='dv'),p=pend().length;
   if(!aiOn())return'<p class="muted">Trợ lý đang tạm dừng. Số liệu và danh sách vẫn tính theo quy tắc như cũ.</p>';
-  const priorities=[...open].sort((a,b)=>Number(b.khach)-Number(a.khach));
+  const priorities=open.sort(byPriority);
   const parts=priorities.slice(0,2).map(c=>`${c.id} · ${c.ngan}`).join(' ');
   const mapping=owner()?open.find(c=>c.id==='ORD-00219'):null;
   return `<p>${cs().length} dòng demo, gồm ${cs().filter(c=>c.mock).length} dòng mock bổ sung. Phạm vi dữ liệu nguồn gồm ${SHOPS[S.shop].scope}.</p>
@@ -334,6 +410,30 @@ function aiSummary(){
     ${mapping&&S.screen==='tq'?`<div class="say"><b>Việc cần làm · ${mapping.id}</b><p>${nextStep(mapping)}</p><button class="link" data-open="${mapping.id}">Xem hai đơn và bằng chứng</button></div>`:''}`;
 }
 
+// BRD §9 is a separate dataset snapshot. Never infer channel metrics from mock cases.
+const channelAdvice={
+  'MCH-018':{
+    title:'Giữ POS và COD, thử thêm QR trả trước',
+    basis:'59 đơn · POS 27 đơn (5.901.000 đ) · Web 32 đơn (7.607.000 đ). Có 3/10 vận đơn COD đang chờ chuyển tiền, chưa chắc đã quá hạn.',
+    plan:'Giữ lựa chọn trả khi nhận hàng vì chưa có dữ liệu về tỷ lệ khách mua thành công khi bỏ COD. Thử VPBank MerchantQR động cho khách web muốn trả trước. QR giúp gắn mã đơn nhưng không thay khâu thu hộ của hãng vận chuyển.',
+    condition:'Chỉ mở rộng nếu mã đơn khớp được với báo có, phí và thời hạn chuyển tiền cạnh tranh, tỷ lệ mua thành công không giảm.'
+  },
+  'MCH-011':{
+    title:'Giữ hai sàn, thử EcomPay trên website',
+    basis:'59 đơn · Web 28 đơn (25.369.000 đ) · TikTok Shop 20 đơn (21.418.000 đ) · Shopee 11 đơn (10.657.000 đ). Từ lúc thu đến lúc trả tiền trung bình 3,6 ngày trên Shopee (9 dòng khớp) và 4,7 ngày trên TikTok Shop (20 dòng khớp).',
+    plan:'Giữ hai sàn vì có 31/59 đơn qua sàn. Khoản khấu trừ trên dòng trả tiền khoảng 11,1% ở Shopee và 12,9% ở TikTok Shop, chưa gồm điều chỉnh theo kỳ. VPBank EcomPay chỉ là phương án thay cổng trên website riêng, không thay quyết toán của sàn.',
+    condition:'So với cổng web hiện tại, chỉ mở rộng EcomPay nếu phí và thời hạn trả tiền tốt hơn, dữ liệu dễ đối chiếu hơn và tỷ lệ mua thành công không giảm.'
+  }
+};
+function channelView(){
+  const advice=channelAdvice[S.shop];
+  if(!advice)return '';
+  return `<details class="card pad channel" data-feedback-block="channels">
+    <summary><b>Khuyến nghị kênh thu tiền</b> · ${advice.title}</summary>
+    <p>${advice.basis}</p><p>${advice.plan}</p><p>${advice.condition}</p>
+    <small class="muted">Theo BRD §9, dữ liệu giả lập đến 02/12/2026, không gồm đơn MOCK. Chưa có biểu phí và thời hạn trả tiền chính thức của VPBank.</small>
+  </details>`;
+}
 function tq(){
   const all=cs();
   const active=all.filter(c=>c.tt!=='dong');
@@ -347,24 +447,26 @@ function tq(){
     <div class="kpi"><div class="l">Quá hạn thanh toán</div><div class="v org">${fmt(sum(c=>c.tab==='qh',c=>Math.max(0,-c.lech)))} đ</div><div class="s">đối tác chưa chuyển</div></div>
     <div class="kpi"><div class="l">Giao dịch cần phân bổ lại</div><div class="v">${fmt(sum(c=>c.phanBo!==undefined,c=>c.phanBo))} đ</div><div class="s">tiền đã báo có, cần kiểm tra mã đơn</div></div>
     <div class="kpi"><div class="l">Đang về, còn trong hạn</div><div class="v blue">${fmt(sum(c=>c.tab==='dv',c=>c.phai))} đ</div><div class="s">không cần làm gì</div></div>
-  </div>${S.shop==='MCH-011'?`<div class="limits">Nhắc: tiền Shopee, TikTok Shop đã vào ví sàn nhưng chưa rút về ngân hàng: <span class="tbd">số dư ví chưa có trong bộ dữ liệu</span>. Không tính là lệch; rút về rồi trợ lý mới đối chiếu với ngân hàng.</div>`:''}<div class="limits">Chỉ tính các ca demo. Tốc độ: thời gian phát hiện, thời gian xử lý, tiền thu về được <span class="tbd">đo ở pilot, chưa có số</span></div></div>
+  </div>${S.shop==='MCH-011'?`<div class="limits">Nhắc: tiền Shopee, TikTok Shop nếu đã vào ví sàn nhưng chưa rút về ngân hàng thì cần kiểm tra riêng. <span class="tbd">số dư ví chưa có trong bộ dữ liệu</span>. Không tính là lệch; rút về rồi trợ lý mới đối chiếu với ngân hàng.</div>`:''}<div class="limits">Chỉ tính các ca demo. Tốc độ: thời gian phát hiện, thời gian xử lý, tiền thu về được <span class="tbd">đo ở pilot, chưa có số</span></div></div>
+  ${channelView()}
   ${owner()||second()?`<div class="card"><div class="hd"><h2>Chờ ${owner()?'anh/chị':'bạn'} duyệt (${p.length})</h2><button class="link r" data-go="cd">Xem tất cả</button></div>
     ${p.length?`<div class="tw"><table><tr><th>Đề nghị</th><th>Mã đơn</th><th class="num">Số tiền (đ)</th><th>Người lập</th><th></th></tr>
     ${p.map(({c,a})=>`<tr><td class="wrap"><b>${a.ten}</b>${c.khach?' <span class="chip c-red">tiền của khách</span>':''}<br><span class="muted">${aiOn()?c.ngan:c.quytac}</span></td><td>${c.id}</td><td class="num">${fmt(a.tien)}</td><td>${a.lap}</td>
       <td>${approveBtns(c,a)}</td></tr>`).join('')}</table></div>`:'<div class="pad muted">Không có đề nghị nào chờ duyệt.</div>'}</div>`:''}
   <div class="card"><div class="hd"><h2>Đang theo dõi</h2><button class="link r" data-go="ds">Mở danh sách đối soát</button></div>
-    <div class="tw"><table><tr><th>Mã đơn</th><th>Đối tác</th><th>Tình trạng</th><th>Người xử lý</th><th class="num">Nhận − phải nhận (đ)</th></tr>
-     ${all.filter(c=>c.tt!=='dong').slice(0,6).map(c=>{const[s,k]=stat(c);return`<tr class="row" data-open="${c.id}"><td>${c.id}</td><td>${c.doitac}</td><td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">Trợ lý tự theo dõi</span>'}</td><td class="num">${money(c.lech)}</td></tr>`}).join('')}</table></div>
+    <div class="tw"><table><tr><th>Mã đơn</th><th>Đối tác</th><th>Tình trạng</th><th>Người xử lý</th><th class="num">Rủi ro ròng (đ)</th></tr>
+     ${active.sort(byPriority).slice(0,6).map(c=>{const[s,k]=stat(c);return`<tr class="row" data-open="${c.id}"><td>${c.id}</td><td>${c.doitac}</td><td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">Trợ lý tự theo dõi</span>'}</td><td class="num">${money(exposure(c))}</td></tr>`}).join('')}</table></div>
+    <div class="limits">Rủi ro ròng dương (+) là tiền còn thiếu, âm (−) là tiền giữ thừa sau phí. Khoản còn trong hạn có rủi ro bằng 0.</div>
     <div class="limits">Trợ lý tìm chênh lệch, giải thích và chuyển đúng người. Không tự hoàn tiền, không gửi khiếu nại, không duyệt khoản vay. ${owner()?`<button class="link" data-ai>${aiOn()?'Tạm dừng trợ lý':'Bật lại trợ lý'}</button>`:''}</div></div>`;
 }
 
 function approveBtns(c,a){
   const label=a.tt==='cho2'?'Duyệt lượt 2':a.loai==='refund'?'Duyệt đề xuất hoàn tiền':a.loai==='claim'?'Duyệt đề xuất khiếu nại':'Duyệt đề xuất';
   const blocked=mayReview(c,a)?'':'disabled title="Người gửi không tự duyệt"';
-  return `<div class="acts" style="margin:0"><button class="btn pri sm" data-ok="${c.id}|${a.id}" ${blocked}>${label}</button><button class="btn sm" data-open="${c.id}">Xem</button><button class="btn sm" data-back="${c.id}|${a.id}" ${blocked}>Yêu cầu bổ sung</button><button class="btn sm red" data-no="${c.id}|${a.id}" ${blocked}>Từ chối đề xuất</button></div>`;}
+  return `<div class="acts" style="margin:0"><button class="btn pri sm" data-ok="${c.id}|${a.id}" ${blocked}>${label}</button>${S.screen==='ds'?'':`<button class="btn sm" data-open="${c.id}">Xem</button>`}<button class="btn sm" data-back="${c.id}|${a.id}" ${blocked}>Yêu cầu ${a.lap} bổ sung</button><button class="btn sm red" data-no="${c.id}|${a.id}" ${blocked}>Từ chối đề xuất</button></div>`;}
 
 function ds(){
-  let rows=cs().filter(c=>inTab(c,S.tab));
+  let rows=cs().filter(c=>inTab(c,S.tab)).sort(byPriority);
   if(S.f.doitac)rows=rows.filter(c=>c.doitac===S.f.doitac);
   if(S.f.nguoi)rows=rows.filter(c=>c.nguoi===S.f.nguoi);
   if(S.f.q){
@@ -373,24 +475,45 @@ function ds(){
   }
   if(STAFF.includes(S.role)&&S.mine!==false)rows=rows.filter(c=>c.nguoi===S.role||c.dx.some(a=>a.lap===S.role));
   const cnt=t=>cs().filter(c=>inTab(c,t)).length;
-  const sel=S.cases.find(c=>c.id===S.sel&&c.shop===S.shop),full=!sel;
-  return `${S.flash?`<div class="flash">${S.flash}</div>`:''}<div class="split"><div class="card">
+  const sel=S.cases.find(c=>c.id===S.sel&&c.shop===S.shop);
+  return `${S.flash?`<div class="flash">${S.flash}</div>`:''}<div class="split ${sel?'reading':''}"><div class="card">
    <div class="tabs">${TABS.map(([k,l])=>`<button class="tab ${S.tab===k?'on':''}" data-tab="${k}">${l} <span class="c">(${cnt(k)})</span></button>`).join('')}</div>
    <div class="filters">
      <select id="fdt"><option value="">Tất cả đối tác</option>${[...new Set(cs().map(c=>c.doitac))].map(d=>`<option ${S.f.doitac===d?'selected':''}>${d}</option>`).join('')}</select>
      <select id="fng"><option value="">Mọi người xử lý</option>${STAFF.map(d=>`<option ${S.f.nguoi===d?'selected':''}>${d}</option>`).join('')}</select>
      ${STAFF.includes(S.role)?`<label><input type="checkbox" id="mine" ${S.mine!==false?'checked':''}> Chỉ việc của tôi</label>`:''}
      <form id="search"><input name="q" aria-label="Tìm mã đơn, mã vận đơn" placeholder="Tìm mã đơn, mã vận đơn" value="${escapeText(S.f.q).replaceAll('"','&quot;')}"><button class="btn">Tìm</button>${S.f.q?'<button class="btn" type="button" data-clear-search>Xóa</button>':''}</form></div>
-   <div class="tw"><table><tr><th>Mã đơn</th>${full?'<th>Kênh</th>':''}<th>Đối tác</th>${full?'<th class="num">Phải nhận (đ)</th><th class="num">Đã nhận (đ)</th>':''}<th class="num">Nhận − phải nhận (đ)</th>${full?'<th>Hạn về</th>':''}<th>Trạng thái đối soát</th><th>Người xử lý</th>${full?'<th>Trợ lý nói</th>':''}</tr>
-   ${rows.map(c=>{const[s,k]=stat(c);return`<tr class="row ${S.sel===c.id?'sel':''}" data-sel="${c.id}"><td><b>${c.id}</b></td>${full?`<td>${c.kenh}</td>`:''}<td>${c.doitac}</td>
-     ${full?`<td class="num">${fmt(c.phai)}</td><td class="num">${c.nhan===null?'<span class="muted">—</span>':fmt(c.nhan)}</td>`:''}<td class="num">${money(c.lech)}</td>${full?`<td>${c.han}</td>`:''}
-     <td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">—</span>'}</td>${full?`<td class="wrap muted">${aiOn()?c.ngan:'(trợ lý tạm dừng)'}</td>`:''}</tr>`}).join('')||`<tr><td colspan="10" class="muted">Không có dòng nào trong bộ lọc này.</td></tr>`}
-   </table></div></div>
-   <div class="card pane">${sel?pane(sel):paneEmpty()}</div></div>`;
+   ${sel?`<div class="short-list">${rows.map(c=>{
+     const [label,color]=stat(c);
+     return `<button class="short-row" data-sel="${c.id}" aria-pressed="${sel===c}">
+       <b>${c.id}</b><span class="num">${money(exposure(c))} đ</span>
+       <small>${c.doitac} · ${c.nguoi||'Tự theo dõi'}</small><span class="chip ${color}">${label}</span>
+     </button>`;
+   }).join('')||'<p class="pad">Không có đơn phù hợp.</p>'}</div>`:`
+   <div class="limits">Rủi ro ròng · (+) còn thiếu, (−) giữ thừa sau phí, 0 khi còn trong hạn hoặc đã xử lý.</div>
+   <div class="tw"><table><tr><th>Mã đơn</th><th>Kênh</th><th>Đối tác</th><th class="num">Phải nhận (đ)</th><th class="num">Đã nhận (đ)</th><th class="num">Rủi ro ròng (đ)</th><th>Hạn về</th><th>Trạng thái đối soát</th><th>Người xử lý</th><th>Trợ lý nói</th></tr>
+   ${rows.map(c=>{const[s,k]=stat(c);return`<tr class="row ${S.sel===c.id?'sel':''}" data-sel="${c.id}"><td><b>${c.id}</b></td><td>${c.kenh}</td><td>${c.doitac}</td>
+     <td class="num">${fmt(c.phai)}</td><td class="num">${c.nhan===null?'<span class="muted">—</span>':fmt(c.nhan)}</td><td class="num">${money(exposure(c))}</td><td>${c.han}</td>
+     <td><span class="chip ${k}">${s}</span></td><td>${c.nguoi||'<span class="muted">—</span>'}</td><td class="wrap muted">${aiOn()?c.ngan:'(trợ lý tạm dừng)'}</td></tr>`}).join('')||`<tr><td colspan="10" class="muted">Không có dòng nào trong bộ lọc này.</td></tr>`}
+   </table></div>`}</div>
+   <div class="card pane" tabindex="-1">${sel?pane(sel):paneEmpty()}</div></div>`;
 }
 
 function paneEmpty(){
   return `<div class="sec ai"><div class="av">TL</div><div><div class="tag">Trợ lý đối soát</div>${aiSummary()}<p class="muted">Chọn một dòng để xem giải thích và căn cứ.</p></div></div>${askBox(null)}`;
+}
+// BRD §6: positive for a shortfall, negative for excess. A pending payout is not a loss.
+const exposure=c=>c.tt==='dong'||c.tab==='dv'||c.phanBo!==undefined?0:-c.lech;
+function riskText(c){
+  const v=exposure(c);
+  if(!v)return '0 đ';
+  return v>0?`+${fmt(v)} đ · còn thiếu`:`−${fmt(-v)} đ · giữ thừa`;
+}
+function canSimulate(c){
+  if(c.tt==='dong')return false;
+  if(c.id==='ORD-02186')return true;
+  const recorded=c.dx.some(a=>a.tt==='dalam'&&(!c.khach||a.loai==='refund'));
+  return recorded&&!c.dx.some(a=>['cho1','cho2','tralai','duyet'].includes(a.tt));
 }
 function pane(c){
   const canAct=owner()||S.role===c.nguoi;
@@ -399,14 +522,15 @@ function pane(c){
     return `<div style="border:1px solid var(--line);border-radius:6px;padding:8px 10px;margin-top:6px"><b>${a.ten}</b><div class="muted">${fmt(a.tien)} đ · người lập: ${a.lap} · ${a.can2?'cần 2 người duyệt':'chủ duyệt'}</div>
      <div>Tình trạng: <b>${TT[a.tt]}</b>${a.lydo?` <span class="muted">(${escapeText(a.lydo)})</span>`:''}</div>
      ${a.boSung?`<div class="muted">Nội dung đã bổ sung: ${escapeText(a.boSung)}</div>`:''}
-     <div class="acts">${mine&&(a.tt==='moi'||a.tt==='tralai')?`<button class="btn pri sm" data-send="${c.id}|${a.id}">${a.tt==='tralai'?'Bổ sung và gửi duyệt lại':'Gửi đề xuất duyệt'}</button>`:''}
+     <div class="acts">${c.tt!=='dong'&&mine&&(a.tt==='moi'||a.tt==='tralai')?`<button class="btn pri sm" data-send="${c.id}|${a.id}">${a.tt==='tralai'?'Bổ sung và gửi duyệt lại':'Gửi đề xuất duyệt'}</button>`:''}
        ${(owner()&&a.tt==='cho1')||(second()&&a.tt==='cho2')?approveBtns(c,a):''}
        ${a.tt==='duyet'&&(mine||owner())?`<button class="btn sm" data-did="${c.id}|${a.id}">Ghi: đã làm xong ngoài hệ thống</button>`:''}</div></div>`;}).join('');
   const sim=c.tt==='dong'?'':c.ghikq?(S.role===c.nguoi?`<button class="btn sm" data-kq="${c.id}">Ghi kết quả đã kiểm</button>`:''):
     (c.id==='ORD-02186'?`<button class="btn sm" data-sim="${c.id}">Giả lập: tiền GHTK về 02/12/2026</button>`:
-     c.dx.some(a=>a.tt==='dalam')?`<button class="btn sm" data-sim="${c.id}">${c.khach?'Giả lập: thấy bản ghi hoàn tiền':c.dx.some(a=>a.loai==='ledger')?'Giả lập: thấy bút toán đã xác nhận':'Giả lập: tiền còn thiếu đã về'}</button>`:'');
-  return `<div class="sec"><div style="display:flex;align-items:center;gap:8px"><b style="font-size:15px">${c.id}</b><span class="chip ${stat(c)[1]}">${stat(c)[0]}</span><button class="link" style="margin-left:auto" data-sel="">Đóng</button></div>
+     canSimulate(c)?`<button class="btn sm" data-sim="${c.id}">${c.khach?'Giả lập: thấy bản ghi hoàn tiền':c.dx.some(a=>a.loai==='ledger')?'Giả lập: thấy bút toán đã xác nhận':'Giả lập: tiền còn thiếu đã về'}</button>`:'');
+  return `<div class="sec"><div class="detail-title"><b style="font-size:15px">${c.id}</b><span class="chip ${stat(c)[1]}">${stat(c)[0]}</span><button class="link" style="margin-left:auto" data-sel="">Về danh sách</button></div>
    <div class="muted">${c.mock?'Dữ liệu mock':'Ca từ đề bài'} · ${c.kenh} · ${c.doitac} · người xử lý: ${c.nguoi||'trợ lý tự theo dõi'} ${c.nguoi&&owner()?`<button class="link" data-reassign="${c.id}">Đổi</button>`:''}</div></div>
+   <div class="sec risk"><b>Rủi ro ròng · ${riskText(c)}</b><span>Hạn về · ${c.han}</span>${c.dx.length?'<button class="link" data-jump>Đến đề xuất ↓</button>':''}</div>
    <div class="sec"><h3>Trợ lý nói</h3>
     ${aiOn()?`<div class="say"><div class="tag" style="font-size:11px;color:var(--pri);font-weight:600">Gợi ý của trợ lý · cần xác nhận${c.sua?' · đã sửa bởi '+c.sua.by:''}</div>
       <p style="margin:4px 0"><b>${escapeText(c.kl)}</b></p><p style="margin:4px 0">Căn cứ: ${c.cc}</p><p style="margin:4px 0">Việc cần làm: ${nextStep(c)}</p>${c.sua?`<p class="muted" style="margin:4px 0">Lý do sửa: ${escapeText(c.sua.why)}</p>`:''}</div>
@@ -415,7 +539,7 @@ function pane(c){
    <div class="sec"><h3>Đối chiếu</h3><ul class="steps">${c.chuoi.map(([a,b,x])=>`<li class="${x?'x':''}">${a}<br><small>${b}</small></li>`).join('')}</ul></div>
    <div class="sec"><h3>Quy tắc và số tiền (đ)</h3><dl class="kv"><dt>Quy tắc</dt><dd>${c.quytac}</dd><dt>Hợp đồng</dt><dd>${c.hopdong}</dd>${c.so.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}
      ${c.hanKN?'<dt>Hạn khiếu nại J&amp;T</dt><dd><span class="tbd">theo hợp đồng, chưa có nguồn</span></dd>':''}</dl></div>
-   ${c.dx.length?`<div class="sec"><h3>Đề xuất xử lý</h3>${props}</div>`:''}
+   ${c.dx.length?`<div class="sec" id="proposal" tabindex="-1"><h3>Đề xuất xử lý</h3>${props}</div>`:''}
    <div class="sec"><h3>Đóng khoản</h3><div>${c.tt==='dong'?'<b>Đã đối soát.</b>':'Đóng '+c.dong+'.'}</div>${sim?`<div class="acts">${sim}</div>`:''}
      ${c.khach&&c.tt!=='dong'?'<div style="margin-top:4px"><span class="muted">Quá 3 ngày làm việc chưa thấy bản ghi hoàn thì trợ lý nhắc (cửa hàng đổi được số ngày).</span></div>':''}</div>
    ${askBox(c)}`;
@@ -447,13 +571,46 @@ function cd(){
    <div class="limits">Duyệt chỉ ghi nhận quyết định. Việc hoàn tiền, khiếu nại do người thực hiện ở ngoài hệ thống, rồi ghi lại kết quả. Người gửi đề nghị không tự duyệt được.</div></div>`;
 }
 function nk(){
-  const history=cs().filter(c=>c.mock&&(c.tt==='dong'||c.dx.length)).slice(0,6).map(c=>({
-    t:'Lịch sử mock',who:c.nguoi||'Bộ đối soát',n:c.tt==='dong'?'Đối soát xong':TT[c.dx[0].tt],d:`${c.id} · ${c.ngan}`
-  }));
-  const events=[...S.log.filter(l=>l.shop===S.shop),...history];
-  return `<div class="card"><div class="hd"><h2>Nhật ký</h2></div><div class="tw"><table><tr><th>Giờ</th><th>Người</th><th>Việc</th><th>Chi tiết</th></tr>
-    ${events.map(l=>`<tr><td>${l.t}</td><td>${l.who}</td><td>${l.n}</td><td class="wrap">${escapeText(l.d)}</td></tr>`).join('')}</table></div></div>`;
+  const zone={timeZone:'Asia/Ho_Chi_Minh'};
+  const events=[...S.log,...S.history].filter(l=>l.shop===S.shop).map(l=>{
+    const stamp=new Date(l.at);
+    return {...l,date:stamp.toLocaleDateString('en-GB',zone),time:stamp.toLocaleTimeString('en-GB',zone)};
+  });
+  const columns={date:'Ngày',time:'Giờ (VN)',who:'Người thực hiện',n:'Hành động',order:'Mã đơn',d:'Chi tiết'};
+  const controls=Object.entries(columns).map(([key,label])=>{
+    const values=[...new Set(events.map(l=>l[key]||'—'))];
+    const field=['time','d','order'].includes(key)
+      ?`<input type="search" name="${key}" placeholder="${key==='time'?'HH:mm':key==='order'?'ORD, MOCK…':'Tìm từ khóa'}">`
+      :`<select name="${key}"><option value="">Tất cả</option>${values.map(v=>`<option>${escapeText(v)}</option>`).join('')}</select>`;
+    return `<label>${label}${field}</label>`;
+  }).join('');
+  return `<div class="card audit"><div class="hd"><h2>Nhật ký</h2><span id="event-count" role="status">${events.length} sự kiện</span>
+    <button class="link r" type="reset" form="log-filter">Xóa bộ lọc</button></div>
+    <form id="log-filter">${controls}</form>
+    <div class="tw"><table><thead><tr>${Object.values(columns).map(title=>`<th>${title}</th>`).join('')}</tr></thead>
+    <tbody>${events.map(l=>`<tr>${Object.entries(columns).map(([key,label])=>`<td data-label="${label}">${escapeText(l[key]||'—')}${key==='date'&&l.sample?' <small class="chip c-grey">Mẫu</small>':''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+    <div class="pad muted" id="log-empty" ${events.length?'hidden':''}>Không có sự kiện phù hợp.</div>
+    <div class="limits">Giờ Việt Nam (UTC+7). Dòng “Mẫu” có thời điểm giả lập. Các thao tác mới chỉ lưu trong phiên demo này.</div></div>`;
 }
+function filterLog(form){
+  const fields=Array.from(form.querySelectorAll('input,select'));
+  const filters=fields.map(el=>el.value.trim().toLowerCase());
+  let count=0;
+  for(const row of document.querySelectorAll('.audit tbody tr')){
+    row.hidden=filters.some((v,i)=>{
+      if(!v)return false;
+      const value=row.cells[i].firstChild.textContent.trim().toLowerCase();
+      return fields[i].tagName==='SELECT'?value!==v:!value.includes(v);
+    });
+    if(!row.hidden)count++;
+  }
+  $('#log-empty').hidden=count!==0;
+  $('#event-count').textContent=count+' sự kiện';
+}
+document.addEventListener('input',e=>{if(e.target.form?.id==='log-filter')filterLog(e.target.form);});
+document.addEventListener('reset',e=>{
+  if(e.target.id==='log-filter'){e.preventDefault();for(const field of e.target.querySelectorAll('input,select'))field.value='';filterLog(e.target);}
+});
 function ng(){return `<div class="card"><div class="hd"><h2>Nguồn số liệu</h2></div><div class="tw"><table><tr><th>Nguồn</th><th>Cách lấy</th><th>Tình trạng</th></tr>
   <tr><td>Đơn hàng WEB / POS</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
   <tr><td>Cổng thanh toán</td><td>Bộ dữ liệu của đề</td><td><span class="chip c-grn">Đủ</span></td></tr>
@@ -494,6 +651,8 @@ function setup(){
     <p>Trợ lý sẽ gợi ý người cần kiểm tra khi tiền nhận được lệch với đơn hàng. Bạn có thể đổi lựa chọn sau.</p>
     ${people.map(([v,note,path])=>`<label class="choice">${icon(path)}<span><b>${v}</b><small>${note}</small></span><input type="radio" name="staff" value="${v}" ${staff===v?'checked':''}></label>`).join('')}`:
     step===1?`<h2>Kết nối dữ liệu bán hàng</h2><p>Dùng dữ liệu mẫu cùng kỳ để so tiền bán hàng sau phí với tiền thực nhận. Không cần tải tệp thật.</p>
+    <div class="connect-all"><b role="status">${linked.size}/${sources().length} nguồn đã kết nối</b>
+    ${linked.size<sources().length?action('all','Kết nối tất cả'):'<span class="chip c-grn">Sẵn sàng</span>'}</div>
     ${sources().map(([name,channel,hint],i)=>`<section class="choice ${linked.has(i)?'linked':''}" data-feedback-block="source${i}"><span><b>${name} · ${channel}</b><small>${hint}</small></span>${linked.has(i)?'<strong style="color:var(--pri)">✓ Đã nối</strong>':action(i,'Kết nối mẫu')}</section>`).join('')}`:
     `<h2>${done?'Đã đối soát mẫu':'Kiểm tra trước khi đối soát'}</h2><p>${staff} · 3/3 nguồn đã kết nối</p>
     ${sources().map(([name,channel],i)=>`<div class="choice linked"><span><b>✓ ${name} · ${channel}</b><small>${['Xác định số tiền khách đã mua hàng.','Trừ phí và khoản hoàn để tính tiền phải nhận.','So với tiền đã về và tìm giao dịch ghép nhầm.'][i]}</small></span></div>`).join('')}
@@ -503,7 +662,7 @@ function setup(){
     </div></div><button class="bypass" data-setup="skip">Bỏ qua thiết lập và xem demo</button></div>`;
 }
 const TITLES={setup:'Thiết lập', tq:'Tổng quan',ds:'Đối soát',cd:'Chờ duyệt',nk:'Nhật ký',ng:'Nguồn số liệu'};
-const feedbackBlocks={team:'Người phụ trách',connect:'Kết nối dữ liệu',source0:'Nguồn đơn hàng',source1:'Nguồn thanh toán',source2:'Sao kê', 'first-run':'Đối soát lần đầu',
+const feedbackBlocks={channels:'Khuyến nghị kênh thu tiền',team:'Người phụ trách',connect:'Kết nối dữ liệu',source0:'Nguồn đơn hàng',source1:'Nguồn thanh toán',source2:'Sao kê', 'first-run':'Đối soát lần đầu',
   screen:'Toàn bộ màn hình',assistant:'Trợ lý gợi ý',metrics:'Chỉ số đối soát',
   'next-step':'Việc cần làm','approval-queue':'Hàng chờ duyệt',monitoring:'Đang theo dõi',
   'order-list':'Danh sách đối soát','order-detail':'Chi tiết đơn',evidence:'Bằng chứng đối soát',
@@ -628,11 +787,11 @@ function render(){
   markFeedbackBlocks();
   S.flash='';
 }
-function dlg(title,body,fn){
-  const d=$('#dlg');d.innerHTML=`<b>${title}</b>${body||''}<p style="margin:10px 0 4px">Lý do (bắt buộc)</p><textarea id="why"></textarea>
-   <div class="acts"><button class="btn pri" id="ok">Xác nhận</button><button class="btn" id="cc">Huỷ</button></div><div id="err" style="color:var(--red)"></div>`;
+function dlg(title,body,fn,prompt='Lý do',confirm='Xác nhận'){
+  const d=$('#dlg');d.innerHTML=`<b>${title}</b>${body||''}<label for="why" style="display:block;margin:10px 0 4px">${prompt} (bắt buộc)</label><textarea id="why"></textarea>
+   <div class="acts"><button class="btn pri" id="ok">${confirm}</button><button class="btn" id="cc">Huỷ</button></div><div id="err" style="color:var(--red)"></div>`;
   d.showModal();$('#cc').onclick=()=>d.close();
-  $('#ok').onclick=()=>{const w=$('#why').value.trim();if(!w){$('#err').textContent='Cần ghi lý do.';return;}fn(w,d);d.close();render();};
+  $('#ok').onclick=()=>{const w=$('#why').value.trim();if(!w){$('#err').textContent='Vui lòng nhập '+prompt.toLowerCase()+'.';return;}fn(w,d);d.close();render();};
 }
 const F=k=>{const[ci,ai]=k.split('|');const c=S.cases.find(x=>x.id===ci);return{c,a:c.dx.find(x=>x.id===ai)};};
 
@@ -642,59 +801,83 @@ document.addEventListener('click',e=>{
   if(D.clearSearch!==undefined){S.f.q='';render();return;}
   if(D.setup!==undefined){
     const c=config(),key=D.setup;
-    if(key==='next')c.step++;
+    if(key==='all')sources().forEach((_,i)=>c.linked.add(i));
+    else if(key==='next'&&((c.step===0&&c.staff)||(c.step===1&&c.linked.size===sources().length)))c.step++;
     else if(key==='back')c.step--;
     else if(key==='skip'||key==='run'){
-      if(key==='run'&&!c.done){c.done=true;ev('Đối soát mẫu',c.staff+' · 3 nguồn · '+cs().length+' tình huống');}
+      if(key==='run'&&!c.done){
+        for(const item of cs().filter(x=>x.ghikq))item.nguoi=c.staff==='Chủ cửa hàng tự làm'?ROLES[0]:'Kế toán';
+        c.done=true;
+        ev('Đối soát mẫu',c.staff+' · 3 nguồn · '+cs().length+' tình huống');
+      }
       S.screen='tq';
-    }else c.linked.add(Number(key));
-    render();if(!/^\d$/.test(key))window.scrollTo(0,0);return;
+    }else if(/^\d+$/.test(key))c.linked.add(Number(key));
+    render();if(!/^\d$/.test(key)&&key!=='all')window.scrollTo(0,0);return;
   }
-  if(D.go){S.screen=D.go;render();return;}
-  if(D.tab){S.tab=D.tab;render();return;}
-  if(D.open){S.screen='ds';S.tab='all';S.sel=D.open;render();return;}
-  if('sel' in D){S.sel=D.sel||null;render();return;}
+  if('jump' in D){$('#proposal').focus();$('#proposal').scrollIntoView({block:'nearest'});return;}
+  if(D.go){S.screen=D.go;render();window.scrollTo(0,0);return;}
+  if(D.tab){S.tab=D.tab;S.sel=null;render();return;}
+  if(D.open||'sel' in D){
+    if(D.open){S.screen='ds';S.tab='all';S.f={doitac:'',nguoi:'',q:''};}
+    const previous=S.sel;
+    S.sel=D.open||D.sel||null;
+    render();
+    if(S.sel){
+      const list=$('.short-list'),row=$('.short-row[aria-pressed=true]');
+      if(row)list.scrollTop=row.getBoundingClientRect().top-list.getBoundingClientRect().top-list.clientHeight/3;
+      $('.pane').focus({preventScroll:true});
+      $('.pane').scrollIntoView({block:'start'});
+    }else if(previous){
+      document.querySelector(`tr[data-sel="${previous}"]`)?.scrollIntoView({block:'center'});
+    }
+    return;
+  }
   if('ai' in D){dlg(aiOn()?'Tạm dừng trợ lý':'Bật lại trợ lý','<p class="muted">Số liệu, trạng thái và danh sách vẫn tính theo quy tắc như cũ.</p>',w=>{S.ai[S.shop]=!S.ai[S.shop];ev(S.ai[S.shop]?'Bật lại trợ lý':'Tạm dừng trợ lý',`${SHOPS[S.shop].name}; ${w}`);});return;}
-  if(D.ok){const{c,a}=F(D.ok);if(!mayReview(c,a))return;if(a.can2&&a.tt==='cho1'){a.tt='cho2';ev('Duyệt lượt 1',`${c.id} · ${a.ten}`);S.flash='Đã duyệt lượt 1, chuyển người duyệt thứ hai.';}else{a.tt='duyet';ev('Duyệt',`${c.id} · ${a.ten}`);S.flash=`Đã duyệt "${a.ten}". ${a.lap} thực hiện ở ngoài hệ thống; trợ lý theo dõi tới ${c.dong}.`;}render();return;}
+  if(D.ok){const{c,a}=F(D.ok);if(!mayReview(c,a))return;if(a.can2&&a.tt==='cho1'){a.tt='cho2';ev('Duyệt lượt 1',a.ten,c.id);S.flash='Đã duyệt lượt 1, chuyển người duyệt thứ hai.';}else{a.tt='duyet';ev(a.can2?'Duyệt lượt 2':'Duyệt',a.ten,c.id);S.flash=`Đã duyệt "${a.ten}". ${a.lap} thực hiện ở ngoài hệ thống; trợ lý theo dõi tới ${c.dong}.`;}render();return;}
   if(D.back){
     const{c,a}=F(D.back);if(!mayReview(c,a))return;
-    dlg('Yêu cầu bổ sung',`<p>${a.lap} sẽ nhận lại đề xuất này. Họ bổ sung bằng chứng hoặc giải trình, rồi gửi duyệt lại từ lượt 1.</p>`,reason=>{
+    const example=a.loai==='refund'?'Đính kèm mã giao dịch và xác nhận chưa hoàn tiền.':
+      a.loai==='claim'?'Gửi mã vận đơn và bảng kê đối tác để xác minh khoản thiếu.':'Đính kèm chứng từ và giải thích số tiền chênh lệch.';
+    dlg(`Yêu cầu ${a.lap} bổ sung`,`<p><b>${c.id}</b> · ${a.ten}</p>
+      <p>Người lập đề xuất (${a.lap}) sẽ nhận yêu cầu này, bổ sung bằng chứng hoặc giải trình và gửi lại từ lượt duyệt đầu tiên. AI không tự xử lý yêu cầu.</p>
+      <p class="muted">Ví dụ — ${example}</p>`,reason=>{
       a.tt='tralai';a.lydo=reason;a.boSung='';
-      ev('Yêu cầu bổ sung',`${c.id} · Gửi ${a.lap} · ${reason}`);
+      ev('Yêu cầu bổ sung',`${a.ten} · Gửi ${a.lap} · ${reason}`,c.id);
       S.flash=`Đã chuyển đề xuất về ${a.lap} để bổ sung.`;
-    });return;
+    },'Nội dung cần bổ sung','Gửi yêu cầu');return;
   }
-  if(D.no){const{c,a}=F(D.no);if(!mayReview(c,a))return;dlg('Từ chối đề xuất','<p>Đề xuất này sẽ dừng ở trạng thái Bị từ chối. Ca đối soát vẫn được theo dõi.</p>',w=>{a.tt='tuchoi';a.lydo=w;ev('Từ chối đề xuất',`${c.id} · ${a.ten}; ${w}`);});return;}
+  if(D.no){const{c,a}=F(D.no);if(!mayReview(c,a))return;dlg('Từ chối đề xuất','<p>Đề xuất này sẽ dừng ở trạng thái Bị từ chối. Ca đối soát vẫn được theo dõi.</p>',w=>{a.tt='tuchoi';a.lydo=w;ev('Từ chối đề xuất',`${a.ten}; ${w}`,c.id);});return;}
   if(D.send){
-    const{c,a}=F(D.send);if(c.shop!==S.shop||a.lap!==S.role||!['moi','tralai'].includes(a.tt))return;
+    const{c,a}=F(D.send);if(c.tt==='dong'||c.shop!==S.shop||a.lap!==S.role||!['moi','tralai'].includes(a.tt))return;
     const submit=note=>{
       a.tt='cho1';a.gui=S.role;a.lydo='';a.boSung=note;
-      ev(note?'Gửi duyệt lại':'Gửi duyệt',note?`${c.id} · ${note}`:`${c.id} · ${a.ten} · ${fmt(a.tien)} đ`);
+      ev(note?'Gửi duyệt lại':'Gửi duyệt',note?`${a.ten} · ${note}`:`${a.ten} · ${fmt(a.tien)} đ`,c.id);
       S.flash='Đã gửi chủ cửa hàng duyệt.';
     };
-    if(a.tt==='tralai'){dlg('Bổ sung và gửi duyệt lại','<p>Ghi phần đã bổ sung hoặc mã chứng từ để chủ cửa hàng kiểm tra.</p>',submit);}
+    if(a.tt==='tralai'){dlg('Bổ sung và gửi duyệt lại',`<p>Yêu cầu từ người duyệt — ${escapeText(a.lydo||'Cần bổ sung chứng từ đối chiếu.')}</p>`,submit,'Giải trình hoặc mã chứng từ','Gửi duyệt lại');}
     else{submit('');render();}
     return;
   }
-  if(D.did){const{c,a}=F(D.did);dlg('Ghi kết quả đã làm ngoài hệ thống','<p class="muted">Ví dụ: đã hoàn qua cổng thanh toán; đã gửi khiếu nại J&amp;T.</p>',w=>{a.tt='dalam';ev('Đã làm ngoài hệ thống',`${c.id} · ${a.ten}; ${w}`);});return;}
-  if(D.kq){const c=cs().find(x=>x.id===D.kq);if(!c||S.role!==c.nguoi||c.tt==='dong')return;dlg('Ghi kết quả đã kiểm','',w=>{c.tt='dong';ev('Đối soát xong',`${c.id}; ${w}`);});return;}
-  if(D.sim){const c=S.cases.find(x=>x.id===D.sim);c.tt='dong';ev('Đối soát xong',`${c.id}: ${c.dong}`);render();return;}
-  if(D.edit){const c=S.cases.find(x=>x.id===D.edit);dlg('Sửa gợi ý của trợ lý',`<p style="margin:8px 0 4px">Kết luận đúng</p><textarea id="nv">${escapeText(c.kl)}</textarea>`,(w,d)=>{const nv=d.querySelector('#nv').value.trim();ev('Sửa gợi ý',`${c.id}: "${c.kl}" → "${nv}"; ${w}`);c.kl=nv;c.sua={by:S.role,why:w};});return;}
-  if(D.reject){const c=S.cases.find(x=>x.id===D.reject);dlg('Bỏ gợi ý của trợ lý','<p class="muted">Khoản vẫn giữ nguyên trạng thái do quy tắc tính; chỉ bỏ lời giải thích.</p>',w=>{ev('Bỏ gợi ý',`${c.id}; ${w}`);c.kl='(Đã bỏ gợi ý của trợ lý)';c.sua={by:S.role,why:w};});return;}
-  if(D.reassign){const c=S.cases.find(x=>x.id===D.reassign);dlg('Đổi người xử lý',`<p style="margin:8px 0 4px">Giao cho</p><select id="nn">${STAFF.map(r=>`<option ${r===c.nguoi?'selected':''}>${r}</option>`).join('')}</select>`,(w,d)=>{const nn=d.querySelector('#nn').value;ev('Đổi người xử lý',`${c.id}: ${c.nguoi} → ${nn}; ${w}`);c.nguoi=nn;});return;}
-  if(D.q){const f=t.closest('.sec').querySelector('form');const k=f.dataset.ask;const c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:D.q,a:answer(D.q,c)});ev('Hỏi trợ lý',`${k.startsWith('_')?'':k+': '}${D.q}`);render();return;}
+  if(D.did){const{c,a}=F(D.did);if(c.shop!==S.shop||a.tt!=='duyet'||(!owner()&&a.lap!==S.role))return;dlg('Ghi kết quả đã làm ngoài hệ thống','<p class="muted">Ví dụ: đã hoàn qua cổng thanh toán; đã gửi khiếu nại J&amp;T.</p>',w=>{a.tt='dalam';ev('Đã làm ngoài hệ thống',`${a.ten}; ${w}`,c.id);});return;}
+  if(D.kq){const c=cs().find(x=>x.id===D.kq);if(!c||S.role!==c.nguoi||c.tt==='dong')return;dlg('Ghi kết quả đã kiểm','',w=>{c.tt='dong';ev('Đối soát xong',`${w}`,c.id);});return;}
+  if(D.sim){const c=cs().find(x=>x.id===D.sim);if(!c||!canSimulate(c))return;c.tt='dong';ev('Đối soát xong',`${c.dong}`,c.id);render();return;}
+  if(D.edit){const c=S.cases.find(x=>x.id===D.edit);dlg('Sửa gợi ý của trợ lý',`<p style="margin:8px 0 4px">Kết luận đúng</p><textarea id="nv">${escapeText(c.kl)}</textarea>`,(w,d)=>{const nv=d.querySelector('#nv').value.trim();ev('Sửa gợi ý',`"${c.kl}" → "${nv}"; ${w}`,c.id);c.kl=nv;c.sua={by:S.role,why:w};});return;}
+  if(D.reject){const c=S.cases.find(x=>x.id===D.reject);dlg('Bỏ gợi ý của trợ lý','<p class="muted">Khoản vẫn giữ nguyên trạng thái do quy tắc tính; chỉ bỏ lời giải thích.</p>',w=>{ev('Bỏ gợi ý',`${w}`,c.id);c.kl='(Đã bỏ gợi ý của trợ lý)';c.sua={by:S.role,why:w};});return;}
+  if(D.reassign){const c=S.cases.find(x=>x.id===D.reassign);dlg('Đổi người xử lý',`<p style="margin:8px 0 4px">Giao cho</p><select id="nn">${STAFF.map(r=>`<option ${r===c.nguoi?'selected':''}>${r}</option>`).join('')}</select>`,(w,d)=>{const nn=d.querySelector('#nn').value;ev('Đổi người xử lý',`${c.nguoi} → ${nn}; ${w}`,c.id);c.nguoi=nn;});return;}
+  if(D.q){const f=t.closest('.sec').querySelector('form');const k=f.dataset.ask;const c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:D.q,a:answer(D.q,c)});ev('Hỏi trợ lý',D.q,c?.id);render();return;}
 });
 document.addEventListener('submit',e=>{
+  if(e.target.id==='log-filter'){e.preventDefault();return;}
   if(e.target.id==='search'){e.preventDefault();S.f.q=e.target.elements.q.value.trim();S.sel=null;render();return;}
-  const f=e.target.closest('form[data-ask]');if(!f)return;e.preventDefault();const v=f.querySelector('input').value.trim();if(!v)return;const k=f.dataset.ask,c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:v,a:answer(v,c)});ev('Hỏi trợ lý',v);render();
+  const f=e.target.closest('form[data-ask]');if(!f)return;e.preventDefault();const v=f.querySelector('input').value.trim();if(!v)return;const k=f.dataset.ask,c=S.cases.find(x=>x.id===k);(S.qa[k]=S.qa[k]||[]).push({q:v,a:answer(v,c)});ev('Hỏi trợ lý','Câu hỏi tự nhập',c?.id);render();
 });
 document.addEventListener('change',e=>{
   if(e.target.name==='staff'){config().staff=e.target.value;config().done=false;$('[data-setup=next]').disabled=false;}
   if(e.target.id==='shop'){S.shop=e.target.value;S.sel=null;S.f={doitac:'',nguoi:'',q:''};render();}
-  if(e.target.id==='role'){S.role=e.target.value;S.mine=true;S.screen=(owner()||second())?'tq':'ds';render();}
-  if(e.target.id==='fdt'){S.f.doitac=e.target.value;render();}
-  if(e.target.id==='fng'){S.f.nguoi=e.target.value;render();}
-  if(e.target.id==='mine'){S.mine=e.target.checked;render();}
+  if(e.target.id==='role'){S.sel=null;S.role=e.target.value;S.mine=true;S.screen=(owner()||second())?'tq':'ds';render();}
+  if(e.target.id==='fdt'){S.sel=null;S.f.doitac=e.target.value;render();}
+  if(e.target.id==='fng'){S.sel=null;S.f.nguoi=e.target.value;render();}
+  if(e.target.id==='mine'){S.sel=null;S.mine=e.target.checked;render();}
 });
 render();
 }
