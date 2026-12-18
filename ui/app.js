@@ -34,6 +34,7 @@ const P = {
   ok: '<path d="M5 12.500l4.500 4.500L19 7.500"/>', shop: '<path d="M4 9.500L5 4h14l1 5.500M5 10v10h14V10M4 9.500h16M9.500 20v-5.500h5V20"/>', log: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>',
   set: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', back: '<path d="M15 5l-7 7 7 7"/>', go: '<path d="M9 5l7 7-7 7"/>', x: '<path d="M7 7l10 10M17 7L7 17"/>',
   run: '<path d="M20 11a8 8 0 10-2.300 6M20 5v6h-6"/>', copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/>', bank: '<path d="M4 10l8-5 8 5M5 10v8M10 10v8M14 10v8M19 10v8M3.500 20h17"/>', cash: '<rect x="3" y="7" width="18" height="11" rx="2"/><circle cx="12" cy="12.500" r="2.500"/>',
+  msg: '<path d="M5 5h14a1 1 0 011 1v10a1 1 0 01-1 1h-8l-4 3.500V17H5a1 1 0 01-1-1V6a1 1 0 011-1z"/><path d="M8 10h8M8 13h5"/>',
   mark: '<circle cx="12" cy="12" r="9"/><path d="M8 12.300l2.800 2.800L16 9.500"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>'};
 const ic = (n, s = 20, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic("cash") : p === "Chuyển khoản" ? ic("bank") : p === "TikTok Shop" ? "TikTok" : p}</i>`;
@@ -121,7 +122,7 @@ function frame() {
   $("#nav").innerHTML = NAV.map(([k, i, t]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") ? 'aria-current="page"' : ""}>${ic(i)}<span>${t}</span>${k === "viec" && n ? `<span class="badge" aria-label="${n} việc">${n}</span>` : ""}</a>`).join("");
 }
 function render(keep) {
-  frame();
+  frame(); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", route()[0] === "bat-dau" || S.role === "rm");
   const [a, b] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "nhat-ky": logView, "cai-dat": settings, don: () => detail(b)};
   $("#main").innerHTML = a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
   if (!keep) scrollTo(0, 0);
@@ -130,19 +131,31 @@ const open_ = h => { if (location.hash === h) render(); else location.hash = h; 
 
 /* ---------- first-time setup ---------- */
 const swLine = (k, on, dis) => `<div class="line"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div><div class="sub small">${k === "bank" ? D.shops[S.shop].bank : SRC[k][2]}</div></div><span class="swt${on ? " on" : ""}">${on ? "Đã kết nối" : "Chưa kết nối"}</span><button class="sw" role="switch" aria-checked="${on}" aria-label="${SRC[k][0]}" data-src="${k}" ${dis ? "disabled" : ""}></button></div>`;
+/* how each source is linked: sign in and grant read access, VPBank NEO consent, or a file export */
+const isVP = () => D.shops[S.shop].bank === "VPBank";
+const how = k => (S.how || {})[k];
+const pick = k => (k === "bank" ? [D.shops[S.shop].bank] : SRC[k][2].split(", ").filter(x => !/Excel/.test(x)));
+const RANGE = () => `${D.shops[S.shop].from.slice(0, 5)}–${D.cutoff.slice(0, 5)}`;
+function srcLine(k) {
+  const h = S.on[k] && how(k), ex = k === "bank" ? D.shops[S.shop].bank : SRC[k][2];
+  const st = !S.on[k] ? "" : h && h.kind === "file" ? `Đã tải file ${RANGE()}` : h && h.kind === "neo" ? "Đã kết nối qua VPBank NEO" : `Đã kết nối${h && h.name ? " " + h.name : ""}`;
+  const acts = S.on[k] ? `<span class="swt on">${st}</span><button class="link" data-do="unlink" data-s="${k}">Gỡ</button>`
+    : `${k !== "bank" ? `<button class="btn sm" data-do="link" data-s="${k}">Kết nối</button>` : isVP() ? `<button class="btn sm" data-do="link" data-s="bank">Kết nối qua VPBank NEO</button>` : ""}<button class="btn sm${k === "bank" && !isVP() ? "" : " ghost"}" data-do="upl" data-s="${k}">Tải file lên</button>`;
+  return `<div class="line src"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div><div class="sub small">${ex}</div></div><div class="srcact">${acts}</div></div>`;
+}
 const RUNS = ["Tải đơn hàng, sao kê và sổ kế toán", "Ẩn thông tin người mua", "Tính số tiền và hạn thanh toán của từng đơn", "Đối chiếu với sao kê ngân hàng", "Phân loại chênh lệch, lập đề xuất xử lý"];
-const runList = () => `<ol class="run">${RUNS.map(t => `<li><i></i>${t}</li>`).join("")}</ol>`;
+const runList = () => `<ol class="run">${RUNS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>`;
 function setupView() {
   const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Nguồn dữ liệu", "Người duyệt", "Đối soát"];
   const body = n === 0 ? `<h1>Kết nối dữ liệu</h1><p class="sub">Đối chiếu đơn hàng với tiền về tài khoản để phát hiện khoản bị trả thiếu, trả chậm hoặc ghi sổ sai.</p>
-      <p class="sub small">Chỉ đọc dữ liệu, không thay đổi phần mềm của shop. Có thể tắt từng nguồn trong Cài đặt.</p>
-      <div class="box">${all.map(k => swLine(k, !!S.on[k])).join("")}</div>
-      <div class="acts">${on.length < all.length ? `<button class="btn ${on.length ? "" : "p"}" data-do="allon">Đồng ý kết nối cả ${all.length} nguồn</button>` : ""}${on.length ? `<button class="btn p" data-do="next">Tiếp tục</button>` : ""}</div>
-      ${on.length && on.length < all.length ? '<p class="note">Đơn thuộc nguồn chưa bật sẽ không được đối soát.</p>' : ""}`
+      <p class="sub small">Kết nối tài khoản hoặc tải file xuất từ phần mềm. Hệ thống chỉ đọc dữ liệu, không thay đổi phần mềm của shop.</p>
+      <div class="box">${all.map(srcLine).join("")}</div>
+      <div class="acts">${on.length < all.length ? `<button class="btn ${on.length ? "" : "p"}" data-do="allon">Dùng dữ liệu mẫu cho cả ${all.length} nguồn</button>` : ""}${on.length ? `<button class="btn p" data-do="next">Tiếp tục</button>` : ""}</div>
+      ${on.length && on.length < all.length ? '<p class="note">Đơn thuộc nguồn chưa kết nối sẽ không được đối soát.</p>' : ""}`
     : n === 1 ? `<h1>Phân quyền duyệt</h1><p class="sub">Yêu cầu đòi tiền, hoàn tiền và sửa sổ kế toán phải được duyệt trước khi thực hiện.</p>${approvers()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">Tiếp tục</button></div>`
     : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
-      <h2 class="runh">Các bước thực hiện</h2>${runList()}
+      <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
   return `<div class="setup"><ol class="steps3">${B.map((t, i) => `<li class="${i < n ? "y" : i === n ? "now" : ""}"><i>${i < n ? ic("ok", 13, 3) : i + 1}</i><span>${t}</span></li>`).join("")}</ol>
     <section class="card big">${body}</section><button class="link mid" data-do="skip">Bỏ qua</button></div>`;
@@ -386,8 +399,8 @@ const DO = {
   }};
 
 function run(done) {
-  const li = [...document.querySelectorAll(".run li")]; let i = 0;
-  const t = setInterval(() => { if (i < li.length) { li[i].className = "y"; $("i", li[i]).innerHTML = ic("ok", 12, 3); if (li[i + 1]) li[i + 1].className = "now"; i++; } else { clearInterval(t); done(); } }, 420);
+  const li = [...document.querySelectorAll(".run li")], now = x => { if (x) { x.className = "now"; $("i", x).innerHTML = '<span class="spin g"></span>'; } }; let i = 0; now(li[0]);
+  const t = setInterval(() => { if (i < li.length) { li[i].className = "y"; $("i", li[i]).innerHTML = ic("ok", 12, 3); now(li[i + 1]); i++; } else { clearInterval(t); done(); } }, 420);
 }
 function rerun() {
   if (offSrc().oms || offSrc().bank) return toast("Cần bật nguồn phần mềm bán hàng và ngân hàng.");
@@ -396,7 +409,37 @@ function rerun() {
 }
 const CMD = {
   reset() { reset(); open_("#/bat-dau"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
-  allon() { used().forEach(k => S.on[k] = true); render(true); }, next() { S.step++; render(); }, prev() { S.step--; render(); },
+  allon() { S.how = S.how || {}; used().forEach(k => { if (!S.on[k]) { S.on[k] = true; S.how[k] = k === "bank" ? {kind: isVP() ? "neo" : "file"} : {kind: "api", name: pick(k)[0]}; } }); render(true); },
+  link(el) {
+    const k = el.dataset.s; S.how = S.how || {};
+    if (k === "bank") return ask("Kết nối VPBank", `<p>Chủ tài khoản xác nhận chia sẻ sao kê trong ứng dụng VPBank NEO.</p>${kv([["Dữ liệu", "Giao dịch tiền vào, tiền ra"], ["Quyền", "Chỉ đọc"]])}<p class="sub small">Có thể ngừng chia sẻ trong VPBank NEO hoặc trong Cài đặt.</p>`, "Xác nhận", () => { S.on.bank = true; S.how.bank = {kind: "neo"}; });
+    ask(`Kết nối ${SRC[k][0].toLowerCase()}`, `<label>Phần mềm<select class="in" name="v">${pick(k).map(x => `<option>${x}</option>`).join("")}</select></label>${kv([["Dữ liệu", SRC[k][1]], ["Quyền", "Chỉ đọc"]])}<p class="sub small">Hệ thống mở trang đăng nhập của phần mềm để chủ shop cấp quyền. Bản demo bỏ qua bước đăng nhập.</p>`, "Cấp quyền", d => { S.on[k] = true; S.how[k] = {kind: "api", name: d.get("v")}; });
+  },
+  upl(el) {
+    const k = el.dataset.s; S.how = S.how || {};
+    ask(`Tải file lên: ${SRC[k][0].toLowerCase()}`, `<label>File CSV hoặc Excel<input class="in" type="file" name="f" accept=".csv,.xlsx,.xls"></label><p class="sub small">Xuất file từ ${k === "bank" ? "ngân hàng " + D.shops[S.shop].bank : SRC[k][2]}. Bản demo dùng dữ liệu mẫu từ ${D.shops[S.shop].from} đến ${D.cutoff}, không đọc nội dung file.</p>`, "Tải lên", d => { const f = d.get("f"); S.on[k] = true; S.how[k] = {kind: "file", name: f && f.name ? f.name : ""}; });
+  },
+  fb() {
+    const [r, id] = route(), name = r === "bat-dau" ? "Thiết lập" : r === "don" ? `Đơn ${id}` : (NAV.find(x => x[0] === r) || [, , "Tổng quan"])[2];
+    sheet.innerHTML = `<header><h2>Góp ý</h2><button class="link" data-x>Đóng</button></header><form class="body" novalidate>
+      ${kv([["Màn hình", name], ["Shop", D.shops[S.shop].name], ...(r === "bat-dau" ? [] : [["Vai trò", WHO[S.role].title]])])}
+      <label>Nội dung<textarea class="in" name="m" maxlength="2000" placeholder="Chỗ nào khó hiểu, thiếu gì, nên sửa thế nào"></textarea></label>
+      <label>Tên của bạn (không bắt buộc)<input class="in" name="n" maxlength="60" autocomplete="name"></label>
+      <p class="err" role="alert" hidden></p><button class="btn p">Gửi góp ý</button></form>`;
+    $("[data-x]", sheet).onclick = () => sheet.close();
+    $("form", sheet).onsubmit = async e => {
+      e.preventDefault(); const f = new FormData(e.target), m = f.get("m").trim(), err = $(".err", sheet), b = $("form .btn", sheet);
+      if (m.length < 3) { err.textContent = "Nhập nội dung góp ý."; err.hidden = false; return; }
+      b.disabled = true; b.textContent = "Đang gửi…"; err.hidden = true;
+      try {
+        const res = await fetch("/api/feedback", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({screen: r, shop: S.shop, role: S.role, order: r === "don" && /^ORD-\d{5}$/.test(id || "") ? id : null, name: f.get("n").trim(), message: m})});
+        if (!res.ok) throw new Error(res.status);
+        sheet.close(); toast("Đã gửi góp ý. Cảm ơn bạn.");
+      } catch { b.disabled = false; b.textContent = "Gửi góp ý"; err.textContent = "Chưa gửi được. Kiểm tra mạng rồi thử lại."; err.hidden = false; }
+    };
+    sheet.showModal(); $("textarea", sheet).focus();
+  },
+  unlink(el) { const k = el.dataset.s; S.on[k] = false; if (S.how) delete S.how[k]; render(true); }, next() { S.step++; render(); }, prev() { S.step--; render(); },
   skip() { S.ready = true; S.role = "acc"; open_("#/hom-nay"); },
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
@@ -417,7 +460,7 @@ document.addEventListener("click", e => {
   const el = e.target.closest("[data-act],[data-do],[data-src],[data-tab],[data-wt],[data-ask],[data-go]"); if (!el || sheet.contains(el)) return;
   const d = el.dataset;
   if (d.act) { const a = S.acts[d.k], m = $(`[data-msg="${d.k}"]`); if (m) a.msg = m.value; DO[d.act](a, byId(a.oid)); }
-  else if (d.do) CMD[d.do]();
+  else if (d.do) CMD[d.do](el);
   else if (d.src) {
     if (route()[0] === "bat-dau") S.on[d.src] = !S.on[d.src];
     else { const s = S.off[S.shop] = S.off[S.shop] || {}; s[d.src] = !s[d.src]; say(s[d.src] ? "Tắt nguồn dữ liệu" : "Đồng ý nguồn dữ liệu", SRC[d.src][0]); }
@@ -436,7 +479,7 @@ document.addEventListener("change", e => {
   if (!d.set || d.set === "q") return;
   if (d.set === "ai") { S.aiDown = e.target.checked; render(true); }
   else if (d.set === "role") { S.role = v; S.wt = ""; render(true); }
-  else if (d.set === "shop") { S.shop = v; S.q = S.ch = S.p = S.wt = ""; S.on = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
+  else if (d.set === "shop") { S.shop = v; S.q = S.ch = S.p = S.wt = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
   else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức kế toán tự duyệt", `${f(n)} VND`, "", WHO.own); toast("Đã lưu."); } render(true); }
   else { S[d.set] = v; $("#list").innerHTML = listHtml(); }
 });
