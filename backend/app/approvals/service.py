@@ -150,7 +150,7 @@ class ApprovalService:
             candidate = rec | dict(action_id=self._new_id(merchant_id, f["order_id"], rec["action_id"]),
                                    recheck_date=f.get("recheck_date"))
             inv = None
-            if status == "NEEDS_REVIEW":
+            if status == "NEEDS_REVIEW" or f.get("needs_ai"):  # chứng từ mâu thuẫn: Investigator gợi ý nguyên nhân trước
                 inv = self.runner.run("investigator", merchant_id, f["order_id"], actor.user_id, simulate=simulate)
             run = self.runner.run("advisor", merchant_id, f["order_id"], actor.user_id, action=candidate,
                                   simulate=simulate)

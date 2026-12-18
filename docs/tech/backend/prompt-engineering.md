@@ -1,9 +1,11 @@
-# Prompt Engineering Document – Revenue Assurance Agent
+# Prompt Engineering Document V1 – Revenue Assurance Agent
+
+Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recommend, Analyze), cấu hình, orchestration và tools: [AI Agent Setup V1](../ai-agent-setup.md). Tài liệu này đi sâu vào hai chỗ dùng AI: Investigator (trong Evaluate) và Advisor (trong Recommend).
 
 > Deliverable 8. Tài liệu này **phải khớp code** và sẽ bị đối chiếu với agent ở Hackathon.
 > Nguồn sự thật: `backend/app/agents/specs.py`, `backend/app/agents/prompts/*.md`, `backend/app/agents/runner.py`,
 > `backend/app/ai_gateway/gateway.py`, `backend/app/validator/validator.py`, `backend/app/adapters/llm/`.
-> Có thể kiểm nhanh cấu hình đang chạy bằng `GET /api/system` (provider, model, prompt version, allowlist).
+> Có thể kiểm nhanh cấu hình đang chạy bằng `GET /api/v1/system` (provider, model, prompt version, allowlist).
 
 ## 1. Vai trò của AI trong hệ thống
 
@@ -14,8 +16,8 @@
 
 | Agent | Khi nào dùng | Đọc gì | Output đi đâu | `external_output` | `allow_untrusted_text` |
 |---|---|---|---|---|---|
-| **Investigator** | Ca bằng chứng mâu thuẫn mà rule đánh dấu `needs_ai`: `ORDER_MAPPING_ERROR`, `TRANSFER_UNMATCHED`, `FALSE_PAYMENT_SUCCESS` | Kết quả rule + bản ghi chứng từ cấp dòng + chữ tự do đã bọc `UNTRUSTED_DATA` | Nội bộ (người duyệt); hợp lệ thì mở khóa hành động `NEEDS_INVESTIGATION → PROPOSED` | `False` | `True` |
-| **Advisor** | Bất kỳ ca nào người dùng mở: giải thích cho chủ shop hoặc nháp hồ sơ đòi tiền | Kết quả rule + hành động đề xuất + vận đơn COD (không đọc chữ tự do) | Có thể ra ngoài (gửi carrier/cổng sau khi duyệt) nên lọc chặt hơn | `True` | `False` |
+| **Investigator** | Ca bằng chứng mâu thuẫn mà rule đánh dấu `needs_ai`: `ORDER_MAPPING_ERROR`, `TRANSFER_UNMATCHED`, `FALSE_PAYMENT_SUCCESS` | Kết quả rule + bản ghi chứng từ cấp dòng + chữ tự do đã bọc `UNTRUSTED_DATA` | Nội bộ (người duyệt). Chạy trước Advisor khi soạn đề xuất cho ca `needs_ai` hoặc `NEEDS_REVIEW`; nguyên nhân gợi ý lưu ở `draft.suggested_cause`, người duyệt xác nhận. Không đổi kết quả rule | `False` | `True` |
+| **Advisor** | Bất kỳ ca nào người dùng mở: giải thích cho chủ shop hoặc nháp hồ sơ đòi tiền | Kết quả rule + hành động đề xuất + vận đơn COD (không đọc chữ tự do) | Bản nháp của hành động `PROPOSED`; người gửi cho carrier/cổng ở ngoài app sau khi duyệt, nên lọc chặt hơn | `True` | `False` |
 
 ## 2. Model và tham số
 
@@ -25,7 +27,7 @@
 | Provider đang dùng | `mock` khi chạy test và mặc định; `anthropic` (Claude API, SDK `anthropic`) khi demo với AI thật; `claude-cli` là đường dự phòng qua subscription |
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high`, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
-| Tham số khác | Không đặt max tokens, top_p, stop. Không có tool/function calling |
+| Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Không đặt top_p, stop. Không có tool/function calling |
 | Prompt version | `investigator-v3`, `advisor-v3` (`AgentSpec.prompt_version`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |

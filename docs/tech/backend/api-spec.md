@@ -82,7 +82,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | `GET /findings/{id}` | `view_orders` | `id` = `finding_id` hoặc `order_id` | Finding đầy đủ + `status` + `recommended_actions[]` (hành động rule đề xuất, chưa lưu) |
 | `POST /findings/{id}/draft` | `run_ai` (AI) hoặc `act` (lập tay) | `{action_type?, simulate?}` cho AI; `{manual:{action_type, amount_vnd, text}}` cho lập tay. Header `Idempotency-Key`. | `201 {action, ai_run, finding_status}`; hành động lưu ở `PROPOSED`. AI trượt kiểm tra → `422 ai_draft_unavailable`; AI không trả lời → `503 ai_draft_unavailable`, cả hai kèm `ai_run_id`; trạng thái và ưu tiên của rule giữ nguyên. Ca `MATCHED`/`WAIT` → `409 no_action_needed`. Đã có hành động cùng loại đang xử lý → `409 duplicate_action`. |
 
-Ca `NEEDS_REVIEW`: Investigator chạy trước, gợi ý nguyên nhân (`draft.suggested_cause`), không bao giờ là kết luận cuối.
+Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator chạy trước, gợi ý nguyên nhân (`draft.suggested_cause`), không bao giờ là kết luận cuối.
 
 ### 2.4 Duyệt, làm ngoài app, theo dõi, đóng (sơ đồ 4, 5)
 
