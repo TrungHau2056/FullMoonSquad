@@ -59,11 +59,40 @@ Chữ "Chưa tới hạn" cũng đổi thành "Đang về" ở trạng thái đ�
 | Merchant đánh giá kinh doanh bằng doanh thu, lãi, công nợ | Thứ tự: đơn hoàn tất, chưa tới hạn, cần xử lý, tổng phí... | Đầu thẻ là Doanh thu, tiếp theo Công nợ chưa thu, Trong đó quá hạn trên 60 ngày, Phí, Thời gian tiền về, rồi mới tới số đơn |
 | | | Mục "Cách tính" ghi rõ lãi chưa tính được vì dữ liệu đề không có giá vốn hàng bán |
 
+## 7. Bút toán ghi sổ khi đối tác trả tiền (thêm sau, cùng ngày)
+
+Góp ý: "Kế toán phải lập phiếu thu thì mới nhảy vào phần mềm kế toán? Phần mềm tự động có hay chưa?"
+
+- Khi J&T trả tiền (trả đủ, trả một phần, hoặc tiền về trước khi duyệt xong), app tự tạo việc "Ghi sổ tiền J&T trả" kèm bút toán soạn sẵn: Nợ 112 (tiền gửi ngân hàng) / Có 131 (phải thu khách hàng) đúng số tiền đã về, ghi chú "Báo Có ngân hàng, đơn ORD-00047".
+- Vì sao là 112/131: lúc bán, sổ đã ghi Nợ 131 (J&T còn phải trả). Tiền về thì chuyển từ 131 sang 112. Bộ dữ liệu đề ghi đúng như vậy (`gl_journal.csv`, `ar_subledger.csv`).
+- Trả nhiều lần thì mỗi lần một bút toán ("lần 2"...).
+- Kế toán và chủ shop cùng duyệt như mọi bút toán khác. Duyệt xong kế toán mới sao chép được, nhập vào phần mềm kế toán rồi bấm "Xác nhận đã ghi sổ". Đơn chỉ hoàn tất sau bước này, nên không còn chuyện tiền đã về mà sổ vẫn ghi J&T còn nợ.
+- Lúc chờ ghi sổ, đầu trang đơn hiện "Cần ghi sổ 418,460 VND". Lịch sử đơn hàng chuyển "J&T chuyển tiền" và "Ngân hàng" sang "Đã nhận"; "Đã về tài khoản" cập nhật theo số đã nhận.
+- Chỉ áp dụng cho ca đối tác chậm trả (COD chưa nộp, sàn hoặc cổng thanh toán trả trễ).
+
+Cách demo (ORD-00047, vai Kế toán):
+
+1. Bấm "Duyệt".
+2. Bấm "Xác nhận đã gửi", nhập mã yêu cầu bất kỳ.
+3. Bấm "Trả đủ". App tạo việc "Ghi sổ tiền J&T trả" 418,460, đầu trang đổi thành "Cần ghi sổ". Muốn demo trả nhiều lần thì bấm "Trả một phần".
+4. Kế toán duyệt, đổi vai Chủ shop rồi duyệt tiếp.
+5. Đổi lại vai Kế toán, bấm "Sao chép", rồi "Xác nhận đã ghi sổ". Đơn hoàn tất, Tổng quan còn 7 đơn cần xử lý.
+
+Cần người rành kế toán xem: bút toán Nợ 112 / Có 131 có khớp cách shop đang ghi không. Có shop ghi phí J&T lúc nhận tiền chứ không ghi lúc bán; khi đó bút toán sẽ khác.
+
+## 8. Khách còn nợ (thêm sau, cùng ngày)
+
+Góp ý: khách mua đơn 10 triệu, chuyển khoản 5 triệu, nợ 5 triệu.
+
+- Tổng quan, ô "Cần xử lý" có thêm dòng "Trong đó khách còn nợ ..." (MCH-018: 23,000; MCH-011: 100,000; MCH-015: 58,000).
+- Màn kênh bán có thêm dòng "Trong đó khách còn nợ" dưới "Công nợ chưa thu". Mục "Cách tính" ghi rõ công nợ gồm tiền đối tác chưa trả và tiền khách còn nợ.
+- Số liệu lấy từ các đơn đề bài xếp loại "khách thanh toán thiếu" (đã giao hàng, khách mới trả một phần), mỗi shop 1 đơn. Các đơn này không nằm trong 5 mã đơn demo nên chỉ hiện ở số tổng, không mở chi tiết được.
+- Khi pitch: ca khách nợ thường gặp ở shop bán cho doanh nghiệp, còn khách mục tiêu là shop bán lẻ online. Nên nói đây là phần mở rộng, không đưa vào ca demo chính.
+
 ## Chưa làm
 
-- Phiếu thu soạn sẵn khi J&T trả tiền: cần team chốt và người rành kế toán xem nghiệp vụ trước.
-- Góp ý về khách trả một phần, nợ phần còn lại: đúng với shop bán cho doanh nghiệp, chưa phải khách mục tiêu nên chưa đưa vào.
-- Ý thay đổi lớn hơn: cho xem 1 đơn mẫu ngay ở bước đầu để người dùng hiểu app nhanh hơn.
+- Màn chi tiết cho đơn khách còn nợ (ghi nhận khoản nợ theo thỏa thuận, hạn trả, nhắc khách): cần mở thêm 1 mã đơn ngoài 5 mã của đề.
+- Cho xem 1 đơn mẫu ngay ở bước đầu để người dùng hiểu app nhanh hơn.
 
 ## Kiểm tra đã chạy
 
@@ -71,6 +100,8 @@ Chữ "Chưa tới hạn" cũng đổi thành "Đang về" ở trạng thái đ�
 - Quy trình 2 người duyệt ở ORD-00219 và ORD-00373 vẫn chạy đúng, bút toán soạn sẵn vẫn hiện.
 - Số phí tách ra cộng lại đúng tổng: 6,540 + 11,000 = 17,540 (J&T); 2,010 + 11,000 = 13,010 (GHTK).
 - Xem trên máy tính và điện thoại, không vỡ bố cục. Link Vercel đã giống bản trên máy, không có lỗi trên trang.
+- Mục 7: thử đủ 3 đường J&T trả đủ, trả một phần rồi trả nốt (2 bút toán: 200,000 và 218,460), tiền về trước khi duyệt xong. Sau khi ghi sổ, MCH-018 thành 46 đã khớp, 7 cần xử lý.
+- Mục 7 và 8 đã đưa lên Vercel, chưa đưa lên GitHub.
 
 ## File đã sửa
 

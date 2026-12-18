@@ -302,8 +302,11 @@ for r in results:
     c = contracts.get(ct)
     if i not in DEMO:  # other orders only count towards the channel totals, with no order code
         age = (CUTOFF - (due or day(o["order_time"]))).days if state == "issue" else 0
-        key = (r["merchant_id"], r["channel"], SOURCE.get(code, "gateway"), state, (exp > 0) - (exp < 0), age > 60)
+        cust = rc == "PARTIAL_PAYMENT"  # delivered, customer paid only part: the rest is owed by the customer
+        key = (r["merchant_id"], r["channel"], SOURCE.get(code, "gateway"), state, (exp > 0) - (exp < 0), age > 60, cust)
         c = cells.setdefault(key, {"shop": key[0], "ch": key[1], "src": key[2], "state": state, "age": 61 if age > 60 else 0, "n": 0, "exp": 0, "got": 0, "net": 0})
+        if cust:
+            c["cust"] = True
         c["n"], c["exp"], c["got"], c["net"] = c["n"] + 1, c["exp"] + exp, c["got"] + (r["received_vnd"] or 0), c["net"] + (r["contractual_net_vnd"] or 0)
         continue
     row = {"id": i, "shop": r["merchant_id"], "ch": r["channel"], "p": partner, "src": SOURCE.get(code, "gateway"),

@@ -74,7 +74,7 @@ const BOT = {name: "Hệ thống", title: "Tự động"};
 /* Second approval: above the limit (claims to the same partner are added up) or any change to the books */
 function rule(a) {
   if (a.two != null) return a;
-  if (a.kind === "book" || a.kind === "loss") return {two: true, why: "áp dụng cho mọi lần sửa sổ kế toán"};
+  if (a.kind === "book" || a.kind === "loss") return {two: true, why: a.rcpt ? "áp dụng cho mọi bút toán ghi vào sổ kế toán" : "áp dụng cho mọi lần sửa sổ kế toán"};
   const single = a.kind !== "claim" || ["Khách hàng", "Cửa hàng"].includes(a.to), shop = byId(a.oid).shop;
   const sum = single ? a.amt : Object.values(S.acts).filter(x => byId(x.oid).shop === shop && x.kind === "claim" && x.to === a.to && !["rej", "cancel"].includes(x.st)).reduce((t, x) => t + x.amt, 0);
   if (a.amt > limit()) return {two: true, why: `trên ${f(limit())} VND`};
@@ -150,12 +150,12 @@ const actRow = a => { const o = byId(a.oid); return `<button class="row" data-go
 const followRow = a => `<button class="fol" data-go="${a.oid}"><span><b>${a.to}</b><small>${a.st === "track" || a.st === "wait" ? "Nhắc ngày " + a.rem : ST[a.st][0]}</small></span><b class="num">${f(a.kind === "claim" ? openAmt(byId(a.oid)) : a.amt)}</b></button>`;
 function home() {
   const all = whole(), L = live(), wait = all.filter(o => o.state === "wait" && !noData(o)), miss = cnt(all.filter(noData)), drop = cnt(all.filter(o => o.state === "issue" && isDrop(o)));
-  const ok = cnt(all.filter(fine)), N = cnt(all), sum = x => x.reduce((t, o) => t + Math.abs(openAmt(o)), 0), short = sum(L.filter(o => openAmt(o) > 0)), over = sum(L.filter(o => openAmt(o) < 0));
+  const ok = cnt(all.filter(fine)), N = cnt(all), sum = x => x.reduce((t, o) => t + Math.abs(openAmt(o)), 0), short = sum(L.filter(o => openAmt(o) > 0)), cust = sum(L.filter(o => o.cust && openAmt(o) > 0)), over = sum(L.filter(o => openAmt(o) < 0));
   const q = [...queue(), ...(S.role === "acc" ? shopActs().filter(a => a.st === "ok").sort(arank) : [])], fol = shopActs().filter(a => ["track", "part", "no", "wait"].includes(a.st));
   const first = shopActs().filter(a => a.st === "p1").length, bar = [[ok, "#00a14b", "đã khớp"], [cnt(wait), "#6fb3c9", "đang về"], [cnt(L), "#e0892b", "cần xử lý"], [drop, "#8d959d", "đã từ chối"], [miss, "#c3c9cf", "thiếu dữ liệu"]].filter(x => x[0]);
   return `<div class="hi"><div><h1>Tổng quan</h1><p class="sub">Dữ liệu đến hết ngày ${D.cutoff}</p></div><button class="link" data-do="run">${ic("run", 16, 2)} Đối soát lại</button></div>
   <section class="card"><p class="sumline"><b>${N} đơn đã đối soát.</b> ${bar.map(([n, , t]) => `${n} ${t}`).join(", ").replace(/^./, c => c.toUpperCase())}.</p><div class="tiles">
-      <button class="tile b" data-tab="issue"><span>Cần xử lý</span><b class="num">${cnt(L)} đơn</b><small>${[short ? `Còn thiếu ${vnd(short)}` : "", over ? `Thu thừa của khách ${vnd(over)}` : ""].filter(Boolean).join("<br>") || "Không có chênh lệch"}</small></button>
+      <button class="tile b" data-tab="issue"><span>Cần xử lý</span><b class="num">${cnt(L)} đơn</b><small>${[short ? `Còn thiếu ${vnd(short)}` : "", cust ? `Trong đó khách còn nợ ${vnd(cust)}` : "", over ? `Thu thừa của khách ${vnd(over)}` : ""].filter(Boolean).join("<br>") || "Không có chênh lệch"}</small></button>
       <button class="tile" data-tab="ok"><span>Đã khớp</span><b class="num">${ok} đơn</b><small>Đã nhận đủ tiền, sổ ghi đúng</small></button>
       <button class="tile c" data-tab="wait"><span>Đang về</span><b class="num">${cnt(wait)} đơn</b><small>${vnd(wait.reduce((t, o) => t + o.net, 0))}, chưa đến hạn thanh toán</small></button></div>
     <div class="bar" aria-hidden="true">${bar.map(([n, c]) => `<i style="flex:${n};background:${c}"></i>`).join("")}</div>
@@ -199,19 +199,20 @@ function ordersView() {
 
 /* ---------- one order ---------- */
 const kv = r => `<dl class="kv">${r.map(([k, v, c]) => `<div class="${c || ""}"><dt>${k}</dt><dd class="num">${v}</dd></div>`).join("")}</dl>`;
-const chain = o => `<ol class="chain">${o.chain.map(([k, t, s, d]) => `<li class="${s}"><i>${s === "ok" ? ic("ok", 13, 3) : s === "miss" ? ic("x", 13, 3) : ""}</i><div><b>${k}</b>${d ? `<time>${d}</time>` : ""}<span>${t}</span></div></li>`).join("")}</ol>`;
+const chain = o => `<ol class="chain">${o.chain.map(x => OWED.includes(o.rc) && S.rec[o.id] && x[2] === "miss" ? [x[0], openAmt(o) ? "Đã nhận một phần" : "Đã nhận", openAmt(o) ? "wait" : "ok", ""] : x).map(([k, t, s, d]) => `<li class="${s}"><i>${s === "ok" ? ic("ok", 13, 3) : s === "miss" ? ic("x", 13, 3) : ""}</i><div><b>${k}</b>${d ? `<time>${d}</time>` : ""}<span>${t}</span></div></li>`).join("")}</ol>`;
 function detail(id) {
   const o = byId(id), back = `<button class="link back" data-do="back">${ic("back", 16, 2.2)} Quay lại</button>`;
   if (!o || o.shop !== S.shop) return `${back}<section class="card"><h1>Không tìm thấy đơn hàng</h1><p class="sub">Đơn không tồn tại hoặc không thuộc shop này.</p></section>`;
   if (noData(o)) return `${back}<section class="card"><h1>${id}</h1><p>Thiếu dữ liệu, chưa đối soát được. Nguồn của đơn này đang tắt.</p><div class="acts"><a class="btn" href="#/cai-dat">Mở Cài đặt</a></div></section>`;
   const v = openAmt(o), shut = o.state === "issue" && ended(o), done = o.state === "ok" || shut;
-  const [lab, amt, col] = o.state === "ok" ? ["Đã về tài khoản", o.got, "pos"] : o.state === "wait" ? ["Tiền đang về", o.net, "info"] : isShut(o) ? ["Hoàn tất", 0, "pos"] : v > 0 ? ["Còn thiếu", v, "neg"] : v < 0 ? ["Thu thừa, sau phí", -v, "warn"] : [o.rc === "TRANSFER_UNMATCHED" || o.rc === "ORDER_MAPPING_ERROR" ? "Cần gắn lại đơn" : "Cần sửa sổ kế toán", o.acts.length ? o.acts[o.acts.length - 1].amt : host(o).acts[0].amt, ""];
+  const pend = actsOf(o).find(x => x.rcpt && !END.includes(x.st));
+  const [lab, amt, col] = o.state === "ok" ? ["Đã về tài khoản", o.got, "pos"] : o.state === "wait" ? ["Tiền đang về", o.net, "info"] : isShut(o) ? ["Hoàn tất", 0, "pos"] : v === 0 && pend ? ["Cần ghi sổ", pend.amt, ""] : v > 0 ? ["Còn thiếu", v, "neg"] : v < 0 ? ["Thu thừa, sau phí", -v, "warn"] : [o.rc === "TRANSFER_UNMATCHED" || o.rc === "ORDER_MAPPING_ERROR" ? "Cần gắn lại đơn" : "Cần sửa sổ kế toán", o.acts.length ? o.acts[o.acts.length - 1].amt : host(o).acts[0].amt, ""];
   const guess = o.rc === "TRANSFER_UNMATCHED" ? '<p class="note">Gợi ý theo số tiền và thời gian, chưa có mã đơn xác nhận. Kế toán kiểm tra trước khi gắn.</p>' : "";
   const why = o.state === "ok" ? "<p>Đơn hàng, sao kê và sổ kế toán đã khớp.</p>" : S.aiDown ? `<p>${o.short}</p><p class="note">Chưa tải được phần giải thích. Số liệu không bị ảnh hưởng. <button class="link" data-do="ai">Thử lại</button></p>` : `<p>${o.why}</p><p><b>Đề xuất:</b> ${o.todo}</p>${guess}`;
   const top = `<section class="card case"><div class="ct">${logo(o.p)}<div><h1>${o.title || "Đã nhận đủ"}</h1><p class="sub">${o.id} · ${CH[o.ch]} · đặt ${o.date}</p></div><div class="amt ${col}"><span>${lab}</span><b class="num">${vnd(amt)}</b></div></div><div class="why">${why}</div></section>`;
   if (o.state === "ok") return `${back}${top}`;
   const calc = `<section class="card"><h2>Lịch sử đơn hàng</h2>${chain(o)}</section>
-    <section class="card cols">${o.calc.length ? `<div><h2>Số tiền</h2>${kv([...o.calc.map(([k, n], i) => [k, sg(n), i === o.calc.length - 1 ? "sum" : ""]), ["Đã về tài khoản", sg(o.got)]])}</div>` : `<div><h2>Số tiền</h2><p class="sub">Không phát sinh phí.</p></div>`}
+    <section class="card cols">${o.calc.length ? `<div><h2>Số tiền</h2>${kv([...o.calc.map(([k, n], i) => [k, sg(n), i === o.calc.length - 1 ? "sum" : ""]), ["Đã về tài khoản", sg(o.got + (OWED.includes(o.rc) ? S.rec[o.id] || 0 : 0))]])}</div>` : `<div><h2>Số tiền</h2><p class="sub">Không phát sinh phí.</p></div>`}
       <div><h2>Hạn thanh toán</h2>${o.dates.length ? kv(o.dates) + (o.terms ? `<p class="sub small terms">${o.terms}</p>` : "") : '<p class="sub">Không có hạn thanh toán.</p>'}</div></section>`;
   const A = actsOf(o), side = o.state === "wait" ? `<section class="card"><h2>Chưa đến hạn thanh toán</h2><p class="sub">Không cần liên hệ ${o.p}. Hệ thống kiểm tra lại ngày ${o.review}.</p></section>`
     : `<section class="card"><h2>Xử lý</h2>${o.same ? `<p class="note">Xử lý chung với đơn <a class="link" href="#/don/${o.same}">${o.same}</a>.</p>` : ""}${A.map(prop).join("")}</section>${askBox(o)}`;
@@ -226,8 +227,8 @@ const askBox = o => S.aiDown ? "" : `<section class="card"><h2>Hỏi AI</h2><div
 
 /* action card */
 const toWho = a => a.to === "Cửa hàng" ? "ca thu ngân" : a.to === "Khách hàng" ? "khách" : a.to;
-const VERB = a => a.kind === "claim" ? (a.to === "Cửa hàng" ? "kiểm tra" : `gửi yêu cầu cho ${a.to}`) : a.kind === "refund" ? "hoàn tiền" : a.kind === "link" ? "gắn lại đơn" : "sửa sổ kế toán";
-const PATH = a => ["Duyệt", ...(a.kind === "claim" ? [a.to === "Cửa hàng" ? "Kiểm tra" : `Gửi ${a.to}`, a.to === "Cửa hàng" ? "Kết quả" : "Nhận tiền"] : a.kind === "refund" ? ["Hoàn tiền", "Xác nhận"] : [a.kind === "link" ? "Gắn lại đơn" : "Sửa sổ kế toán"])];
+const VERB = a => a.rcpt ? "ghi sổ" : a.kind === "claim" ? (a.to === "Cửa hàng" ? "kiểm tra" : `gửi yêu cầu cho ${a.to}`) : a.kind === "refund" ? "hoàn tiền" : a.kind === "link" ? "gắn lại đơn" : "sửa sổ kế toán";
+const PATH = a => ["Duyệt", ...(a.kind === "claim" ? [a.to === "Cửa hàng" ? "Kiểm tra" : `Gửi ${a.to}`, a.to === "Cửa hàng" ? "Kết quả" : "Nhận tiền"] : a.kind === "refund" ? ["Hoàn tiền", "Xác nhận"] : [a.kind === "link" ? "Gắn lại đơn" : a.rcpt ? "Ghi sổ" : "Sửa sổ kế toán"])];
 function prop(a) {
   const o = byId(a.oid), r = rule(a), k = a.oid + a.id, acc = S.role === "acc", B = (d, t, c = "") => `<button class="btn sm ${c}" data-act="${d}" data-k="${k}">${t}</button>`;
   const path = PATH(a), at = {p1: 0, p2: 0, back: 0, ok: 1, track: 2, part: 2, no: 2, wait: 2, closed: 9, cancel: 9, rej: -1}[a.st];
@@ -237,7 +238,7 @@ function prop(a) {
   if (a.st === "p1" && acc) b = `${draft(`Tin gửi ${toWho(a)}`)}<div class="acts">${B("yes", "Duyệt", "p")}${B("no", "Từ chối", "x")}</div>`;
   else if (a.st === "p2" && S.role === "own") b = `${draft(`Tin gửi ${toWho(a)}`)}<div class="acts">${B("yes", "Duyệt", "p")}${B("ask", "Yêu cầu bổ sung")}${B("no", "Từ chối", "x")}</div>`;
   else if (a.st === "back" && acc) b = `<label class="fld">Nội dung bổ sung<textarea class="in" data-ans="${k}" rows="6">${esc(S.aiDown ? "" : answer(o))}</textarea></label><p class="sub small">${S.aiDown ? "AI đang lỗi, nhập nội dung thủ công." : "AI tổng hợp từ chứng từ của đơn. Kiểm tra trước khi gửi."}</p><div class="acts">${B("reply", "Gửi chủ shop", "p")}</div>`;
-  else if (a.st === "ok" && acc) b = (a.kind === "claim" ? draft(`Tin gửi ${toWho(a)}`, 1) : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, sau đó nhập mã hoàn tiền.</p>${draft("Tin gửi khách", 1)}` : `<p class="small">${a.entry ? "Chép bút toán vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : "Xác nhận đã sửa", "p")}</div>`;
+  else if (a.st === "ok" && acc) b = (a.kind === "claim" ? draft(`Tin gửi ${toWho(a)}`, 1) : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, sau đó nhập mã hoàn tiền.</p>${draft("Tin gửi khách", 1)}` : `<p class="small">${a.entry ? "Chép bút toán vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : a.rcpt ? "Xác nhận đã ghi sổ" : "Xác nhận đã sửa", "p")}</div>`;
   else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? "Chờ chủ shop duyệt" : a.st === "ok" ? "Chờ kế toán thực hiện" : a.st === "back" ? "Chờ kế toán bổ sung" : "Chờ kế toán duyệt"}</p>`;
   else if (["no", "part"].includes(a.st) && acc && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${f(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
   if (["p1", "p2"].includes(a.st) && a.kind === "claim" && a.to !== "Cửa hàng") sim = `<label><input type="checkbox" data-early="${k}" ${a.early ? "checked" : ""}> Tiền về trước khi duyệt xong</label>`;
@@ -266,13 +267,13 @@ function channels() {
     const r = all.filter(o => o.ch === c), is = r.filter(o => o.state === "issue" && !ended(o)), ok = cnt(r.filter(fine)), n = cnt(r), sh = is.filter(o => openAmt(o) > 0), ov = is.filter(o => openAmt(o) < 0), t = y => y.reduce((q, o) => q + Math.abs(openAmt(o)), 0), a = adv[c];
     return `<section class="card chn"><header><h2>${CH[c]}</h2><span class="sub small">${n} đơn</span></header>
       <p class="take">Doanh thu <b class="num">${f(m.gmv)}</b></p>
-      ${kv([["Công nợ chưa thu", `<span class="${t(sh) ? "neg" : ""}">${f(t(sh))}</span>`], ...(t(sh) ? [["Trong đó quá hạn trên 60 ngày", f(t(sh.filter(o => o.age > 60)))]] : []), ...(t(ov) ? [["Thu thừa của khách", `<span class="warn">${f(t(ov))}</span>`]] : []), ["Phí", `${f(m.ded)} (${pct(m.fee)})`], ["Thời gian tiền về", `${String(m.days).replace(".", ",")} ngày làm việc`], ["Đơn đã khớp", n ? `${ok}/${n} (${pct(ok / n)})` : "Chưa có"], ["Đang về", `${cnt(r.filter(o => o.state === "wait"))} đơn`], ["Cần xử lý", `${cnt(is)} đơn`]])}
+      ${kv([["Công nợ chưa thu", `<span class="${t(sh) ? "neg" : ""}">${f(t(sh))}</span>`], ...(t(sh) ? [["Trong đó quá hạn trên 60 ngày", f(t(sh.filter(o => o.age > 60)))]] : []), ...(t(sh.filter(o => o.cust)) ? [["Trong đó khách còn nợ", f(t(sh.filter(o => o.cust)))]] : []), ...(t(ov) ? [["Thu thừa của khách", `<span class="warn">${f(t(ov))}</span>`]] : []), ["Phí", `${f(m.ded)} (${pct(m.fee)})`], ["Thời gian tiền về", `${String(m.days).replace(".", ",")} ngày làm việc`], ["Đơn đã khớp", n ? `${ok}/${n} (${pct(ok / n)})` : "Chưa có"], ["Đang về", `${cnt(r.filter(o => o.state === "wait"))} đơn`], ["Cần xử lý", `${cnt(is)} đơn`]])}
       <div class="vp">${a ? `<h3>Đề xuất: ${a.rec[0].toLowerCase() + a.rec.slice(1)}</h3><p>${a.why}</p>${a.vp ? `<p class="vb"><b>VPBank ${a.vp}.</b> ${a.cmp} <span class="sub">Chưa có biểu phí chính thức.</span></p>` : ""}` : '<p class="sub">Chưa có đề xuất.</p>'}</div></section>`;
   }).join("");
   const N = {owner_or_related_topup: "Chủ shop nộp tiền", interest: "Lãi ngân hàng", bank_fee: "Phí tài khoản"};
   return `<div class="hi"><div><h1>Hiệu quả kênh bán</h1><p class="sub">Tính trên toàn bộ ${cnt(whole())} đơn của shop, đến hết ngày ${D.cutoff}. Đơn vị: VND</p></div></div><div class="chs">${cards}</div>
     <div class="chs"><section class="card"><h2>Giao dịch ngoài bán hàng</h2><p class="sub small">Không tính vào doanh thu</p>${kv(Object.entries(N).filter(([k]) => x[k]).map(([k, t]) => [t, sg(x[k])]))}</section>
-    <section class="card"><h2>Cách tính</h2><p class="sub small">Doanh thu: tổng giá trị đơn hàng. Công nợ chưa thu: số tiền shop còn thiếu ở các đơn cần xử lý. Phí: phí thanh toán, hoa hồng sàn, phí thu hộ theo biểu phí của từng bên; tỷ lệ phí tính trên tổng tiền trước phí. Lãi chưa tính được vì chưa có giá vốn hàng bán. Thời gian tiền về: trung bình của các đơn đã nhận tiền.</p></section></div>`;
+    <section class="card"><h2>Cách tính</h2><p class="sub small">Doanh thu: tổng giá trị đơn hàng. Công nợ chưa thu: số tiền shop còn thiếu ở các đơn cần xử lý, gồm tiền đối tác chưa trả và tiền khách còn nợ (đã giao hàng, khách mới trả một phần). Phí: phí thanh toán, hoa hồng sàn, phí thu hộ theo biểu phí của từng bên; tỷ lệ phí tính trên tổng tiền trước phí. Lãi chưa tính được vì chưa có giá vốn hàng bán. Thời gian tiền về: trung bình của các đơn đã nhận tiền.</p></section></div>`;
 }
 
 /* ---------- log, settings, bank ---------- */
@@ -307,6 +308,15 @@ function ask(title, body, label, done) {
 let tt;
 function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 4200); }
 const recover = (o, n) => { S.rec[o.id] = Math.min(Math.abs(o.exp), (S.rec[o.id] || 0) + n); };
+/* money from a partner still has to be recorded in the books: drafted entry, two approvers like any book entry */
+const OWED = ["COD_NOT_REMITTED", "SETTLEMENT_LATE"];
+function receipt(o, n) {
+  if (!OWED.includes(o.rc) || n <= 0) return false;
+  const i = actsOf(o).filter(x => x.rcpt).length + 1, id = "R" + i;
+  S.acts[o.id + id] = {id, oid: o.id, kind: "book", rcpt: true, name: i > 1 ? `Ghi sổ tiền ${o.p} trả, lần ${i}` : `Ghi sổ tiền ${o.p} trả`, amt: n, to: "Sổ kế toán", note: `Báo Có ngân hàng, đơn ${o.id}`, msg: "",
+    entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, n], ["Có", "131", "Phải thu khách hàng", o.id, n]], st: "p1", by: []};
+  say("Soạn bút toán ghi sổ", `${f(n)} VND`, o.id, BOT); return true;
+}
 
 const DO = {
   yes(a, o) {
@@ -315,7 +325,7 @@ const DO = {
       a.by.push(S.role); Object.assign(a, {two: r.two, why: r.why});
       say(`Duyệt ${r.two ? `lần ${a.by.length}` : ""}`.trim(), `${a.name}, ${f(a.amt)} VND`, o.id);
       if (r.two && a.by.length < 2) { a.st = "p2"; toast("Đã duyệt. Chờ chủ shop duyệt lần 2."); return; }
-      if (a.early) { a.st = "cancel"; recover(o, Math.abs(o.exp)); say("Hủy yêu cầu", "tiền đã về", o.id, BOT); toast("Tiền đã về, yêu cầu đã tự hủy."); return; }
+      if (a.early) { const m = openAmt(o); a.st = "cancel"; recover(o, Math.abs(o.exp)); say("Hủy yêu cầu", "tiền đã về", o.id, BOT); toast(receipt(o, m) ? "Tiền đã về, yêu cầu đã tự hủy. Cần ghi sổ khoản đã nhận." : "Tiền đã về, yêu cầu đã tự hủy."); return; }
       a.st = "ok"; say("Kiểm tra trước khi thực hiện", "chênh lệch chưa thay đổi", o.id, BOT); toast("Đã duyệt.");
     });
   },
@@ -342,24 +352,25 @@ const DO = {
   },
   did(a, o) {
     const out = a.kind === "claim" || a.kind === "refund", firm = out && !["Khách hàng", "Cửa hàng"].includes(a.kind === "refund" ? o.p : a.to), p = a.kind === "refund" ? o.p : a.to;
-    ask(a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : "Xác nhận đã sửa", `<label>Số tiền<input class="in num" name="m" inputmode="numeric" value="${f(a.amt)}"></label>
+    ask(a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : a.rcpt ? "Xác nhận đã ghi sổ" : "Xác nhận đã sửa", `<label>Số tiền<input class="in num" name="m" inputmode="numeric" value="${f(a.amt)}"></label>
       <label><span class="lh">${a.kind === "claim" ? "Mã yêu cầu" : a.kind === "refund" ? "Mã hoàn tiền" : "Số chứng từ"}${firm ? `<button type="button" class="link" data-fill="${a.kind === "refund" ? "HT" : "YC"}-${o.id.slice(4)}">Lấy mã từ ${p} (mô phỏng)</button>` : ""}</span><input class="in" name="r" maxlength="40" placeholder="${firm ? "Nhập mã" : a.kind === "claim" ? "Ví dụ: Zalo 10:00" : "Ví dụ: BT-0123"}"></label>${out ? `<label>Ngày nhắc<input class="in" type="date" name="d" value="${NEXT}" min="2026-12-03"></label>` : ""}`, "Lưu", d => {
       const m = int(d.get("m")), r = d.get("r").trim(), rem = d.get("d");
       if (!m || m > a.amt) return `Số tiền từ 1 đến ${f(a.amt)}.`; if (!r) return "Nhập mã."; if (out && (!rem || rem < "2026-12-03")) return "Ngày nhắc phải sau 02/12/2026.";
       Object.assign(a, {sent: m, ref: r, rem: out ? dmy(rem) : "", st: a.kind === "claim" ? "track" : a.kind === "refund" ? "wait" : "closed"});
       if (a.kind === "loss") { recover(o, a.amt); S.acts[a.of].st = "closed"; }
-      say(a.kind === "claim" ? "Đã gửi" : a.kind === "refund" ? "Đã hoàn tiền" : "Đã sửa", `${a.name}, ${f(m)} VND, mã ${r}`, o.id); toast(a.st === "closed" ? "Đã lưu." : `Đã lưu. Nhắc ngày ${a.rem}.`);
+      say(a.kind === "claim" ? "Đã gửi" : a.kind === "refund" ? "Đã hoàn tiền" : a.rcpt ? "Đã ghi sổ" : "Đã sửa", `${a.name}, ${f(m)} VND, mã ${r}`, o.id); toast(a.st === "closed" ? "Đã lưu." : `Đã lưu. Nhắc ngày ${a.rem}.`);
     });
   },
   full(a, o) {
+    const m = a.kind === "claim" ? openAmt(o) : 0;
     if (a.kind === "claim" || openAmt(o) < 0) recover(o, Math.abs(o.exp));
-    a.st = "closed"; say(a.kind === "refund" ? "Khách đã nhận tiền hoàn" : a.to === "Cửa hàng" ? "Đã tìm ra khoản thiếu" : "Tiền đã về ngân hàng", a.name, o.id, BOT);
+    a.st = "closed"; if (a.kind === "claim" && receipt(o, m)) { say("Tiền đã về ngân hàng", a.name, o.id, BOT); toast("Đã lưu. Cần ghi sổ khoản đã nhận."); render(true); return; } say(a.kind === "refund" ? "Khách đã nhận tiền hoàn" : a.to === "Cửa hàng" ? "Đã tìm ra khoản thiếu" : "Tiền đã về ngân hàng", a.name, o.id, BOT);
     toast(ended(o) ? "Đơn đã hoàn tất." : "Đã lưu. Đơn còn việc chưa xong."); render(true);
   },
   half(a, o) {
     ask(`${a.to} trả một phần`, `<label>Số tiền đã nhận<input class="in num" name="m" inputmode="numeric" value="${f(Math.max(1, Math.round(openAmt(o) / 2000) * 1000))}"></label>`, "Lưu", d => {
       const m = int(d.get("m")); if (!m || m >= openAmt(o)) return `Số tiền phải nhỏ hơn ${f(openAmt(o))}.`;
-      recover(o, m); Object.assign(a, {st: "part", esc: 0}); say("Đã thu một phần", `${f(m)} VND, còn thiếu ${f(openAmt(o))} VND`, o.id, BOT); toast(`Đã lưu. Còn thiếu ${f(openAmt(o))}.`);
+      recover(o, m); Object.assign(a, {st: "part", esc: 0}); say("Đã thu một phần", `${f(m)} VND, còn thiếu ${f(openAmt(o))} VND`, o.id, BOT); receipt(o, m); toast(`Đã lưu. Còn thiếu ${f(openAmt(o))}.`);
     });
   },
   deny(a, o) { a.st = "no"; a.esc = 0; say(a.to === "Cửa hàng" ? "Chưa tìm ra khoản thiếu" : `${a.to} từ chối`, a.name, o.id, BOT); render(true); },
