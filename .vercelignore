@@ -1,7 +1,8 @@
-# Không đưa lên Vercel: khóa, dữ liệu BTC (có tên khách), kết quả chạy, môi trường local
+# Không đưa lên Vercel: khóa, kết quả chạy, môi trường local. Dataset BTC chỉ đưa phần server đọc.
 .env
 .env.*
-dataset/
+dataset/ai-merchant-revenue-assurance/docs/
+dataset/ai-merchant-revenue-assurance/samples/
 output/
 reports/
 var/

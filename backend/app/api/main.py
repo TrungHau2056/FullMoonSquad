@@ -423,10 +423,12 @@ def _mask_account(b: dict) -> dict:
 @r.get("/findings")
 async def list_findings(request: Request, status: str | None = Query(default=None, max_length=20),
                         priority: str | None = Query(default=None, max_length=4), limit: int = Limit,
-                        cursor: str | None = Cursor, authorization=Depends(bearer), xm=Depends(x_merchant)):
+                        cursor: str | None = Cursor, detail: bool = Query(default=False),
+                        authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """detail=true trả đủ trường như GET /findings/{id} (cách tính, chứng từ, hành động đề xuất) để UI dựng danh sách một lần."""
     p = gate().check(request, authorization, "view_orders", x_merchant=xm)
     scope = _approver2_scope(C().conn, p)
-    rows = [_light(f) for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
+    rows = [(_full if detail else _light)(f) for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
     rows = [x for x in rows if (not status or x["status"] == status) and (not priority or x["priority"] == priority)]
     return paginate(rows, lambda x: (PRIORITY_ORDER.get(x["priority"] or "", 9), x["order_id"]), limit, cursor)
 

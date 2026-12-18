@@ -3,7 +3,7 @@
   "functions": {
     "api/index.py": {
       "maxDuration": 120,
-      "includeFiles": "{ui/index.html,ui/app.js,ui/app.css,ui/data.js,backend/app/**,data/fixture/**,data/scenarios/**,data/analysis/**}"
+      "includeFiles": "{ui/*.*,backend/app/**,data/**,dataset/**}"
     }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
