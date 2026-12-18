@@ -79,7 +79,7 @@ RULE_FIELDS = (
 
 AGENTS: dict[str, AgentSpec] = {
     "investigator": AgentSpec(
-        name="investigator", prompt_file="investigator.md", prompt_version="investigator-v2",
+        name="investigator", prompt_file="investigator.md", prompt_version="investigator-v3",
         output_model=InvestigatorOutput, allow_untrusted_text=True, external_output=False,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,
@@ -94,7 +94,7 @@ AGENTS: dict[str, AgentSpec] = {
         },
     ),
     "advisor": AgentSpec(
-        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v2",
+        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v3",
         output_model=AdvisorOutput, allow_untrusted_text=False, external_output=True,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,

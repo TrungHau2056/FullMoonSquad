@@ -17,6 +17,14 @@ from ..validator.validator import CODE_RE, ValidationContext, validate
 from .specs import AGENTS
 
 MAX_ATTEMPTS = 2  # 1 lần gọi + tối đa 1 lần thử lại
+# Kiểm tra mà chi tiết chỉ gồm giá trị do chính AI viết ra (số, ngày, mã, câu) nên gửi lại được.
+# records_belong_to_merchant chỉ gửi tên: chi tiết của nó có thể gợi ý record thuộc merchant khác.
+FEEDBACK_DETAIL_OK = {"schema", "amounts_match_rules", "dates_match_rules", "root_cause_in_catalog", "no_executed_claims"}
+
+
+def feedback(vr) -> dict:
+    return {"failed_checks": vr.errors,
+            "details": [f"{c.name}: {c.detail}" for c in vr.checks if not c.ok and c.name in FEEDBACK_DETAIL_OK]}
 AMOUNT_KEYS = ("amount_vnd", "net_vnd", "gross_vnd", "fee_vnd", "cod_amount_vnd", "carrier_fee_vnd", "gmv_vnd", "total_vnd")
 
 
@@ -96,7 +104,7 @@ class AgentRunner:
             raise KeyError(order_id)
         acts = repo.actions(self.conn, merchant_id, finding["order_id"])
         action = next((a for a in acts if a["action_id"] == action_id), None) if action_id else (acts[0] if acts else None)
-        pack = build_pack(scope, finding, action)
+        pack = build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(self.root_codes)}
         amounts, dates = allowed_numbers(pack)
         vctx = ValidationContext(merchant_id=merchant_id, allowed_amounts=amounts, allowed_dates=dates,
                                  root_codes=self.root_codes,
@@ -109,7 +117,7 @@ class AgentRunner:
         try:
             for i in range(MAX_ATTEMPTS):
                 # Lần thử lại gửi kèm TÊN các kiểm tra bị trượt (không kèm output cũ hay dữ liệu) để model tự sửa.
-                attempt_pack = pack if i == 0 else pack | {"VALIDATION_FEEDBACK": {"failed_checks": vr.errors}}
+                attempt_pack = pack if i == 0 else pack | {"VALIDATION_FEEDBACK": feedback(vr)}
                 res = gateway.run(agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate))
                 vr = validate(spec, res.raw, vctx)
                 run.update(provider=res.provider, model=res.model, fields_sent=res.fields_sent, cache_key=res.cache_key)

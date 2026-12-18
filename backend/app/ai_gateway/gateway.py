@@ -6,7 +6,8 @@ Thứ tự kiểm:
 3. Chữ tự do được bọc trong khối UNTRUSTED_DATA và khai báo là dữ liệu (chống prompt injection).
    Agent nào không được đọc chữ tự do (Advisor) thì khối này bị bỏ hẳn.
 4. Quét PII trên toàn bộ prompt trước khi gửi; có là chặn, không gửi.
-5. Lần thử lại (sau khi validator trượt) chỉ thêm khối VALIDATION_FEEDBACK gồm tên các kiểm tra bị trượt.
+5. Lần thử lại (sau khi validator trượt) chỉ thêm khối VALIDATION_FEEDBACK: tên các kiểm tra bị trượt và
+   chi tiết của những kiểm tra chỉ chứa giá trị do chính AI viết ra (số, ngày, mã, câu).
 6. Ghi lại danh sách trường đã gửi, phiên bản prompt và model (không ghi PII), cache theo hash bằng chứng.
 """
 from __future__ import annotations
@@ -80,8 +81,14 @@ class AIGateway:
             fields.append("UNTRUSTED_DATA.content")
         if pack.get("VALIDATION_FEEDBACK"):
             # Chỉ tên kiểm tra (vd. "amounts_match_rules"), không có dữ liệu: an toàn để gửi lại.
-            payload["VALIDATION_FEEDBACK"] = {"failed_checks": [str(x) for x in pack["VALIDATION_FEEDBACK"]["failed_checks"]]}
-            fields.append("VALIDATION_FEEDBACK.failed_checks")
+            fb = pack["VALIDATION_FEEDBACK"]
+            payload["VALIDATION_FEEDBACK"] = {"failed_checks": [str(x) for x in fb["failed_checks"]],
+                                              "details": [str(x)[:400] for x in fb.get("details", [])]}
+            fields += ["VALIDATION_FEEDBACK.failed_checks", "VALIDATION_FEEDBACK.details"]
+        if pack.get("ROOT_CAUSE_CODES"):
+            # Danh mục tham chiếu chung (root_causes.csv), không phải dữ liệu merchant.
+            payload["ROOT_CAUSE_CODES"] = [str(x) for x in pack["ROOT_CAUSE_CODES"]]
+            fields.append("ROOT_CAUSE_CODES")
         payload["MERCHANT"] = merchant_id
         return payload, sorted(set(fields))
 
@@ -97,8 +104,11 @@ class AIGateway:
         if cached:
             raw = self._cache[key]
         else:
-            raw = self._provider.complete(agent=agent, system=spec.system_prompt, payload=payload,
-                                          temperature=spec.temperature)
+            try:
+                raw = self._provider.complete(agent=agent, system=spec.system_prompt, payload=payload,
+                                              temperature=spec.temperature)
+            except Exception as e:  # mạng, hết hạn mức, CLI lỗi: rơi về kết quả rule, không làm hỏng luồng
+                raise GatewayBlocked("llm_unavailable", f"Không gọi được mô hình: {type(e).__name__}") from e
             self._cache[key] = raw
         return GatewayResult(raw=raw, payload=payload, fields_sent=fields, prompt_version=spec.prompt_version,
                              provider=self._provider.name, model=self._provider.model, cache_key=key, cached=cached)

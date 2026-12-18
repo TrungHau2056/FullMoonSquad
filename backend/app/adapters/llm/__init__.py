@@ -7,9 +7,10 @@ VPBank cần xác nhận môi trường LLM được phép dùng trước khi l�
 """
 from __future__ import annotations
 
+from .claude_cli import ClaudeCliLLM
 from .mock import MockLLM
 
-PROVIDERS = {"mock": MockLLM}
+PROVIDERS = {"mock": MockLLM, "claude-cli": ClaudeCliLLM}
 
 
 def make_provider(name: str):
