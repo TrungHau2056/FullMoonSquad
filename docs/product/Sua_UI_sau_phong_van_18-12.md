@@ -91,10 +91,18 @@ Góp ý: khách mua đơn 10 triệu, chuyển khoản 5 triệu, nợ 5 triệu
 
 ## 9. Nút (thêm sau, cùng ngày)
 
-- Nút gạt ở màn Kết nối dữ liệu và Cài đặt: bên cạnh mỗi nút có chữ "Đã kết nối" (xanh) hoặc "Chưa kết nối" (xám), để biết bật nút là cho app đọc nguồn đó.
-- Danh sách bước ở màn Đối soát lần đầu: bước chưa chạy là ô trống, bước đang chạy viền xanh, chạy xong thành ô xanh có dấu tick (bỏ số 1 đến 5).
+- Màn Kết nối dữ liệu bỏ nút gạt. Mỗi nguồn có nút "Kết nối" (mở màn cấp quyền chỉ đọc, chọn phần mềm như KiotViet, Sapo, MISA) và "Tải file lên" (CSV hoặc Excel). Tài khoản VPBank có "Kết nối qua VPBank NEO"; ngân hàng khác chỉ tải file sao kê. Kết nối xong hiện "Đã kết nối KiotViet", "Đã tải file 01/09–02/12" hoặc "Đã kết nối qua VPBank NEO", có nút "Gỡ". Khớp với BPMN To-Be bước 5, 7 (kết nối từng nguồn, đồng ý chia sẻ) và Sequence Diagram (bản đầu tải file lên). Nút "Dùng dữ liệu mẫu cho cả 5 nguồn" giữ lại để demo nhanh. Bản demo không đọc nội dung file và bỏ qua bước đăng nhập phần mềm.
+- Màn Cài đặt vẫn dùng nút gạt để tắt từng nguồn, bên cạnh có chữ "Đã kết nối" hoặc "Chưa kết nối".
+- Danh sách bước ở màn Đối soát lần đầu: tiêu đề đổi thành "Hệ thống sẽ thực hiện", trước khi chạy là chữ đánh số 1 đến 5 (không có ô để bấm). Khi chạy, bước đang làm có vòng xoay, xong thì thành dấu tick xanh. Lý do: mẹ tưởng ô tròn, ô vuông là chỗ phải bấm.
 - Nút "Bắt đầu đối soát": khi bấm, nút giữ màu và đổi thành "Đang đối soát…" có vòng xoay, thay vì mờ đi như đang bị khóa.
 - Ô "Tiền về trước khi duyệt xong" chỉ dùng cho demo, đã chuyển từ khung Xử lý lên thanh demo trên cùng, đổi tên thành "Giả lập tiền về trước khi duyệt xong". Chỉ hiện ở trang đơn có yêu cầu đòi tiền đang chờ duyệt. Trên điện thoại, thanh demo ẩn các ô giả lập như trước.
+
+## 10. Nút góp ý cho người dùng thử (thêm sau, cùng ngày)
+
+- Nút "Góp ý" cố định ở góc phải dưới, ở mọi màn. Bấm vào mở khung: tự ghi màn hình, shop, vai trò đang xem (và mã đơn nếu đang ở trang đơn), người dùng gõ nội dung, tên không bắt buộc.
+- Góp ý lưu riêng tư vào kho Vercel Blob `full-moon-squad-feedback` (khu vực Singapore) của project full-moon-squad-ui. Chỉ nhận gửi từ chính trang demo, tối đa 2.000 ký tự.
+- Xem góp ý: chạy `hackathon-h4b/ui/xem_gop_y.sh` (cần Vercel CLI đã đăng nhập), in ra danh sách theo giờ Việt Nam.
+- Code: `ui/api/feedback.js`, `ui/package.json`.
 
 ## Chưa làm
 
@@ -108,7 +116,8 @@ Góp ý: khách mua đơn 10 triệu, chuyển khoản 5 triệu, nợ 5 triệu
 - Số phí tách ra cộng lại đúng tổng: 6,540 + 11,000 = 17,540 (J&T); 2,010 + 11,000 = 13,010 (GHTK).
 - Xem trên máy tính và điện thoại, không vỡ bố cục. Link Vercel đã giống bản trên máy, không có lỗi trên trang.
 - Mục 7: thử đủ 3 đường J&T trả đủ, trả một phần rồi trả nốt (2 bút toán: 200,000 và 218,460), tiền về trước khi duyệt xong. Sau khi ghi sổ, MCH-018 thành 46 đã khớp, 7 cần xử lý.
-- Mục 7 và 8 đã đưa lên Vercel, chưa đưa lên GitHub.
+- Mục 7, 8 đã đưa lên Vercel và GitHub. Mục 9 (màn kết nối mới, danh sách bước) và mục 10 đã lên Vercel, chưa lên GitHub.
+- Mục 10: gửi thử một góp ý trên link thật, lưu được và đọc lại được, sau đó đã xóa bản gửi thử.
 
 ## File đã sửa
 
