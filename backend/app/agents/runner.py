@@ -13,7 +13,19 @@ from .. import events as ev
 from .. import repository as repo
 from ..ai_gateway.gateway import AIGateway, GatewayBlocked
 from ..audit.log import VN_TZ
-from ..validator.validator import CODE_RE, ValidationContext, validate
+from ..validator.validator import CODE_RE, ValidationContext, dates_in, validate
+
+REF_FIELDS = ("provider_order_ref", "provider_txn_id", "channel_order_ref", "end_to_end_id")
+
+
+def known_refs(spec, pack: dict) -> set[str]:
+    """Mã tham chiếu ngoài nằm trong các trường có cấu trúc AI được đọc."""
+    out: set[str] = set()
+    for section, allowed in spec.allowed_fields.items():
+        data = pack.get(section) or []
+        for r in (data if isinstance(data, list) else [data]):
+            out |= {r[k] for k in REF_FIELDS if k in allowed and isinstance(r.get(k), str) and r.get(k)}
+    return out
 from .specs import AGENTS
 
 MAX_ATTEMPTS = 2  # 1 lần gọi + tối đa 1 lần thử lại
@@ -83,6 +95,8 @@ def allowed_numbers(pack: dict) -> tuple[set[int], set[str]]:
             amounts |= {r[k] for k in AMOUNT_KEYS if isinstance(r.get(k), int)}
     dates = {d for d in (f.get("expected_payout_date"), f.get("grace_end_date"), f.get("recheck_date"),
                          f.get("cutoff_date"), (f.get("order_time") or "")[:10]) if d}
+    # Ngày rule đã nêu trong phần giải thích (vd. "bắt đầu đếm từ 03/09/2026") cũng là kết quả của rule.
+    dates |= dates_in(" ".join(str(x) for x in (f.get("reasoning") or []) + (f.get("date_reasoning") or [])))
     for r in pack.get("bank_statement", []):
         dates.add(r["value_date"])
     for r in pack.get("payments", []):
@@ -109,7 +123,7 @@ class AgentRunner:
         vctx = ValidationContext(merchant_id=merchant_id, allowed_amounts=amounts, allowed_dates=dates,
                                  root_codes=self.root_codes,
                                  record_owner=lambda rid: db.owner_of_record(self.conn, rid),
-                                 known_tokens=known_tokens(spec, pack))
+                                 known_tokens=known_tokens(spec, pack), known_refs=known_refs(spec, pack))
         gateway: AIGateway = self.gateway_for(simulate)
         run = dict(run_id=f"AIR-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, order_id=finding["order_id"],
                    agent=agent, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),

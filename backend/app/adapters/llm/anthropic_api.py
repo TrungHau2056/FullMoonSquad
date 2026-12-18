@@ -3,8 +3,8 @@
 Cấu hình qua biến môi trường (đặt trong file .env ở thư mục gốc repo, file này không lên git):
   ANTHROPIC_API_KEY   khóa API (bắt buộc)
   ANTHROPIC_MODEL     mặc định claude-opus-5-5
-  ANTHROPIC_EFFORT    low | medium | high | xhigh | max, mặc định high
-  ANTHROPIC_FALLBACKS "default" để bật chuyển model phía server khi bị từ chối, "off" để tắt
+  ANTHROPIC_EFFORT    low | medium | high | xhigh | max, mặc định high (bỏ qua với Haiku 4.5, Sonnet 4.5)
+  ANTHROPIC_FALLBACKS "default" để bật chuyển model phía server khi bị từ chối (chỉ Opus 5, Fable 5), "off" để tắt
   ANTHROPIC_TIMEOUT   giây, mặc định 120
 
 Giống adapter claude-cli: không có tool nào, chỉ "nhận payload, trả JSON"; gateway, validator, prompt giữ nguyên.
@@ -22,6 +22,10 @@ from .claude_cli import USER_TEMPLATE
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.S)
 FALLBACK_BETA = "server-side-fallback-2026-07-01"
+# effort không có trên Haiku 4.5 và Sonnet 4.5 (gửi là lỗi 400).
+NO_EFFORT_PREFIXES = ("claude-haiku-4-5", "claude-sonnet-4-5")
+# Chuyển model phía server khi bị từ chối: chỉ dòng Opus 5 và Fable 5.
+FALLBACK_PREFIXES = ("claude-opus-5", "claude-fable-5")
 
 
 class AnthropicLLMError(RuntimeError):
@@ -43,12 +47,16 @@ class AnthropicLLM:
     def complete(self, *, agent: str, system: str, payload: dict, temperature: float) -> str:
         body = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
         params = dict(model=self.model, max_tokens=16000, system=system,
-                      messages=[{"role": "user", "content": USER_TEMPLATE.format(body=body)}],
-                      output_config={"effort": self.effort})
-        if self.fallbacks != "off":
+                      messages=[{"role": "user", "content": USER_TEMPLATE.format(body=body)}])
+        if not self.model.startswith(NO_EFFORT_PREFIXES):
+            params["output_config"] = {"effort": self.effort}
+        if self.fallbacks != "off" and self.model.startswith(FALLBACK_PREFIXES):
             params |= dict(betas=[FALLBACK_BETA], fallbacks=self.fallbacks)
         try:
-            resp = self.client.beta.messages.create(**params)
+            if "betas" in params:
+                resp = self.client.beta.messages.create(**params)
+            else:
+                resp = self.client.messages.create(**params)
         except anthropic.AuthenticationError as e:
             raise AnthropicLLMError("API key không hợp lệ") from e
         except anthropic.NotFoundError as e:

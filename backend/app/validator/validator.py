@@ -125,6 +125,9 @@ class ValidationContext:
     # Mã viết hoa có trong bản ghi có cấu trúc đã gửi cho AI (vd. tài khoản GL, loại giao dịch):
     # AI được trích lại trong chữ. Không lấy từ UNTRUSTED_DATA.
     known_tokens: set[str] = field(default_factory=set)
+    # Mã tham chiếu ngoài (mã đơn kênh, mã giao dịch cổng) có trong bản ghi đã gửi cho AI:
+    # được dẫn làm bằng chứng dù không phải record ID nội bộ.
+    known_refs: set[str] = field(default_factory=set)
 
 
 def _texts(d: dict) -> str:
@@ -181,7 +184,7 @@ def validate(spec: AgentSpec, raw: str, ctx: ValidationContext) -> ValidationRes
     refs |= {parsed[k] for k in ("order_id", "finding_id") if parsed.get(k)}
     # Không phân biệt "của merchant khác" với "không tồn tại" trong detail: chi tiết này hiện cho người dùng,
     # nói ra là record thuộc merchant khác cũng là lộ thông tin chéo merchant.
-    bad_r = sorted(rid for rid in refs if ctx.record_owner(rid) != ctx.merchant_id)
+    bad_r = sorted(rid for rid in refs if rid not in ctx.known_refs and ctx.record_owner(rid) != ctx.merchant_id)
     if parsed.get("merchant_id") != ctx.merchant_id:
         bad_r.insert(0, f"merchant_id={parsed.get('merchant_id')}")
     checks.append(Check("records_belong_to_merchant", not bad_r,

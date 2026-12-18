@@ -16,7 +16,7 @@ class Boom:
         raise TimeoutError("hết giờ")
 
 
-def test_provider_error_becomes_gateway_blocked():
+def test_provider_error_becomes_gateway_blocked(client):  # client: dựng kho (vault) trước khi quét PII
     with pytest.raises(GatewayBlocked) as e:
         AIGateway(Boom()).run("advisor", "MCH-018", {"RULE_OUTPUT": {"merchant_id": "MCH-018"}})
     assert e.value.reason == "llm_unavailable"
@@ -57,11 +57,14 @@ class FakeClient:
         resp = SimpleNamespace(stop_reason=stop_reason, model="claude-opus-5-5",
                                content=[SimpleNamespace(type="thinking", thinking=""),
                                         SimpleNamespace(type="text", text=f"```json\n{text}\n```")])
-        self.beta = SimpleNamespace(messages=SimpleNamespace(create=lambda **kw: (self.calls.append(kw), resp)[1]))
+        create = SimpleNamespace(create=lambda **kw: (self.calls.append(kw), resp)[1])
+        self.beta = SimpleNamespace(messages=create)
+        self.messages = create
 
 
 def test_anthropic_adapter_request_shape(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_FALLBACKS", raising=False)
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-opus-5-5")
     fake = FakeClient()
     llm = AnthropicLLM(client=fake)
     assert json.loads(llm.complete(agent="advisor", system="SYS", payload={"k": 1}, temperature=0.1)) == {"a": 1}
@@ -80,3 +83,12 @@ def test_anthropic_adapter_needs_key(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     with pytest.raises(AnthropicLLMError):
         AnthropicLLM()
+
+
+def test_anthropic_adapter_haiku_skips_effort_and_fallbacks(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-haiku-4-5")
+    fake = FakeClient()
+    AnthropicLLM(client=fake).complete(agent="advisor", system="s", payload={}, temperature=0)
+    kw = fake.calls[0]
+    assert kw["model"] == "claude-haiku-4-5"
+    assert "output_config" not in kw and "fallbacks" not in kw and "betas" not in kw
