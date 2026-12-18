@@ -5,13 +5,17 @@ Tài liệu OpenAPI: /api/v1/docs. Quy ước lỗi, Idempotency-Key, phân tran
 """
 from __future__ import annotations
 
+import asyncio
 import csv
+import threading
+from pathlib import Path
 from contextlib import asynccontextmanager
 from datetime import date
 from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import HTMLResponse
 from pydantic import AliasChoices, BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -37,13 +41,24 @@ PREFIX = "/api/v1"
 STATE: dict = {}
 
 
+_INIT = threading.Lock()
+
+
+def _ensure_state() -> None:
+    """Dựng container một lần. Chạy từ lifespan, hoặc ở request đầu tiên khi nền tảng (Vercel) không gọi lifespan."""
+    with _INIT:
+        if "gate" not in STATE:
+            c = container.build(reset=True)
+            STATE["c"] = c
+            STATE["gate"] = Gate(Sessions(), c)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    c = container.build(reset=True)
-    STATE["c"] = c
-    STATE["gate"] = Gate(Sessions(), c)
+    _ensure_state()
     yield
-    c.conn.close()
+    STATE.pop("gate", None)
+    STATE.pop("c").conn.close()
 
 
 app = FastAPI(title="Full Moon Squad – Revenue Assurance Agent API", version="1.0.0", lifespan=lifespan,
@@ -105,7 +120,9 @@ async def authenticate_first(request: Request, call_next):
     Thứ tự: 1 xác thực → 5 schema → 3 RBAC → 2 cô lập merchant → 6 tần suất. Mọi response mang X-Request-ID."""
     rid = request_id(request)
     path = request.url.path
-    if path.startswith("/api/") and path not in PUBLIC_PATHS and "gate" in STATE:
+    if "gate" not in STATE:
+        await asyncio.to_thread(_ensure_state)
+    if path.startswith("/api/") and path not in PUBLIC_PATHS:
         if not gate().sessions.resolve(_token(request)):
             C().bus.publish(ev.ACCESS_DENIED, actor="anonymous", merchant_id=None, subject_id=path,
                             payload=dict(reason="unauthenticated", path=path, method=request.method))
@@ -629,3 +646,11 @@ async def dataset_root_causes():
 
 
 app.include_router(r)
+
+DEMO_PAGE = Path(__file__).resolve().parents[1] / "web" / "demo.html"
+
+
+@app.get("/", include_in_schema=False)
+async def demo_page():
+    """Trang demo bốn ca của đề và hai merchant view, gọi API v1 ở trên."""
+    return HTMLResponse(DEMO_PAGE.read_text(encoding="utf-8"))

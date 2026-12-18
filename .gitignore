@@ -9,3 +9,7 @@ reports/
 # Dataset chính thức của BTC (tải riêng, xem README)
 dataset/
 output/
+
+.vercel
+
+.vercel

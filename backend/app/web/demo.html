@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revenue Assurance Agent – bản demo</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#d9dee7; --bg:#f6f8fb; --card:#fff;
+          --accent:#0f6b5c; --risk:#b42318; --wait:#9a6700; --ok:#1a7f37; }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.55 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg) }
+  header { padding:20px 24px 12px; max-width:1180px; margin:auto }
+  h1 { font-size:22px; margin:0 0 4px }
+  h2 { font-size:18px; margin:28px 0 10px }
+  h3 { font-size:15px; margin:14px 0 6px }
+  main { max-width:1180px; margin:auto; padding:0 24px 48px }
+  .sub { color:var(--muted); margin:0 }
+  .cases { display:grid; grid-template-columns:repeat(auto-fit,minmax(250px,1fr)); gap:10px }
+  .case { text-align:left; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:12px 14px;
+          cursor:pointer; font:inherit; color:inherit }
+  .case:hover, .case:focus-visible { border-color:var(--accent); outline:none }
+  .case[aria-pressed=true] { border-color:var(--accent); box-shadow:inset 3px 0 0 var(--accent) }
+  .case b { display:block }
+  .case span { color:var(--muted); font-size:13px }
+  .panel { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px 18px; margin-top:12px }
+  .verdict { display:flex; flex-wrap:wrap; gap:8px 24px; align-items:baseline }
+  .big { font-size:24px; font-weight:600 }
+  .tag { display:inline-block; padding:1px 8px; border-radius:10px; font-size:13px; font-weight:600; border:1px solid currentColor }
+  .OPEN, .NEEDS_REVIEW { color:var(--risk) } .WAIT { color:var(--wait) } .MATCHED, .APPROVED, .VALID { color:var(--ok) }
+  ul { margin:4px 0; padding-left:20px }
+  table { border-collapse:collapse; width:100%; font-size:14px }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--muted); font-weight:600 }
+  .num { text-align:right; white-space:nowrap }
+  button.act { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid var(--accent); background:var(--accent);
+               color:#fff; cursor:pointer; margin:8px 8px 0 0 }
+  button.act.ghost { background:#fff; color:var(--accent) }
+  button.act:disabled { opacity:.5; cursor:wait }
+  button.act:focus-visible { outline:3px solid #9fd3c7; outline-offset:2px }
+  blockquote { margin:8px 0; padding:10px 14px; background:#f1f5f4; border-left:3px solid var(--accent); white-space:pre-wrap }
+  .refs code { background:#eef1f5; padding:1px 5px; border-radius:4px; margin-right:4px; font-size:13px }
+  .err { color:var(--risk) }
+  .note { color:var(--muted); font-size:13px }
+  .two { display:grid; grid-template-columns:repeat(auto-fit,minmax(480px,1fr)); gap:12px }
+  @media (max-width:560px) { .two { grid-template-columns:1fr } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Revenue Assurance Agent</h1>
+  <p class="sub">Đối soát tiền về cho cửa hàng: rule tính tiền và ngày, AI chỉ viết bản nháp, người có tên duyệt.</p>
+  <p class="sub note" id="sys">Đang tải cấu hình…</p>
+</header>
+<main>
+  <h2>Bốn ca của đề</h2>
+  <div class="cases" id="cases"></div>
+  <div id="detail"></div>
+
+  <h2>Hai merchant view</h2>
+  <div class="two" id="merchants"></div>
+
+  <p class="note" style="margin-top:28px">API: <a href="/api/v1/docs">/api/v1/docs</a>. App không gửi gì cho đối tác, không chuyển tiền,
+    không ghi sổ: người duyệt làm ngoài app rồi ghi mã tham chiếu. Dữ liệu trên trang là dữ liệu mô phỏng, khởi tạo lại khi máy chủ khởi động lại.</p>
+</main>
+<script>
+const API = "/api/v1";
+const CASES = [
+  { order:"ORD-00047", user:"u-018-owner", title:"Tiền có rủi ro", hint:"COD hãng chưa nộp, quá hạn" },
+  { order:"ORD-00373", user:"u-011-owner", title:"Tiền của khách", hint:"Capture hai lần, chưa hoàn" },
+  { order:"ORD-02186", user:"u-018-owner", title:"Không mất, không đòi", hint:"Tiền đang về, chưa tới hạn" },
+  { order:"ORD-00220", user:"u-015-acct", title:"Mã đơn mâu thuẫn", hint:"Tiền gắn nhầm đơn 00219, AI điều tra" },
+];
+const MERCHANTS = [["MCH-018","u-018-owner"],["MCH-011","u-011-owner"]];
+const tokens = {};
+const vnd = n => n == null ? "—" : n.toLocaleString("vi-VN") + " ₫";
+const dmy = s => s ? s.slice(0,10).split("-").reverse().join("/") : "—";
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const STATUS_VI = { OPEN:"Cần xử lý", WAIT:"Chờ, tiền đang về", MATCHED:"Khớp", NEEDS_REVIEW:"Cần người xem", DATA_MISSING:"Thiếu dữ liệu",
+  PROPOSED:"Chờ duyệt", REVIEWED:"Đã duyệt lượt 1", APPROVED:"Đã duyệt", REJECTED:"Từ chối", CANCELLED:"Đã hủy" };
+
+async function token(user) {
+  if (!tokens[user]) {
+    const r = await fetch(API + "/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({user_id:user}) });
+    tokens[user] = (await r.json()).access_token;
+  }
+  return tokens[user];
+}
+async function call(user, path, body, method = "POST") {
+  const headers = { "Content-Type":"application/json", "Authorization":"Bearer " + await token(user) };
+  if (method === "POST") headers["Idempotency-Key"] = crypto.randomUUID();
+  const r = await fetch(API + path, { method, headers, body: method === "POST" ? JSON.stringify(body || {}) : undefined });
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && tokens[user]) { delete tokens[user]; return call(user, path, body, method); }
+  return { ok:r.ok, status:r.status, data };
+}
+
+function caseButtons() {
+  document.getElementById("cases").innerHTML = CASES.map((c, i) =>
+    `<button class="case" aria-pressed="false" data-i="${i}"><b>${c.title}</b><span>${c.order} · ${c.hint}</span></button>`).join("");
+  document.querySelectorAll(".case").forEach(b => b.onclick = () => openCase(+b.dataset.i));
+}
+
+async function openCase(i) {
+  const c = CASES[i];
+  document.querySelectorAll(".case").forEach(b => b.setAttribute("aria-pressed", b.dataset.i == i));
+  const box = document.getElementById("detail");
+  box.innerHTML = `<div class="panel">Đang đối soát ${c.order}…</div>`;
+  const r = await call(c.user, "/reconcile/order", { order_id:c.order });
+  if (!r.ok) { box.innerHTML = `<div class="panel err">${esc(r.data.detail || r.status)}</div>`; return; }
+  const f = r.data.finding;
+  const acts = f.recommended_actions || [];
+  box.innerHTML = `<div class="panel">
+    <div class="verdict">
+      <div><div class="note">${c.order} · ${f.merchant_id} · ${f.channel} ${f.provider || ""} ${f.method || ""} · đăng nhập ${c.user}</div>
+        <div class="big">${esc(f.root_cause_code || "Khớp")}</div></div>
+      <div><div class="note">Trạng thái</div><span class="tag ${f.status}">${STATUS_VI[f.status] || f.status}</span></div>
+      <div><div class="note">Ưu tiên</div><b>${f.priority || "—"}</b></div>
+      <div><div class="note">Net theo hợp đồng</div><b>${vnd(f.entitled_net_vnd)}</b></div>
+      <div><div class="note">Đã về</div><b>${vnd(f.received_vnd)}</b></div>
+      <div><div class="note">Exposure</div><b class="${f.open_exposure_vnd ? "OPEN" : ""}">${vnd(f.open_exposure_vnd)}</b></div>
+      <div><div class="note">Hạn payout / ân hạn</div><b>${dmy(f.expected_payout_date)} / ${dmy(f.grace_end_date)}</b></div>
+    </div>
+    <h3>Rule tính thế nào</h3>
+    <ul>${[...(f.reasoning || []), ...(f.date_reasoning || [])].map(x => `<li>${esc(x)}</li>`).join("")}</ul>
+    <p class="refs">Chứng từ: ${(f.evidence_refs || []).map(x => `<code>${esc(x)}</code>`).join("")}</p>
+    <h3>Hành động rule đề xuất</h3>
+    ${acts.length ? `<table><tr><th>Loại</th><th class="num">Số tiền</th><th>Đội xử lý</th><th>Người duyệt</th></tr>
+      ${acts.map(a => `<tr><td>${esc(a.label)}</td><td class="num">${vnd(a.amount_vnd)}</td><td>${esc(a.owner)}</td><td>${a.required_approvals}</td></tr>`).join("")}</table>`
+      : `<p>Không cần hành động. ${f.status === "WAIT" ? `Kiểm lại sau ngày ${dmy(f.recheck_date || f.grace_end_date)}.` : ""}</p>`}
+    <button class="act" id="ai">${acts.length ? "AI soạn đề xuất" : "AI giải thích cho chủ shop"}</button>
+    <div id="ai-out"></div></div>`;
+  document.getElementById("ai").onclick = e => runAI(c, f, e.target);
+}
+
+async function runAI(c, f, btn) {
+  btn.disabled = true; btn.textContent = "AI đang viết, có thể mất 10–30 giây…";
+  const out = document.getElementById("ai-out");
+  let r = await call(c.user, `/findings/${c.order}/draft`, {});
+  let action = null, run = null;
+  if (r.status === 409) {
+    r = await call(c.user, "/ai/advisor/run", { order_id:c.order });
+    run = r.data;
+  } else { action = r.data.action; run = r.data.ai_run; }
+  btn.remove();
+  if (!r.ok && !run) { out.innerHTML = `<p class="err">${esc(r.data.detail || r.status)}</p>`; return; }
+  const text = action?.draft?.text || run?.output?.text;
+  const cause = action?.draft?.suggested_cause;
+  out.innerHTML = `<h3>AI viết <span class="note">(${esc(run?.model || "")}, kiểm tra: <span class="${run?.status}">${esc(run?.status)}</span>)</span></h3>
+    ${cause ? `<p>Investigator gợi ý nguyên nhân: <b>${esc(cause.code || cause)}</b>. Người duyệt xác nhận.</p>` : ""}
+    ${text ? `<blockquote>${esc(text)}</blockquote>` : `<p class="err">AI bị chặn vì không qua kiểm tra. Màn hình chỉ giữ kết quả rule ở trên.</p>`}
+    ${action ? `<p>Đã lưu <b>${action.action_id}</b>, <span class="tag ${action.status}">${STATUS_VI[action.status]}</span>, người lập ${esc(action.maker)}, cần ${action.required_approvals} người duyệt.</p>
+      <div id="approve"></div>` : ""}`;
+  if (action) approveStep(f, action);
+}
+
+function approveStep(f, action) {
+  const m = f.merchant_id.slice(-3);
+  const chain = [`u-${m}-acct`, `u-${m}-owner`].slice(0, action.required_approvals);
+  const done = (action.approval_1 ? 1 : 0) + (action.approval_2 ? 1 : 0);
+  const box = document.getElementById("approve");
+  if (done >= chain.length || action.status === "APPROVED") {
+    box.innerHTML = `<p><span class="tag APPROVED">Đã duyệt</span> Rule kiểm lại sau chữ ký cuối. Người xử lý làm ngoài app rồi ghi mã tham chiếu.</p>`; return;
+  }
+  const who = chain[done];
+  box.innerHTML = `<button class="act ghost" id="ap">Duyệt bằng tài khoản ${who}</button>`;
+  document.getElementById("ap").onclick = async e => {
+    e.target.disabled = true;
+    const r = await call(who, `/actions/${action.action_id}/approve`, { approver_id:who, decision:"approve", comment:"Đã xem chứng từ" });
+    if (!r.ok) { box.innerHTML = `<p class="err">${esc(r.data.detail || r.status)}</p>`; return; }
+    approveStep(f, r.data);
+  };
+}
+
+async function merchantView([mid, user]) {
+  const [m, ch] = await Promise.all([call(user, "/reconcile/merchant", {}), call(user, "/channels/recommend", {})]);
+  if (!m.ok) return `<div class="panel err">${mid}: ${esc(m.data.detail || m.status)}</div>`;
+  const s = m.data.summary || {}, sc = m.data.status_counts || {};
+  const rows = [...(ch.data.channels || []).map(x => [`${x.channel} · ${x.provider} · ${x.method}`, x.decision, x.rationale]),
+                ...(ch.data.additions || []).map(x => [x.option + (x.vpbank_nearest ? ` (VPBank: ${x.vpbank_nearest})` : ""), x.decision, x.rationale])];
+  return `<div class="panel"><h3 style="margin-top:0">${mid} · ${esc(m.data.merchant?.trade_name)}</h3>
+    <p>${Object.entries(sc).map(([k, v]) => `<span class="tag ${k}">${STATUS_VI[k] || k}: ${v}</span>`).join(" ")}</p>
+    <p>Đang thiếu <b>${vnd(s.shortage_vnd)}</b> · đang giữ thừa của khách <b>${vnd(s.excess_vnd)}</b> · đang về <b>${vnd(s.in_transit_vnd)}</b></p>
+    <table><tr><th>Kênh</th><th>Quyết định</th><th>Lý do</th></tr>
+    ${rows.map(r => `<tr><td>${esc(r[0])}</td><td><b>${esc(r[1])}</b></td><td>${esc(r[2])}</td></tr>`).join("")}</table></div>`;
+}
+
+(async () => {
+  caseButtons();
+  const s = await (await fetch(API + "/system")).json();
+  document.getElementById("sys").textContent =
+    `Dữ liệu: ${s.data_label}, chốt ngày ${dmy(s.cutoff_date)} · AI: ${s.llm?.provider} ${s.llm?.model} · rule ${s.rule_version}`;
+  document.getElementById("merchants").innerHTML = (await Promise.all(MERCHANTS.map(merchantView))).join("");
+})();
+</script>
+</body>
+</html>

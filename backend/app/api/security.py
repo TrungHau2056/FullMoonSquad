@@ -12,6 +12,9 @@ MVP: đăng nhập giả lập bằng user mẫu. Production: SSO/OAuth của VP
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
+import os
 import secrets
 import time
 from collections import defaultdict, deque
@@ -70,23 +73,31 @@ class Principal:
 
 
 class Sessions:
+    """Token ký HMAC (user.hết_hạn.chữ_ký): mọi instance cùng SESSION_SECRET đều kiểm được, không cần lưu phiên.
+    Đây vẫn là đăng nhập giả lập cho demo; bản thật dùng OAuth 2.0 / OIDC của ngân hàng."""
+
     def __init__(self) -> None:
-        self._s: dict[str, tuple[str, float]] = {}
+        env = os.environ.get("SESSION_SECRET")
+        self._key = env.encode() if env else secrets.token_bytes(32)
         self._hits: dict[str, deque] = defaultdict(deque)
+
+    def _sig(self, body: str) -> str:
+        return hmac.new(self._key, body.encode(), hashlib.sha256).hexdigest()[:40]
 
     def login(self, user_id: str) -> str:
         if user_id not in USERS:
             raise HTTPException(401, detail=dict(code="unknown_user", message="Người dùng không tồn tại."))
-        tok = secrets.token_urlsafe(24)
-        self._s[tok] = (user_id, time.time() + TOKEN_TTL_S)
-        return tok
+        body = f"{user_id}.{int(time.time() + TOKEN_TTL_S)}.{secrets.token_hex(4)}"
+        return f"{body}.{self._sig(body)}"
 
     def resolve(self, token: str | None) -> str | None:
-        if not token or token not in self._s:
+        if not token or token.count(".") != 3:
             return None
-        uid, exp = self._s[token]
-        if exp < time.time():
-            del self._s[token]
+        body, sig = token.rsplit(".", 1)
+        if not hmac.compare_digest(sig, self._sig(body)):
+            return None
+        uid, exp, _ = body.split(".")
+        if not exp.isdigit() or int(exp) < time.time() or uid not in USERS:
             return None
         return uid
 

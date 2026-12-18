@@ -7,6 +7,8 @@ VPBank cần xác nhận môi trường LLM được phép dùng trước khi l�
 """
 from __future__ import annotations
 
+import os
+
 from .anthropic_api import AnthropicLLM
 from .claude_cli import ClaudeCliLLM
 from .mock import MockLLM
@@ -17,4 +19,10 @@ PROVIDERS = {"mock": MockLLM, "claude-cli": ClaudeCliLLM, "anthropic": Anthropic
 def make_provider(name: str):
     if name not in PROVIDERS:
         raise ValueError(f"LLM_PROVIDER không hỗ trợ: {name}. Có: {sorted(PROVIDERS)}")
-    return PROVIDERS[name]()
+    try:
+        return PROVIDERS[name]()
+    except Exception:
+        # Trên web demo (LLM_FALLBACK=mock): chưa có khóa thì vẫn chạy bằng AI giả; GET /system cho biết đang dùng gì.
+        if os.environ.get("LLM_FALLBACK") == "mock" and name != "mock":
+            return MockLLM()
+        raise

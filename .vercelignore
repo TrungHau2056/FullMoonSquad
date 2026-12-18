@@ -1,0 +1,15 @@
+# Không đưa lên Vercel: khóa, dữ liệu BTC (có tên khách), kết quả chạy, môi trường local
+.env
+.env.*
+dataset/
+output/
+reports/
+var/
+.venv/
+.claude/
+ui/
+docs/
+spec/
+project-plan/
+**/__pycache__/
+**/tests/

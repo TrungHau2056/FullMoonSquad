@@ -4,6 +4,7 @@
     python scripts/chay_4_ca.py --ai claude-cli # AI qua Claude Code CLI (subscription đang đăng nhập)
     python scripts/chay_4_ca.py --ai mock       # AI giả lập, không tốn lượt, chạy offline
     python scripts/chay_4_ca.py --ai claude-cli --model opus
+    python scripts/chay_4_ca.py --data official # chạy trên dataset 2.400 đơn của BTC (dataset/ai-merchant-revenue-assurance)
 
 Mỗi ca in ra: bản ghi đã dùng, cách tính của rule, kết luận, hành động đề xuất, đoạn AI viết
 và kết quả kiểm tra của validator. Cuối cùng chạy thêm một lần AI bị cố tình làm sai số tiền
@@ -23,6 +24,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "reports" / "bon-ca-demo.md"
+DATASET = ROOT / "dataset" / "ai-merchant-revenue-assurance"
+MERCHANT_VIEWS = [("MCH-018", "u-018-owner"), ("MCH-011", "u-011-owner")]
 
 CASES = [
     dict(title="Tiền có rủi ro", order="ORD-00047", user="u-018-owner",
@@ -49,7 +52,18 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ai", default="anthropic", choices=["anthropic", "claude-cli", "mock"])
     ap.add_argument("--model", default=None, help="model: với anthropic là ANTHROPIC_MODEL (vd. claude-opus-5-5), với claude-cli là sonnet/opus/haiku")
+    ap.add_argument("--data", default="fixture", choices=["fixture", "official"],
+                    help="fixture: data/fixture tự dựng; official: dataset của BTC")
     args = ap.parse_args()
+    global REPORT
+    if args.data == "official":
+        if not DATASET.exists():
+            print(f"Không thấy dataset ở {DATASET}")
+            return 2
+        os.environ["DATA_SOURCE"], os.environ["DATA_DIR"] = "official", str(DATASET)
+        REPORT = ROOT / "reports" / "bon-ca-demo-dataset.md"
+    data_label = ("dataset 2.400 đơn của BTC" if args.data == "official"
+                  else "`data/fixture/` (tự dựng theo đề, chưa phải dataset chính thức)")
     os.environ["LLM_PROVIDER"] = args.ai
     if args.model:
         os.environ["ANTHROPIC_MODEL" if args.ai == "anthropic" else "CLAUDE_CLI_MODEL"] = args.model
@@ -60,7 +74,7 @@ def main() -> int:
     from fastapi.testclient import TestClient
     from app.api.main import app
 
-    out: list[str] = [f"# Bốn tình huống demo\n\nAI: `{args.ai}`. Dữ liệu: `data/fixture/` (tự dựng theo đề, chưa phải dataset chính thức). "
+    out: list[str] = [f"# Bốn tình huống demo\n\nAI: `{args.ai}`. Dữ liệu: {data_label}. "
                       f"Mốc chốt 02/12/2026 23:59:59.\n"]
     ok_all = True
     with TestClient(app) as c:
@@ -156,6 +170,35 @@ def main() -> int:
             else:
                 out.append(f"> (AI bị chặn: {adv.get('blocked_detail') or adv.get('blocked_output')}. Màn hình chỉ hiện kết quả rule ở trên.)")
             out.append("\nValidator: " + ", ".join(f"{'✔' if ch['ok'] else '✘'} {ch['name']}" for ch in checks))
+
+            if saved:  # đi tiếp sơ đồ 4: người duyệt có tên, không phải người lập
+                mch = f["merchant_id"][-3:]
+                approvers = [f"u-{mch}-acct", f"u-{mch}-owner"][:saved["required_approvals"]]
+                for uid in approvers:
+                    r = c.post(f"/api/v1/actions/{saved['action_id']}/approve",
+                               json={"approver_id": uid, "decision": "approve", "comment": "Đã xem chứng từ"},
+                               headers=H(uid) | {"Idempotency-Key": uuid.uuid4().hex})
+                    saved = r.json()
+                ok_all &= saved.get("status") == "APPROVED"
+                print(f"  duyệt: {' → '.join(approvers)} → {saved.get('status')}")
+                out.append(f"\nDuyệt: {' → '.join(f'`{u}`' for u in approvers)} → **{saved.get('status')}** "
+                           f"(rule kiểm lại sau chữ ký cuối, ca vẫn mở). App không gửi gì; người làm ngoài app rồi ghi mã tham chiếu.")
+
+        out.append("\n## Hai merchant view\n")
+        for mid, uid in MERCHANT_VIEWS:
+            m = c.post("/api/v1/reconcile/merchant", json={}, headers=H(uid)).json()
+            ch = c.post("/api/v1/channels/recommend", json={}, headers=H(uid)).json()
+            s_ = m["summary"]
+            print(f"\n[merchant] {mid}: {m.get('status_counts')}")
+            out.append(f"### {mid} · {m['merchant'].get('trade_name')}\n")
+            out.append(f"Trạng thái đơn: {m.get('status_counts')}. Đang thiếu {vnd(s_.get('shortage_vnd'))}, "
+                       f"đang giữ thừa {vnd(s_.get('excess_vnd'))}, đang về {vnd(s_.get('in_transit_vnd'))}.\n")
+            out.append("| Kênh | Quyết định | Lý do |\n|---|---|---|")
+            for x in ch.get("channels", []):
+                out.append(f"| {x.get('channel')} · {x.get('provider')} · {x.get('method')} | {x.get('decision')} | {x.get('rationale')} |")
+            for x in ch.get("additions", []):
+                out.append(f"| {x.get('option')} | {x.get('decision')} | {x.get('rationale')} |")
+            out.append("")
 
         print("\n[thêm] AI cố tình trích sai số tiền (ORD-00047)")
         bad, sec = run_ai("advisor", "ORD-00047", "u-018-owner", simulate="wrong_amount")
