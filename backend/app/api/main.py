@@ -15,7 +15,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from pydantic import AliasChoices, BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -647,10 +647,31 @@ async def dataset_root_causes():
 
 app.include_router(r)
 
-DEMO_PAGE = Path(__file__).resolve().parents[1] / "web" / "demo.html"
+WEB_DIR = Path(__file__).resolve().parents[1] / "web"
+UI_DIR = config.ROOT / "ui"   # UI của chị Quỳnh, giữ nguyên file
+UI_FILES = {"app.js": "text/javascript", "app.css": "text/css", "data.js": "text/javascript"}
 
 
 @app.get("/", include_in_schema=False)
+async def ui_page():
+    """UI của chị Quỳnh. Chèn api-bridge.js trước app.js để lấy số liệu và AI thật từ API v1."""
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    return HTMLResponse(html.replace('<script src="app.js"></script>', '<script src="api-bridge.js"></script>'))
+
+
+@app.get("/api-bridge.js", include_in_schema=False)
+async def ui_bridge():
+    return Response((WEB_DIR / "api-bridge.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
+@app.get("/demo", include_in_schema=False)
 async def demo_page():
-    """Trang demo bốn ca của đề và hai merchant view, gọi API v1 ở trên."""
-    return HTMLResponse(DEMO_PAGE.read_text(encoding="utf-8"))
+    """Trang kiểm thử bốn ca của đề và hai merchant view, gọi thẳng API v1 (AI thật, duyệt thật)."""
+    return HTMLResponse((WEB_DIR / "demo.html").read_text(encoding="utf-8"))
+
+
+@app.get("/{name}", include_in_schema=False)
+async def ui_asset(name: str):
+    if name not in UI_FILES:
+        raise StarletteHTTPException(404)
+    return Response((UI_DIR / name).read_text(encoding="utf-8"), media_type=UI_FILES[name])
