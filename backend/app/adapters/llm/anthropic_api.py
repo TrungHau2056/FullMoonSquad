@@ -2,7 +2,7 @@
 
 Cấu hình qua biến môi trường (đặt trong file .env ở thư mục gốc repo, file này không lên git):
   ANTHROPIC_API_KEY   khóa API (bắt buộc)
-  ANTHROPIC_MODEL     mặc định claude-opus-5-5
+  ANTHROPIC_MODEL     mặc định claude-sonnet-5-5 (team chọn 18/12)
   ANTHROPIC_EFFORT    low | medium | high | xhigh | max, mặc định high (bỏ qua với Haiku 4.5, Sonnet 4.5)
   ANTHROPIC_FALLBACKS "default" để bật chuyển model phía server khi bị từ chối (chỉ Opus 5, Fable 5), "off" để tắt
   ANTHROPIC_TIMEOUT   giây, mặc định 120
@@ -38,7 +38,7 @@ class AnthropicLLM:
     def __init__(self, client: anthropic.Anthropic | None = None):
         if client is None and not os.environ.get("ANTHROPIC_API_KEY"):
             raise AnthropicLLMError("Chưa có ANTHROPIC_API_KEY. Thêm vào file .env ở thư mục gốc repo.")
-        self.model = os.environ.get("ANTHROPIC_MODEL", "claude-opus-5-5")
+        self.model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
         self.effort = os.environ.get("ANTHROPIC_EFFORT", "high")
         self.fallbacks = os.environ.get("ANTHROPIC_FALLBACKS", "default")
         self.client = client or anthropic.Anthropic(timeout=float(os.environ.get("ANTHROPIC_TIMEOUT", "120")),
