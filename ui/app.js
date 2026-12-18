@@ -100,12 +100,18 @@ const NAV = [["hom-nay", "home", "Tổng quan"], ["viec", "todo", "Việc cần 
 const route = () => { const [a, b] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b]; };
 const queue = () => shopActs().filter(mine).sort(arank);
 const todoN = () => queue().length + (S.role === "acc" ? shopActs().filter(a => a.st === "ok").length : 0);
+/* demo-only: on an order page with a partner claim awaiting approval, simulate the money arriving first */
+function early() {
+  const [r, id] = route(), o = r === "don" && byId(id); if (!o) return "";
+  const a = actsOf(o).find(x => ["p1", "p2"].includes(x.st) && x.kind === "claim" && x.to !== "Cửa hàng");
+  return a ? `<label><input type="checkbox" data-early="${o.id + a.id}" ${a.early ? "checked" : ""}> Giả lập tiền về trước khi duyệt xong</label>` : "";
+}
 function frame() {
   const opt = (v, t, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`, setup = route()[0] === "bat-dau";
   $("#demo").innerHTML = `<b>Bản demo, số liệu giả lập</b>
     ${setup ? "" : `<label>Vai trò <select data-set="role">${Object.entries(WHO).map(([k, w]) => opt(k, w.title, S.role)).join("")}</select></label>`}
     <label>Shop <select data-set="shop">${Object.entries(D.shops).map(([k, s]) => opt(k, s.name, S.shop)).join("")}</select></label>
-    ${setup ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}
+    ${setup ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
     <button data-do="reset">Đặt lại</button>`;
   const w = WHO[setup ? "own" : S.role], s = D.shops[S.shop], cur = route()[0], n = todoN(), bare = setup || S.role === "rm";
   $("#head").innerHTML = `<a class="brand" href="#/${setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a><div class="shop"><b>${esc(s.name)}</b><span>${s.type} · ${S.shop}</span></div>
@@ -123,9 +129,9 @@ function render(keep) {
 const open_ = h => { if (location.hash === h) render(); else location.hash = h; };
 
 /* ---------- first-time setup ---------- */
-const swLine = (k, on, dis) => `<div class="line"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div><div class="sub small">${k === "bank" ? D.shops[S.shop].bank : SRC[k][2]}</div></div><button class="sw" role="switch" aria-checked="${on}" aria-label="${SRC[k][0]}" data-src="${k}" ${dis ? "disabled" : ""}></button></div>`;
+const swLine = (k, on, dis) => `<div class="line"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div><div class="sub small">${k === "bank" ? D.shops[S.shop].bank : SRC[k][2]}</div></div><span class="swt${on ? " on" : ""}">${on ? "Đã kết nối" : "Chưa kết nối"}</span><button class="sw" role="switch" aria-checked="${on}" aria-label="${SRC[k][0]}" data-src="${k}" ${dis ? "disabled" : ""}></button></div>`;
 const RUNS = ["Tải đơn hàng, sao kê và sổ kế toán", "Ẩn thông tin người mua", "Tính số tiền và hạn thanh toán của từng đơn", "Đối chiếu với sao kê ngân hàng", "Phân loại chênh lệch, lập đề xuất xử lý"];
-const runList = () => `<ol class="run">${RUNS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>`;
+const runList = () => `<ol class="run">${RUNS.map(t => `<li><i></i>${t}</li>`).join("")}</ol>`;
 function setupView() {
   const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Nguồn dữ liệu", "Người duyệt", "Đối soát"];
   const body = n === 0 ? `<h1>Kết nối dữ liệu</h1><p class="sub">Đối chiếu đơn hàng với tiền về tài khoản để phát hiện khoản bị trả thiếu, trả chậm hoặc ghi sổ sai.</p>
@@ -241,7 +247,6 @@ function prop(a) {
   else if (a.st === "ok" && acc) b = (a.kind === "claim" ? draft(`Tin gửi ${toWho(a)}`, 1) : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, sau đó nhập mã hoàn tiền.</p>${draft("Tin gửi khách", 1)}` : `<p class="small">${a.entry ? "Chép bút toán vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : a.rcpt ? "Xác nhận đã ghi sổ" : "Xác nhận đã sửa", "p")}</div>`;
   else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? "Chờ chủ shop duyệt" : a.st === "ok" ? "Chờ kế toán thực hiện" : a.st === "back" ? "Chờ kế toán bổ sung" : "Chờ kế toán duyệt"}</p>`;
   else if (["no", "part"].includes(a.st) && acc && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${f(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
-  if (["p1", "p2"].includes(a.st) && a.kind === "claim" && a.to !== "Cửa hàng") sim = `<label><input type="checkbox" data-early="${k}" ${a.early ? "checked" : ""}> Tiền về trước khi duyệt xong</label>`;
   if (a.st === "track" || a.st === "part") sim = a.to === "Cửa hàng" ? `<div class="acts">${B("full", "Đã tìm ra")}${B("deny", "Không tìm ra")}</div>` : `<div class="acts">${B("full", "Trả đủ")}${a.st === "track" ? B("half", "Trả một phần") + B("deny", "Từ chối") : ""}${B("mute", "Không phản hồi")}</div>`;
   if (a.st === "wait") sim = `<div class="acts">${B("full", `${o.p} xác nhận đã hoàn`)}</div>`;
   const up = ["chủ shop", "cán bộ VPBank", "bộ phận hỗ trợ của " + a.to];
@@ -395,6 +400,7 @@ const CMD = {
   skip() { S.ready = true; S.role = "acc"; open_("#/hom-nay"); },
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
+    const go = $('[data-do="first"]'); go.classList.add("busy"); go.innerHTML = `<span class="spin" aria-hidden="true"></span>Đang đối soát…`;
     run(() => { S.role = "own"; S.ready = true; const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", ")); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT); open_("#/hom-nay"); toast("Đã đối soát xong. Chọn vai trò Kế toán để duyệt."); });
   },
   srcall() { S.off[S.shop] = {}; say("Đồng ý tất cả nguồn dữ liệu", ""); render(true); },

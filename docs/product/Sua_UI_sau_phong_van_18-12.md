@@ -89,6 +89,13 @@ Góp ý: khách mua đơn 10 triệu, chuyển khoản 5 triệu, nợ 5 triệu
 - Số liệu lấy từ các đơn đề bài xếp loại "khách thanh toán thiếu" (đã giao hàng, khách mới trả một phần), mỗi shop 1 đơn. Các đơn này không nằm trong 5 mã đơn demo nên chỉ hiện ở số tổng, không mở chi tiết được.
 - Khi pitch: ca khách nợ thường gặp ở shop bán cho doanh nghiệp, còn khách mục tiêu là shop bán lẻ online. Nên nói đây là phần mở rộng, không đưa vào ca demo chính.
 
+## 9. Nút (thêm sau, cùng ngày)
+
+- Nút gạt ở màn Kết nối dữ liệu và Cài đặt: bên cạnh mỗi nút có chữ "Đã kết nối" (xanh) hoặc "Chưa kết nối" (xám), để biết bật nút là cho app đọc nguồn đó.
+- Danh sách bước ở màn Đối soát lần đầu: bước chưa chạy là ô trống, bước đang chạy viền xanh, chạy xong thành ô xanh có dấu tick (bỏ số 1 đến 5).
+- Nút "Bắt đầu đối soát": khi bấm, nút giữ màu và đổi thành "Đang đối soát…" có vòng xoay, thay vì mờ đi như đang bị khóa.
+- Ô "Tiền về trước khi duyệt xong" chỉ dùng cho demo, đã chuyển từ khung Xử lý lên thanh demo trên cùng, đổi tên thành "Giả lập tiền về trước khi duyệt xong". Chỉ hiện ở trang đơn có yêu cầu đòi tiền đang chờ duyệt. Trên điện thoại, thanh demo ẩn các ô giả lập như trước.
+
 ## Chưa làm
 
 - Màn chi tiết cho đơn khách còn nợ (ghi nhận khoản nợ theo thỏa thuận, hạn trả, nhắc khách): cần mở thêm 1 mã đơn ngoài 5 mã của đề.
