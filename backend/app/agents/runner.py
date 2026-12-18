@@ -110,20 +110,24 @@ class AgentRunner:
         self.conn, self.bus, self.gateway_for, self.root_codes = conn, bus, gateway_for, root_codes
 
     def run(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
-            simulate: str | None = None) -> dict:
+            action: dict | None = None, simulate: str | None = None) -> dict:
+        """Chạy một agent cho một đơn. `action`: hành động ứng viên (chưa lưu) mà Advisor viết bản nháp cho;
+        `action_id`: hành động đã lưu. Không truyền gì thì Advisor viết giải thích chung cho ca."""
         spec = AGENTS[agent]
         scope = db.MerchantScope(self.conn, merchant_id)
         finding = repo.finding(self.conn, merchant_id, order_id)
         if not finding:
             raise KeyError(order_id)
-        acts = repo.actions(self.conn, merchant_id, finding["order_id"])
-        action = next((a for a in acts if a["action_id"] == action_id), None) if action_id else (acts[0] if acts else None)
+        if action is None and action_id:
+            action = repo.action(self.conn, merchant_id, action_id)
         pack = build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(self.root_codes)}
         amounts, dates = allowed_numbers(pack)
         vctx = ValidationContext(merchant_id=merchant_id, allowed_amounts=amounts, allowed_dates=dates,
                                  root_codes=self.root_codes,
                                  record_owner=lambda rid: db.owner_of_record(self.conn, rid),
-                                 known_tokens=known_tokens(spec, pack), known_refs=known_refs(spec, pack))
+                                 known_tokens=known_tokens(spec, pack),
+                                 # hành động ứng viên chưa lưu: mã của nó vẫn là mã hợp lệ của merchant này
+                                 known_refs=known_refs(spec, pack) | ({action["action_id"]} if action else set()))
         gateway: AIGateway = self.gateway_for(simulate)
         run = dict(run_id=f"AIR-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, order_id=finding["order_id"],
                    agent=agent, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),
@@ -152,16 +156,6 @@ class AgentRunner:
                        provider=gateway.provider_info["provider"], model=gateway.provider_info["model"])
         repo.save_ai_run(self.conn, run)
 
-        # Investigator mở khóa hành động; validator trượt thì chuyển người xem.
-        if agent == "investigator":
-            for a in acts:
-                if a["status"] == "NEEDS_INVESTIGATION":
-                    a["status"] = "PROPOSED" if run["status"] == "VALID" else "NEEDS_REVIEW"
-                    a["ai_run_id"] = run["run_id"]
-                    repo.save_action(self.conn, a)
-                    self.bus.publish(ev.ACTION_STATUS_CHANGED, actor=f"agent:{agent}", merchant_id=merchant_id,
-                                     subject_id=a["action_id"],
-                                     payload=dict(before="NEEDS_INVESTIGATION", after=a["status"], ai_run_id=run["run_id"]))
         self.conn.commit()
         self.bus.publish(ev.AI_DRAFT, actor=f"agent:{agent}", merchant_id=merchant_id, subject_id=finding["finding_id"],
                          payload=dict(run_id=run["run_id"], model=run.get("model"), provider=run.get("provider"),

@@ -52,10 +52,10 @@ def test_missing_target_fails(client):
 
 
 def test_scenarios_api_is_merchant_scoped(client, login):
-    rows = client.get("/api/scenarios", headers=login("u-011-acct")).json()
+    rows = client.get("/api/v1/scenarios", headers=login("u-011-acct")).json()
     assert rows["results"] and {r["merchant_id"] for r in rows["results"]} == {"MCH-011"}
     assert rows["summary"]["passed"] == rows["summary"]["total"]
-    assert client.get("/api/scenarios").status_code == 401
+    assert client.get("/api/v1/scenarios").status_code == 401
 
 
 def test_analysis_check_skips_on_fixture(client):

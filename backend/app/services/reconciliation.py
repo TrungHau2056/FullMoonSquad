@@ -1,6 +1,7 @@
 """Pha 1: đối soát hàng loạt cho mọi merchant. Không gọi AI.
 
-Forecast → Evaluate → Analyze → Recommend, rồi lưu finding, hành động, chỉ số và ghi audit.
+Forecast → Evaluate → Analyze → Recommend, rồi lưu finding, chỉ số và ghi audit. Hành động chỉ được
+lập khi người dùng xin bản nháp (POST /findings/{id}/draft).
 Chạy theo merchant nên song song hóa được (merchant_id là khóa phân vùng).
 """
 from __future__ import annotations
@@ -14,7 +15,6 @@ from ..rules import calendar as cal
 from ..rules.channels import recommend
 from ..rules.evaluate import evaluate_merchant
 from ..rules.metrics import by_channel, merchant_summary
-from ..rules.routing import actions_for
 
 
 def merchant_ids(conn) -> list[str]:
@@ -32,9 +32,6 @@ def reconcile_merchant(conn, bus: ev.EventBus, merchant_id: str, cutoff: date = 
         if dup & set(f["evidence_refs"]):
             f["data_issues"] = sorted(set(f["data_issues"]) | {"duplicate_source_row"})
     repo.save_findings(conn, findings)
-    for f in findings:
-        for a in actions_for(f):
-            repo.save_action(conn, a)
     channels = by_channel(findings)
     merchant = data["merchants"][0]
     analysis = dict(merchant=merchant, summary=merchant_summary(findings, result["non_revenue"], result["batch_checks"]),

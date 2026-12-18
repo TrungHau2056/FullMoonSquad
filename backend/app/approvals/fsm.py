@@ -1,19 +1,36 @@
-"""State machine của một hành động đề xuất (maker-checker).
+"""Máy trạng thái của một hành động đề xuất (Sequence Diagram V1, sơ đồ 4 và 5).
 
-  NEEDS_INVESTIGATION ─ai hợp lệ→ PROPOSED ─submit (maker)→ SUBMITTED ─duyệt cấp 1→ APPROVED ─gửi→ SENT_EXTERNAL
-        └─ai trượt validator→ NEEDS_REVIEW ─submit (người chịu trách nhiệm)┘     └─(cần 2 người)→ PENDING_SECOND ─duyệt cấp 2→ APPROVED
-  WAITING: không cần người, không thực thi gì.
-  Bất kỳ bước duyệt nào cũng có thể → REJECTED.
+  PROPOSED ─duyệt lượt 1─┬─(cần 1 người)──────────────► kiểm lại bằng rule ─┬─► APPROVED
+                         └─(cần 2 người)─► REVIEWED ─duyệt lượt 2─────────────┘   └─► CANCELLED (tiền đã về / trùng)
+  PROPOSED, REVIEWED ─từ chối─► REJECTED
+  PROPOSED, REVIEWED ─yêu cầu bổ sung─► PROPOSED (xóa các lượt duyệt, duyệt lại từ lượt 1)
+  APPROVED ─ghi đã làm ngoài app─► COMPLETED_EXTERNALLY ─rule thấy đủ tiền─► CLOSED
+                                                        └─thấy một phần─► PARTLY_RECOVERED ─thấy đủ─► CLOSED
+  Không thu hồi được: lập hành động WRITE_OFF (2 người duyệt); WRITE_OFF duyệt xong thì cả hai CLOSED.
 
-Agent không bao giờ là maker hay approver. Hệ thống không bao giờ tự thực thi:
-SENT_EXTERNAL chỉ xảy ra khi một người bấm Gửi sau khi đủ chữ ký.
+Chính sách duyệt (đề 6.4, phỏng vấn merchant 18/12):
+- Lượt 1: kế toán hoặc chủ shop. Lượt 2: chủ shop hoặc người duyệt thứ hai.
+- Mỗi lượt là một người có tên, khác người lập và khác người duyệt lượt trước.
+- Agent và tài khoản hệ thống không bao giờ duyệt, không bao giờ thực thi.
+- Duyệt chỉ đổi trạng thái. App không chuyển tiền, không ghi sổ, không gửi gì ra ngoài.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable
 
-from ..rules.routing import LEDGER_TYPES
+PROPOSED, REVIEWED, APPROVED, REJECTED, CANCELLED = "PROPOSED", "REVIEWED", "APPROVED", "REJECTED", "CANCELLED"
+COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED = "COMPLETED_EXTERNALLY", "PARTLY_RECOVERED", "CLOSED"
+STATUSES = (PROPOSED, REVIEWED, APPROVED, REJECTED, CANCELLED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED)
+TERMINAL = {REJECTED, CANCELLED, CLOSED}
+PENDING_APPROVAL = {PROPOSED, REVIEWED}
+TRACKING = {COMPLETED_EXTERNALLY, PARTLY_RECOVERED}
+# Hành động đã được duyệt và còn hiệu lực: dùng để phát hiện hành động trùng khi kiểm lại.
+LIVE_APPROVED = {APPROVED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED}
+
+L1_ROLES = {"accountant", "owner"}
+L2_ROLES = {"owner", "approver2"}
+OUTCOME_ROLES = {"accountant", "owner"}
+DECISIONS = ("approve", "reject", "request_info")
 
 
 class DomainError(Exception):
@@ -29,95 +46,75 @@ class Actor:
     name: str = ""
 
 
-HUMAN_MAKERS = {"owner", "accountant"}
-L1_APPROVERS = {"owner", "accountant"}
-L2_APPROVERS = {"approver2"}
-
-
-def _not_agent(a: dict, actor: Actor) -> None:
+def _human(actor: Actor) -> None:
     if actor.role in ("agent", "system"):
-        raise DomainError("agent_cannot_approve", "Tài khoản agent hoặc hệ thống không được lập hay duyệt hành động.", 403)
+        raise DomainError("agent_cannot_approve", "Tài khoản agent hoặc hệ thống không được duyệt hay ghi kết quả.", 403)
 
 
-def _guard_submit(a: dict, actor: Actor) -> None:
-    _not_agent(a, actor)
-    if actor.role not in HUMAN_MAKERS:
-        raise DomainError("role_forbidden", "Vai trò này không được lập đề xuất.", 403)
-    if a["action_type"] in LEDGER_TYPES and actor.role != "accountant":
-        raise DomainError("role_forbidden", "Đề xuất sửa sổ phải do kế toán lập.", 403)
+def level(a: dict) -> int:
+    """Lượt duyệt đang chờ: 1 khi PROPOSED, 2 khi REVIEWED."""
+    if a["status"] == PROPOSED:
+        return 1
+    if a["status"] == REVIEWED:
+        return 2
+    raise DomainError("wrong_state", f"Hành động đang ở trạng thái {a['status']}, không chờ duyệt.")
 
 
-def _guard_l1(a: dict, actor: Actor) -> None:
-    _not_agent(a, actor)
-    if actor.role not in L1_APPROVERS:
-        raise DomainError("role_forbidden", "Vai trò này không được duyệt cấp 1.", 403)
-    if actor.user_id == a["maker"]:
-        raise DomainError("self_approval", "Người duyệt phải khác người lập đề xuất.", 403)
+def guard_decision(a: dict, actor: Actor, decision: str) -> int:
+    """Kiểm người này có được ra quyết định ở lượt hiện tại không. Trả về lượt (1 hoặc 2)."""
+    _human(actor)
+    if decision not in DECISIONS:
+        raise DomainError("bad_request", f"Quyết định không hợp lệ: {decision}.", 422)
+    lv = level(a)
+    if lv == 1:
+        if actor.role not in L1_ROLES:
+            raise DomainError("role_forbidden", "Lượt duyệt 1 do kế toán hoặc chủ shop thực hiện.", 403)
+        if actor.user_id == a.get("maker"):
+            raise DomainError("self_approval", "Người duyệt phải khác người lập đề xuất.", 403)
+    else:
+        if actor.role not in L2_ROLES:
+            raise DomainError("role_forbidden", "Lượt duyệt 2 do chủ shop hoặc người duyệt thứ hai thực hiện.", 403)
+        if actor.user_id in (a.get("maker"), (a.get("approval_1") or {}).get("user_id")):
+            raise DomainError("self_approval", "Người duyệt lượt 2 phải khác người lập và người duyệt lượt 1.", 403)
+    return lv
 
 
-def _guard_l2(a: dict, actor: Actor) -> None:
-    _not_agent(a, actor)
-    if actor.role not in L2_APPROVERS:
-        raise DomainError("role_forbidden", "Chỉ người duyệt cấp 2 được ký chữ ký thứ hai.", 403)
-    if actor.user_id in (a["maker"], a["approver1"]):
-        raise DomainError("self_approval", "Người duyệt cấp 2 phải khác người lập và người duyệt cấp 1.", 403)
+def after_approve(a: dict, lv: int) -> str:
+    """Trạng thái sau một lượt đồng ý. "FINAL" nghĩa là đủ chữ ký, service phải kiểm lại bằng rule."""
+    if lv == 1 and a["required_approvals"] >= 2:
+        return REVIEWED
+    return "FINAL"
 
 
-def _guard_send(a: dict, actor: Actor) -> None:
-    _not_agent(a, actor)
-    if actor.role not in HUMAN_MAKERS:
-        raise DomainError("role_forbidden", "Vai trò này không được gửi hồ sơ ra ngoài.", 403)
+def guard_outcome(a: dict, actor: Actor, kind: str) -> None:
+    _human(actor)
+    if actor.role not in OUTCOME_ROLES:
+        raise DomainError("role_forbidden", "Chỉ kế toán hoặc chủ shop ghi kết quả xử lý.", 403)
+    if a["action_type"] == "WRITE_OFF":
+        raise DomainError("wrong_state", "Hành động xóa nợ đóng khi đủ hai người duyệt, không ghi kết quả.")
+    if kind == "executed" and a["status"] != APPROVED:
+        raise DomainError("wrong_state", f"Chỉ ghi 'đã thực hiện' khi hành động đã duyệt (đang là {a['status']}).")
+    if kind in ("partner_reply", "write_off") and a["status"] not in TRACKING:
+        raise DomainError("wrong_state", f"Chỉ ghi phản hồi hoặc đề xuất xóa nợ khi đang theo dõi (đang là {a['status']}).")
 
 
-def _guard_reject(a: dict, actor: Actor) -> None:
-    _not_agent(a, actor)
-    if actor.role not in L1_APPROVERS | L2_APPROVERS:
-        raise DomainError("role_forbidden", "Vai trò này không được từ chối.", 403)
-    # Từ chối cũng là một quyết định duyệt: phải do người khác người lập (maker-checker).
-    if actor.user_id == a["maker"]:
-        raise DomainError("self_approval", "Người lập không được tự quyết định (duyệt hay từ chối) đề xuất của mình.", 403)
-    # Cấp 2 chỉ do người duyệt cấp 2 quyết định; người duyệt cấp 1 không tự rút lại chữ ký bằng từ chối.
-    if a["status"] == "PENDING_SECOND" and actor.role not in L2_APPROVERS:
-        raise DomainError("role_forbidden", "Ở bước chờ duyệt cấp 2, chỉ người duyệt cấp 2 được từ chối.", 403)
-    # Ma trận 9.4: người duyệt cấp 2 chỉ quyết định ở cấp 2, không thay người duyệt cấp 1.
-    if a["status"] == "SUBMITTED" and actor.role not in L1_APPROVERS:
-        raise DomainError("role_forbidden", "Ở bước duyệt cấp 1, chỉ chủ shop hoặc kế toán được từ chối.", 403)
+def allowed_decisions(a: dict, actor: Actor) -> list[str]:
+    """Các quyết định người này bấm được trên hành động (UI dùng để bật/tắt nút)."""
+    if a["status"] not in PENDING_APPROVAL:
+        return []
+    try:
+        guard_decision(a, actor, "approve")
+    except DomainError:
+        return []
+    return list(DECISIONS)
 
 
-# (trạng thái hiện tại, sự kiện) → (guard, hàm tính trạng thái mới)
-Transition = tuple[Callable[[dict, Actor], None], Callable[[dict], str]]
-TRANSITIONS: dict[tuple[str, str], Transition] = {
-    ("PROPOSED", "submit"): (_guard_submit, lambda a: "SUBMITTED"),
-    ("NEEDS_REVIEW", "submit"): (_guard_submit, lambda a: "SUBMITTED"),
-    ("SUBMITTED", "approve"): (_guard_l1, lambda a: "APPROVED" if a["required_approvals"] <= 1 else "PENDING_SECOND"),
-    ("PENDING_SECOND", "approve"): (_guard_l2, lambda a: "APPROVED"),
-    ("SUBMITTED", "reject"): (_guard_reject, lambda a: "REJECTED"),
-    ("PENDING_SECOND", "reject"): (_guard_reject, lambda a: "REJECTED"),
-    ("APPROVED", "send"): (_guard_send, lambda a: "SENT_EXTERNAL"),
-}
-
-
-def apply(a: dict, event: str, actor: Actor) -> tuple[str, str]:
-    """Kiểm guard và trả (trạng thái cũ, trạng thái mới). Không tự ghi; service lo lưu + audit."""
-    _not_agent(a, actor)  # agent bị chặn trước cả kiểm trạng thái
-    key = (a["status"], event)
-    if key not in TRANSITIONS:
-        if event == "send" and a["status"] in ("SUBMITTED", "PENDING_SECOND", "PROPOSED"):
-            raise DomainError("approver_missing", "Chưa đủ chữ ký duyệt, không thể gửi ra ngoài.")
-        raise DomainError("wrong_state", f"Không thể '{event}' khi hành động đang ở trạng thái {a['status']}.")
-    guard, nxt = TRANSITIONS[key]
-    guard(a, actor)
-    return a["status"], nxt(a)
-
-
-def allowed_events(a: dict, actor: Actor) -> list[str]:
+def allowed_outcomes(a: dict, actor: Actor) -> list[str]:
     out = []
-    for (state, event), (guard, _) in TRANSITIONS.items():
-        if state != a["status"]:
-            continue
+    for kind in ("executed", "partner_reply", "write_off"):
         try:
-            guard(a, actor)
-            out.append(event)
+            guard_outcome(a, actor, kind)
+            out.append(kind)
         except DomainError:
             pass
     return out

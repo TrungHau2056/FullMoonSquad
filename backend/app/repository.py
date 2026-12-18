@@ -17,6 +17,10 @@ CREATE TABLE IF NOT EXISTS consents (consent_id TEXT PRIMARY KEY, merchant_id TE
 CREATE TABLE IF NOT EXISTS ai_runs (run_id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL, order_id TEXT,
   agent TEXT, kind TEXT, status TEXT, created_at TEXT, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS analysis (merchant_id TEXT PRIMARY KEY, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS demo_receipts (seq INTEGER PRIMARY KEY AUTOINCREMENT, merchant_id TEXT NOT NULL,
+  order_id TEXT NOT NULL, kind TEXT NOT NULL, amount_vnd INTEGER NOT NULL, created_at TEXT, created_by TEXT);
+CREATE TABLE IF NOT EXISTS idempotency (user_id TEXT NOT NULL, idem_key TEXT NOT NULL, method TEXT, path TEXT,
+  body_hash TEXT, status INTEGER, response TEXT, created_at TEXT, PRIMARY KEY (user_id, idem_key));
 """
 
 
@@ -110,3 +114,30 @@ def save_ai_run(conn, run: dict) -> None:
 def ai_runs(conn, merchant_id: str, order_id: str) -> list[dict]:
     return _load(conn.execute("SELECT data FROM ai_runs WHERE merchant_id = ? AND order_id = ? ORDER BY created_at DESC",
                               (merchant_id, order_id)))
+
+
+# ---------------------------------------------------------------- bằng chứng giả lập cho demo (báo có, hoàn, bút toán)
+def save_demo_receipt(conn, r: dict) -> None:
+    conn.execute("INSERT INTO demo_receipts (merchant_id, order_id, kind, amount_vnd, created_at, created_by) "
+                 "VALUES (?, ?, ?, ?, ?, ?)",
+                 (r["merchant_id"], r["order_id"], r["kind"], r["amount_vnd"], r["created_at"], r["by"]))
+
+
+def demo_receipts(conn, merchant_id: str, order_id: str) -> list[dict]:
+    cols = ("seq", "merchant_id", "order_id", "kind", "amount_vnd", "created_at", "created_by")
+    return [dict(zip(cols, r)) for r in conn.execute(
+        "SELECT seq, merchant_id, order_id, kind, amount_vnd, created_at, created_by FROM demo_receipts "
+        "WHERE merchant_id = ? AND order_id = ? ORDER BY seq", (merchant_id, order_id))]
+
+
+# ---------------------------------------------------------------- Idempotency-Key (IETF draft-ietf-httpapi-idempotency-key-header)
+def idem_get(conn, user_id: str, key: str) -> dict | None:
+    r = conn.execute("SELECT method, path, body_hash, status, response FROM idempotency WHERE user_id = ? AND idem_key = ?",
+                     (user_id, key)).fetchone()
+    return dict(method=r[0], path=r[1], body_hash=r[2], status=r[3], response=json.loads(r[4])) if r else None
+
+
+def idem_put(conn, user_id: str, key: str, method: str, path: str, body_hash: str, status: int, response,
+             created_at: str) -> None:
+    conn.execute("INSERT OR REPLACE INTO idempotency VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                 (user_id, key, method, path, body_hash, status, json.dumps(response, ensure_ascii=False), created_at))

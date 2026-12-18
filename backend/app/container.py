@@ -16,7 +16,6 @@ from . import events as ev
 from . import repository as repo
 from .adapters.llm import make_provider
 from .adapters.llm.faulty import FaultInjectingProvider
-from .adapters.partners import MockPartners
 from .adapters.sources import SOURCES
 from .agents.runner import AgentRunner
 from .ai_gateway.gateway import AIGateway
@@ -30,7 +29,6 @@ class Container:
     conn: object
     bus: ev.EventBus
     gateway: AIGateway
-    partners: MockPartners
     runner: AgentRunner
     approvals: ApprovalService
     ingest_report: dict
@@ -61,9 +59,8 @@ def build(reset: bool = True) -> Container:
         return gateway
 
     root_codes = {r["code"] for r in db.reference(conn, "root_causes")}
-    partners = MockPartners()
-    c = Container(conn=conn, bus=bus, gateway=gateway, partners=partners,
-                  runner=AgentRunner(conn, bus, gateway_for, root_codes),
-                  approvals=ApprovalService(conn, bus, partners), ingest_report=report, root_codes=root_codes)
+    runner = AgentRunner(conn, bus, gateway_for, root_codes)
+    c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner,
+                  approvals=ApprovalService(conn, bus, runner), ingest_report=report, root_codes=root_codes)
     reconcile_all(conn, bus)
     return c

@@ -1,159 +1,204 @@
-# API Specification – Revenue Assurance Agent (MVP)
+# API Specification v1 – Revenue Assurance Agent
 
-> Deliverable 7. Nguồn sự thật: `backend/app/api/main.py` (route, middleware), `backend/app/api/security.py` (gateway, RBAC),
-> `backend/app/approvals/` (maker-checker, consent). Base URL khi chạy local: `http://127.0.0.1:8000`.
-> Frontend gọi qua proxy Vite `/api → http://127.0.0.1:8000` (`frontend/vite.config.ts`).
-> Tài liệu tự sinh của FastAPI: `GET /docs` (Swagger) và `GET /openapi.json`.
+> Nguồn sự thật: `backend/app/api/main.py` (route), `backend/app/api/http.py` (quy ước HTTP), `backend/app/api/security.py`
+> (gateway, RBAC), `backend/app/approvals/` (vòng đời hành động, consent). Luồng nghiệp vụ: `docs/tech/Sequence_Diagram.md`.
+> Base URL local: `http://127.0.0.1:8000/api/v1`. OpenAPI tự sinh: `GET /api/v1/docs`, `GET /api/v1/openapi.json`.
 
 ## 1. Quy ước chung
 
-| Mục | Quy ước |
-|---|---|
-| Xác thực | `Authorization: Bearer <token>`; token lấy từ `POST /api/auth/login`, sống 8 giờ (`TOKEN_TTL_S`), lưu trong bộ nhớ tiến trình (khởi động lại là mất). |
-| Merchant | **Merchant dùng thật luôn lấy từ phiên.** `merchant_id` trong body hoặc header `X-Merchant-Id` **chỉ để đối chiếu**: lệch với phiên thì `403 cross_merchant` và ghi audit `ACCESS_DENIED`. Riêng RM (không gắn merchant) phải truyền merchant qua body hoặc header, và merchant đó phải có consent `RM_VIEW` còn hiệu lực. |
-| Tiền, ngày | Số tiền là VND nguyên (`int`). Ngày ISO `YYYY-MM-DD`; thời điểm ISO có múi giờ `+07:00`. |
-| Mã | `merchant_id` khớp `^MCH-\d{3}$`; `order_id` khớp `^ORD-[A-Z0-9]{4,6}$`. |
-| Lỗi | Mọi lỗi (kể cả schema) có dạng `{"detail": {"code": "<mã>", "message": "<tiếng Việt>"}}`; lỗi schema thêm `"fields": ["body.order_id", …]`. |
-| Đường công khai | `GET /api/auth/users`, `POST /api/auth/login`, `GET /api/system`, `GET /api/dataset/root-causes` (`PUBLIC_PATHS`). Mọi đường `/api/*` khác cần token. |
+| Mục | Quy ước | Chuẩn tham chiếu |
+|---|---|---|
+| Phiên bản | Mọi đường dưới `/api/v1`. Thay đổi phá vỡ sẽ sang `/api/v2`. | |
+| Xác thực | `Authorization: Bearer <access_token>`; token lấy từ `POST /auth/login`, sống 8 giờ. Prototype đăng nhập bằng user mẫu; OAuth 2.0 / OIDC ở roadmap. 401 kèm `WWW-Authenticate: Bearer`. | RFC 6750 |
+| Merchant | Merchant dùng thật luôn lấy từ phiên. `merchant_id` trong body hoặc header `X-Merchant-Id` chỉ để đối chiếu: lệch thì `403 cross_merchant` và ghi audit. RM phải truyền merchant, và merchant đó phải có consent `RM_VIEW` còn hiệu lực. | |
+| Lỗi | Problem Details, `Content-Type: application/problem+json`: `{type, title, status, detail, instance, code, request_id, …}`. `type` = `urn:fullmoonsquad:problem:<code>`; `code` để máy đọc; `detail` tiếng Việt cho người đọc. Lỗi schema thêm `fields`; lỗi AI thêm `ai_run_id`, `ai_status`. | RFC 9457 |
+| Truy vết | Gửi `X-Request-ID` (≤ 64 ký tự `A-Za-z0-9._:-`) thì được trả lại; không gửi hoặc sai dạng thì server tự sinh. `traceparent` được trả lại nguyên vẹn. | W3C Trace Context |
+| Ghi an toàn khi gửi lại | Bắt buộc header `Idempotency-Key` (8–128 ký tự) trên `POST /findings/{id}/draft`, `/actions/{id}/approve`, `/actions/{id}/outcome`, `POST /consent`. Cùng user + cùng khóa + cùng nội dung → trả lại đúng response cũ, header `Idempotent-Replayed: true`, không làm lại. Cùng khóa nhưng khác nội dung → `422 idempotency_key_reused`. Thiếu khóa → `400 idempotency_key_required`. Chỉ lưu response thành công. | IETF draft-ietf-httpapi-idempotency-key-header |
+| Danh sách | `GET /findings`, `/actions`, `/audit` trả `{data[], next_cursor, limit}`; tham số `limit` (1–200, mặc định 50) và `cursor` (chuỗi mờ, lấy từ `next_cursor`). Phân trang theo khóa sắp xếp nên ổn định khi dữ liệu đổi giữa hai trang. | |
+| Tiền | Số nguyên VND (ISO 4217 không có chữ số thập phân), tên trường kết thúc `_vnd`; tài nguyên có `currency: "VND"`. | ISO 4217 |
+| Thời gian | Ngày `YYYY-MM-DD`; thời điểm ISO 8601 có múi giờ `+07:00`. | ISO 8601 / RFC 3339 |
+| Mã | `merchant_id` khớp `^MCH-\d{3}$`; `order_id` khớp `^ORD-[A-Z0-9]{4,6}$`. | |
+| Gọi quá nhiều | AI (`run_ai`): 20 lượt / 60 giây / user → `429 rate_limited` kèm `Retry-After: 60`. | RFC 9110 |
+| Đường công khai | `GET /health`, `GET /auth/users`, `POST /auth/login`, `GET /system`, `GET /dataset/root-causes`, `/docs`, `/openapi.json`. | |
 
-### 1.1 Thứ tự kiểm ở gateway (như code đang chạy)
+Tên trường sao kê theo thuật ngữ ISO 20022 (`end_to_end_id`, `value_date`, `booking_date`); số tài khoản kế toán (112, 131, 511, 642…) theo `reference/chart_of_accounts.csv` của BTC. Việc đối chiếu với Thông tư 64/2024/TT-NHNN (Open API ngân hàng) do An Nguyên kiểm.
+
+### 1.1 Thứ tự kiểm ở gateway
 
 Trượt bước nào thì dừng và ghi audit.
 
-| Thứ tự | Bước (đánh số theo spec 9.4) | Ở đâu | Lỗi | Audit |
+| Thứ tự | Bước | Ở đâu | Lỗi | Audit |
 |---|---|---|---|---|
-| 1 | **1. Xác thực** token có, còn hạn – chạy trong middleware `authenticate_first`, **trước khi đọc body** | `api/main.py` | `401 unauthenticated` | `ACCESS_DENIED` (actor `anonymous`, reason `unauthenticated`) |
-| 2 | **5. Kiểm đầu vào** bằng pydantic model của route (pattern mã, độ dài, `Literal`, khoảng số) | handler `RequestValidationError` | `422 invalid_input` + `fields` | `REQUEST_REJECTED` (reason `invalid_input`, path, method, tên trường; không ghi giá trị) |
-| 3 | **3. RBAC** theo `PERMISSIONS` (mục 1.2) | `Gate.check` | `403 role_forbidden` | `ACCESS_DENIED` |
-| 4 | **2. Cô lập merchant**: owner/kế toán/duyệt 2 chỉ dùng merchant của phiên; RM phải chọn merchant (`400 merchant_required`) có consent `RM_VIEW` (`403 consent_missing`) | `Gate.check` | `403 cross_merchant` | `ACCESS_DENIED` (trừ `400 merchant_required`) |
-| 5 | **6. Giới hạn tần suất**, chỉ quyền `run_ai`: 20 lượt / 60 giây / user | `Gate.check` | `429 rate_limited` | `ACCESS_DENIED` |
-| 6 | **4. Quy tắc nghiệp vụ**: phạm vi người duyệt cấp 2, đơn thuộc merchant khác, maker-checker, consent mục đích | route, `approvals/` | mục 3 | `ACCESS_DENIED` cho đơn khác merchant, ngoài phạm vi approver2 và mọi từ chối của state machine; lỗi consent (`role_forbidden`, `consent_missing` 409) chỉ trả lỗi |
+| 1 | Xác thực, chạy trong middleware **trước khi đọc body** | `main.authenticate_first` | `401 unauthenticated` | `ACCESS_DENIED` |
+| 2 | Kiểm đầu vào bằng pydantic (pattern, độ dài, `Literal`, khoảng số) | handler `RequestValidationError` | `422 invalid_input` + `fields` | `REQUEST_REJECTED` (tên trường, không ghi giá trị) |
+| 3 | RBAC theo `PERMISSIONS` | `Gate.check` | `403 role_forbidden` | `ACCESS_DENIED` |
+| 4 | Cô lập merchant | `Gate.check`, `_check_order_access`, `_check_action_access` | `403 cross_merchant`, `400 merchant_required`, `403 consent_missing` | `ACCESS_DENIED` |
+| 5 | Giới hạn tần suất (chỉ `run_ai`) | `Gate.check` | `429 rate_limited` | `ACCESS_DENIED` |
+| 6 | Idempotency-Key | `http.idempotent` | 400 / 422 | – |
+| 7 | Quy tắc nghiệp vụ: phạm vi người duyệt cấp 2, maker-checker, trạng thái, consent | `approvals/` | mục 4 | `ACCESS_DENIED` cho mọi từ chối của máy trạng thái |
 
-Sau bước 4, mọi truy vấn dữ liệu đi qua `db.MerchantScope(conn, p.merchant_id)`.
+Sau bước 4, mọi truy vấn dữ liệu đi qua `db.MerchantScope(conn, merchant_id)`.
 
-### 1.2 Vai trò và quyền (`PERMISSIONS` trong `security.py`)
+### 1.2 Vai trò và quyền
 
-| Quyền | owner (Chủ shop) | accountant (Kế toán) | approver2 (Duyệt cấp 2) | rm (RM VPBank) | agent (tài khoản kỹ thuật) |
+| Quyền | owner (Chủ shop) | accountant (Kế toán) | approver2 (Duyệt thứ hai) | rm (RM VPBank) | agent |
 |---|:-:|:-:|:-:|:-:|:-:|
-| `view_orders` | ✔ | ✔ | ✔ (chỉ ca cần 2 người duyệt) | | |
-| `view_aggregate` | ✔ | ✔ | ✔ | ✔ (chỉ số tổng hợp) | |
-| `view_actions` | ✔ | ✔ | ✔ (chỉ ca cần 2 người duyệt) | | |
-| `act` | ✔ | ✔ | ✔ | | ✔ qua RBAC nhưng **luôn bị state machine chặn** (`agent_cannot_approve`) |
-| `run_ai` | ✔ | ✔ | ✔ (chỉ ca cần 2 người duyệt) | | |
-| `consent` | ✔ | ✔ (chỉ xem) | ✔ (chỉ xem) | | |
+| `view_orders`, `view_actions`, `audit` | ✔ | ✔ | ✔ chỉ ca cần 2 người duyệt | | |
+| `view_aggregate` | ✔ | ✔ | ✔ | ✔ chỉ số tổng hợp | |
+| `act` (duyệt, ghi kết quả, lập tay) | ✔ | ✔ | ✔ chỉ duyệt lượt 2 | | qua RBAC nhưng luôn bị chặn `agent_cannot_approve` |
+| `run_ai` (AI viết bản nháp, giải thích) | ✔ | ✔ | ✔ chỉ xem giải thích | | |
+| `consent` | ✔ cấp, thu hồi | xem | xem | | |
 | `channels` | ✔ | ✔ | | ✔ | |
-| `financing` | ✔ | | | ✔ | |
-| `audit` | ✔ | ✔ | ✔ (chỉ sự kiện của ca cần 2 người duyệt) | | |
+| `financing` | ✔ | | | ✔ cần consent `FINANCING` | |
 
-**Phạm vi người duyệt cấp 2** (`_approver2_scope`): chỉ các đơn có ít nhất một hành động `required_approvals = 2`. Danh sách (`/api/orders`, `/api/actions`, `/api/audit`, `/api/mock/inbox`, `queue` của `/api/reconcile/merchant` với `view = "second_approval"`) được lọc; mở đơn ngoài phạm vi ở `/api/reconcile/order`, `/api/findings/{id}`, `/api/ai/{agent}/run` → `403 role_forbidden`.
-
-User mẫu (đăng nhập giả lập): `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); `u-011-owner`, `u-011-acct`, `u-011-appr2` (MCH-011); `u-015-owner`, `u-015-acct`, `u-015-appr2` (MCH-015); `u-rm`; `svc-agent`.
+User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự cho MCH-011, MCH-015; `u-rm`; `svc-agent`.
 
 ## 2. Endpoint
 
 ### 2.1 Phiên và hệ thống
 
-| Method, path | Token | Input | Output | Lỗi |
-|---|---|---|---|---|
-| `GET /api/auth/users` | không | – | `[ {user_id, name, role, role_label, merchant_id} ]` (chỉ cho prototype) | – |
-| `POST /api/auth/login` | không | `{user_id}` (≤ 40 ký tự) | `{token, user_id, name, role, role_label, merchant_id}` | `401 unknown_user`, `422 invalid_input` |
-| `GET /api/me` | có | – | `{user_id, name, role, role_label, merchant_id}` | 401 |
-| `GET /api/system` | không | – | `{rule_version, demo_mode, data_dir, data_label, ingest{bảng: số dòng}, ingest_issues[{code, source_table, rows}] (chỉ đếm, không lộ mã bản ghi hay merchant), llm{provider, model}, fault_modes, agents{tên: {prompt_version, external_output, allowed_fields, reads_free_text}}}` | – |
-| `GET /api/dataset/root-causes` | không | – | Bảng `data/analysis/A2_3_RootCause.csv` của đội (tổng hợp toàn dataset, không có dữ liệu merchant cụ thể) | – (`[]` nếu thiếu file) |
-| `GET /api/rm/merchants` | có, chỉ RM | – | `[ {merchant_id, trade_name, business_type, shared} ]` (`shared` = có consent `RM_VIEW`) | `403 role_forbidden` (có audit) |
+| Method, path | Token | Input | Output |
+|---|---|---|---|
+| `GET /health` | không | – | `{status:"ok"}` |
+| `GET /auth/users` | không | – | `[ {user_id, name, role, role_label, merchant_id} ]` (chỉ cho prototype) |
+| `POST /auth/login` | không | `{user_id}` | `{access_token, token_type:"Bearer", user_id, name, role, role_label, merchant_id}` |
+| `GET /me` | có | – | `{user_id, name, role, role_label, merchant_id}` |
+| `GET /system` | không | – | `{api_version, rule_version, demo_mode, data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
+| `GET /rm/merchants` | RM | – | `[ {merchant_id, trade_name, business_type, shared} ]` |
 
-### 2.2 Đối soát
+### 2.2 Nạp dữ liệu và đối soát (Sequence Diagram, sơ đồ 2)
 
-| Method, path | Quyền | Input | Output | Lỗi |
-|---|---|---|---|---|
-| `POST /api/reconcile/merchant` | `view_aggregate` | `{merchant_id?, cutoff?}` | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, queue[], view:"full", pending_actions}`; approver2: như trên nhưng `queue` lọc, `view:"second_approval"`; RM: `{merchant, summary (bỏ non_revenue), channels, recommendation, cutoff_date, queue:null, view:"aggregate"}` | 400, 403, `422 invalid_input` |
-| `GET /api/orders` | `view_orders` | header `X-Merchant-Id?` | Finding rút gọn của mọi đơn trong merchant phiên | 403 |
-| `POST /api/reconcile/order` | `view_orders` | `{order_id, merchant_id?}` | `{finding, actions[] (+allowed_events cho người gọi), records{sales_orders (cột buyer_* hiện "Đã che"), payments, cod_shipments, settlement_lines, settlements, bank_statement (counterparty_account chỉ hiện "••••" + 4 ký tự cuối), gl_journal, merchant_provider_contracts, ops_tickets}, ai_runs[], audit[]}` | `403 cross_merchant` (đơn thuộc merchant khác, có audit), `403 role_forbidden` (ngoài phạm vi approver2), `404 not_found` |
-| `GET /api/findings/{finding_id}` | `view_orders` | `finding_id` hoặc `order_id` | Finding đầy đủ (mục 2.6) | như trên |
-| `POST /api/channels/recommend` | `channels` | `{merchant_id?}` | `{merchant_id, trade_name, channels[{channel, provider, method, decision KEEP/CHANGE, rationale, metrics, vpbank_nearest, vpbank_conditions}], additions[{decision:"ADD", option, rationale, vpbank_nearest, vpbank_conditions}], vpbank_fee_note, vpbank_sources, vpbank_checked, label}` | 400, 403 |
+| Method, path | Quyền | Input | Output |
+|---|---|---|---|
+| `POST /imports` | `view_orders` | `{merchant_id?}` | `{merchant_id, source, tables{bảng: số dòng}, missing_sources[], duplicates_removed, issues[]}`. Prototype nạp dữ liệu từ `DATA_DIR` lúc khởi động (che PII, bỏ dòng trùng); endpoint này báo cáo bộ nguồn của merchant. Upload file thật ở roadmap. |
+| `POST /reconcile/merchant` | `view_aggregate` | `{merchant_id?, cut_off?}` (`cutoff` cũng nhận) | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, currency, queue[], status_counts{MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING}, view:"full", pending_actions}`; approver2: `queue` lọc, `view:"second_approval"`; RM: chỉ số tổng hợp, `queue:null`, `view:"aggregate"`. `cut_off` khác 02/12/2026 thì tính lại chỉ để xem (`what_if: true`), không ghi gì. |
+| `POST /reconcile/order` | `view_orders` | `{order_id, merchant_id?}` | `{finding (mục 3), actions[], records{…bản ghi nguồn, cột người mua đã che, tài khoản đối ứng chỉ hiện 4 số cuối}, ai_runs[], audit[]}` |
 
-**What-if theo ngày chốt:** `cutoff` khác `2026-12-02` thì `POST /api/reconcile/merchant` tính lại bằng rule (hàm thuần) chỉ để xem: **không ghi** finding, hành động hay audit; response có thêm `what_if: true`. Ngày không hợp lệ → `422 invalid_input`. Mọi endpoint khác luôn dùng kết quả tại ngày chốt 02/12/2026 tính lúc khởi động.
+### 2.3 Xem ca, lập đề xuất (sơ đồ 3)
 
-### 2.3 Hành động và duyệt (maker-checker)
+| Method, path | Quyền | Input | Output |
+|---|---|---|---|
+| `GET /findings` | `view_orders` | `status?`, `priority?`, `limit`, `cursor` | `{data[finding rút gọn + status], next_cursor, limit}`, P0 lên đầu |
+| `GET /findings/{id}` | `view_orders` | `id` = `finding_id` hoặc `order_id` | Finding đầy đủ + `status` + `recommended_actions[]` (hành động rule đề xuất, chưa lưu) |
+| `POST /findings/{id}/draft` | `run_ai` (AI) hoặc `act` (lập tay) | `{action_type?, simulate?}` cho AI; `{manual:{action_type, amount_vnd, text}}` cho lập tay. Header `Idempotency-Key`. | `201 {action, ai_run, finding_status}`; hành động lưu ở `PROPOSED`. AI trượt kiểm tra → `422 ai_draft_unavailable`; AI không trả lời → `503 ai_draft_unavailable`, cả hai kèm `ai_run_id`; trạng thái và ưu tiên của rule giữ nguyên. Ca `MATCHED`/`WAIT` → `409 no_action_needed`. Đã có hành động cùng loại đang xử lý → `409 duplicate_action`. |
 
-| Method, path | Quyền | Input | Output | Lỗi |
-|---|---|---|---|---|
-| `GET /api/actions` | `view_actions` | – | Hành động của merchant, P0 lên đầu, mỗi cái có `allowed_events` cho người gọi | 403 |
-| `POST /api/actions/{action_id}/{event}`, `event ∈ submit, approve, reject, send` | `act` + guard state machine | `{comment? (≤ 500, được che PII trước khi lưu/audit), approver_id?, decision? ("approve"/"reject")}`. `approver_id` phải bằng user đang đăng nhập; `approve` + `decision:"reject"` xử lý như `reject` | Hành động sau chuyển trạng thái + `allowed_events`; `send` gọi Mock API đối tác và trả `external_receipt` | `403 cross_merchant`, `403 approver_mismatch`, `403 agent_cannot_approve`, `403 role_forbidden`, `403 self_approval`, `409 wrong_state`, `409 approver_missing`, `404 not_found` |
-| `GET /api/mock/inbox` | `view_actions` | – | Hồ sơ đã gửi tới Mock API đối tác (payload tối thiểu: `reference, order_ref, amount_vnd, expected_payout_date, grace_end_date, evidence_refs` (bỏ `TCK-`), `root_cause_code`) | 403 |
+Ca `NEEDS_REVIEW`: Investigator chạy trước, gợi ý nguyên nhân (`draft.suggested_cause`), không bao giờ là kết luận cuối.
 
-Trạng thái (`approvals/fsm.py`): `NEEDS_INVESTIGATION → PROPOSED | NEEDS_REVIEW` (chỉ do lượt chạy Investigator) `→ submit → SUBMITTED → approve (cấp 1) → APPROVED` hoặc `PENDING_SECOND → approve (cấp 2) → APPROVED → send → SENT_EXTERNAL`; `reject` từ `SUBMITTED`/`PENDING_SECOND` → `REJECTED`. `WAITING` không có chuyển nào.
+### 2.4 Duyệt, làm ngoài app, theo dõi, đóng (sơ đồ 4, 5)
 
-| Sự kiện | Ai được làm |
+| Method, path | Quyền | Input | Output |
+|---|---|---|---|
+| `GET /actions` | `view_actions` | `status?`, `limit`, `cursor` | `{data[action + allowed_decisions + allowed_outcomes], next_cursor, limit}` |
+| `GET /actions/{id}` | `view_actions` | – | Hành động (mục 3.2) |
+| `POST /actions/{id}/approve` | `act` | `{approver_id, decision: approve / reject / request_info, comment}`. `comment` bắt buộc khi reject hoặc request_info. Header `Idempotency-Key`. Gọi một lần cho mỗi người duyệt. | Hành động sau quyết định |
+| `POST /actions/{id}/outcome` | `act` (owner, kế toán) | `{kind: executed / partner_reply / write_off, external_ref, note, reply?}`. Header `Idempotency-Key`. | `{action, write_off}` |
+
+Máy trạng thái (`approvals/fsm.py`):
+
+```
+PROPOSED ─lượt 1─┬─ cần 1 người ─────────────► kiểm lại bằng rule ─┬─► APPROVED
+                 └─ cần 2 người ─► REVIEWED ─lượt 2──────────────────┘   └─► CANCELLED (tiền đã về / trùng / đã khớp)
+PROPOSED, REVIEWED ─reject─► REJECTED        ─request_info─► PROPOSED (xóa các lượt duyệt)
+APPROVED ─executed (mã tham chiếu)─► COMPLETED_EXTERNALLY ─thấy đủ bằng chứng─► CLOSED
+                                                          └─thấy một phần─► PARTLY_RECOVERED ─thấy đủ─► CLOSED
+COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OFF mới (PROPOSED, 2 người duyệt);
+                                                    duyệt xong thì cả hai CLOSED
+```
+
+| Quy tắc | Chi tiết |
 |---|---|
-| `submit` (lập) | owner hoặc kế toán; sửa sổ (`LEDGER_FIX`, `LINK_CORRECTION`) chỉ kế toán |
-| `approve` cấp 1 (`SUBMITTED`) | owner hoặc kế toán, **khác người lập** |
-| `approve` cấp 2 (`PENDING_SECOND`) | approver2, **khác người lập và người duyệt cấp 1** |
-| `reject` | khác người lập; ở `SUBMITTED` chỉ owner/kế toán; ở `PENDING_SECOND` chỉ approver2 |
-| `send` | owner hoặc kế toán, chỉ khi `APPROVED` |
-| Bất kỳ | agent / system luôn bị chặn trước cả kiểm trạng thái |
+| Người lập (`maker`) | `agent:advisor` khi AI viết, user khi lập tay, `system:rule-engine` cho bút toán ghi nhận tiền về |
+| Lượt 1 | kế toán hoặc chủ shop, khác người lập |
+| Lượt 2 | chủ shop hoặc người duyệt thứ hai, khác người lập và người duyệt lượt 1 |
+| Cần 2 người | `amount_vnd > 1.000.000` (từng hành động, BRD) hoặc thay đổi sổ (`LEDGER_FIX`, `LINK_CORRECTION`, `WRITE_OFF`, `RECEIPT_ENTRY`) |
+| Agent, hệ thống | không bao giờ duyệt hay ghi kết quả |
+| Bằng chứng đóng ca | đòi tiền (`CLAIM_*`, `PROVIDER_REQUEST`): báo có ngân hàng; hoàn tiền: bản ghi hoàn; sửa sổ: bút toán trong sổ. Phản hồi của đối tác chỉ được ghi lại, không tự đóng ca. |
+| Tiền về | mỗi lần thấy báo có, hệ thống soạn `RECEIPT_ENTRY` (Nợ 112 / Có 131) chờ kế toán và chủ shop duyệt |
+| App không làm | chuyển tiền, ghi sổ, gửi cho đối tác. Duyệt chỉ đổi trạng thái. |
 
-Số người duyệt (`rules/routing.required_approvals`): 2 khi `amount_vnd > 1.000.000` hoặc là sửa sổ; 0 cho `WAIT`; 1 cho trường hợp còn lại.
+### 2.5 AI riêng lẻ
 
-### 2.4 AI (Investigator, Advisor)
+| Method, path | Quyền | Input | Output |
+|---|---|---|---|
+| `POST /ai/{agent}/run`, `agent ∈ investigator, advisor` | `run_ai` | `{order_id, action_id?, simulate?}` | Lượt chạy `{run_id, agent, kind, prompt_version, provider, model, fields_sent[], attempts[{validation}], output (null nếu trượt), status: VALID / NEEDS_REVIEW / BLOCKED}`. Không tạo hành động. |
 
-| Method, path | Quyền | Input | Output | Lỗi |
-|---|---|---|---|---|
-| `POST /api/ai/{agent}/run`, `agent ∈ investigator, advisor` | `run_ai` | `{order_id, action_id?, simulate?}`. `simulate` (chỉ khi `DEMO_MODE=1`) ∈ `wrong_amount, executed_claim, foreign_record, pii_leak, bad_code` | Lượt chạy: `{run_id, merchant_id, order_id, agent, kind, created_at, prompt_version, provider, model, fields_sent[], cache_key, attempts[{attempt, cached, validation{ok, errors, checks[]}}], output (null nếu trượt), status: VALID / NEEDS_REVIEW / BLOCKED, blocked_output, action_id, simulate}` | `403 cross_merchant`, `403 role_forbidden`, `404 not_found`, `422 bad_request` (simulate không hợp lệ), `429 rate_limited` |
+`simulate` (chỉ `DEMO_MODE=1`) ∈ `wrong_amount, executed_claim, foreign_record, pii_leak, bad_code`.
 
-AI không có endpoint nào để duyệt hay gửi. Chi tiết: `docs/prompt-engineering.md`.
+### 2.6 Kênh, consent, tài trợ vốn (sơ đồ 6)
 
-### 2.5 Consent, tài trợ vốn, audit
+| Method, path | Quyền | Input | Output |
+|---|---|---|---|
+| `POST /channels/recommend` | `channels` | `{merchant_id?}` | `{channels[{decision KEEP/CHANGE, rationale, metrics, vpbank_nearest, …}], additions[], vpbank_fee_note, …}` |
+| `GET /consent` | `consent` | – | `[consent]` |
+| `POST /consent` | owner | `{purpose: FINANCING / RM_VIEW, scope?, days? (1–365)}`. Header `Idempotency-Key`. | `201` consent |
+| `POST /consent/{id}/revoke` | owner | – | consent đã thu hồi |
+| `GET /financing/verified-revenue` | `financing` | – | `{merchant_id, consent_id, currency, verified_received_vnd, in_transit_vnd, open_shortage_vnd}`; thiếu consent → `409 consent_missing` |
 
-| Method, path | Quyền | Input | Output | Lỗi |
-|---|---|---|---|---|
-| `GET /api/consent` | `consent` | – | `[ {consent_id, merchant_id, purpose, scope, granted_by, granted_at, expires_at, revoked_at, active} ]` | 403 |
-| `POST /api/consent` | `consent` + chỉ owner | `{purpose: "FINANCING" / "RM_VIEW", scope? (≤ 200, được che PII), days? (1–365, mặc định 180), merchant_id?}` | Consent mới | `403 role_forbidden`, 422 |
-| `POST /api/consent/{consent_id}/revoke` | `consent` + chỉ owner | – | Consent đã thu hồi | `403 role_forbidden`, `404 not_found`, `409 wrong_state` (đã thu hồi trước đó; giữ `revoked_at` đầu) |
-| `GET /api/financing/verified-revenue` | `financing` | header `X-Merchant-Id` (RM) | `{merchant_id, consent_id, verified_received_vnd, in_transit_vnd, open_shortage_vnd, note}` | `409 consent_missing` (thiếu consent `FINANCING`), 403 |
-| `GET /api/audit?subject=` | `audit` | `subject?` | Tối đa 300 sự kiện mới nhất của merchant: `{seq, ts, event_type, actor, merchant_id, subject_id, payload, hash}` | 403 |
-| `GET /api/audit/verify` | `audit` | – | `{ok, checked, broken_at}` (kiểm toàn chuỗi băm) | 403 |
-| `POST /api/demo/audit/tamper` | `audit`, chỉ khi `DEMO_MODE=1` | – | `{tampered_seq, verify}` – mô phỏng kẻ có quyền DB sửa 1 dòng | `404` khi tắt demo, `409 empty` |
+Consent: `{consent_id, merchant_id, purpose, scope, granted_by, granted_at, expires_at, revoked_at, status: AUTHORISED / REVOKED / EXPIRED, active}` (trạng thái theo cách gọi của Open Banking).
 
-Loại sự kiện audit (`events.py`): `FINDING_GENERATED, AI_DRAFT, AI_VALIDATION_FAILED, APPROVAL_REQUESTED, APPROVAL_COMPLETED, CONSENT_RECORDED, ACTION_STATUS_CHANGED, ACCESS_DENIED, REQUEST_REJECTED, EXTERNAL_SUBMITTED`.
+### 2.7 Audit, demo, kiểm thử
 
-### 2.6 Finding object (BRD 9.2, `rules/evaluate.to_finding`)
+| Method, path | Quyền | Output |
+|---|---|---|
+| `GET /audit?subject=` | `audit` | `{data[{seq, ts, event_type, actor, merchant_id, subject_id, payload, hash}], next_cursor, limit}`, mới nhất trước |
+| `GET /audit/verify` | `audit` | `{ok, checked, broken_at}` |
+| `POST /demo/audit/tamper` | `audit`, `DEMO_MODE=1` | Mô phỏng người có quyền DB sửa một dòng |
+| `POST /demo/receipts` | `act`, `DEMO_MODE=1` | `{order_id, kind: bank_credit / refund / journal, amount_vnd}` → giả lập dữ liệu mới về, trả các hành động đổi trạng thái |
+| `GET /scenarios` | `view_orders` | So kết quả rule với `data/scenarios/kich_ban_kiem_thu.csv` |
+| `GET /dataset/root-causes` | không | Bảng tổng hợp toàn dataset của đội |
 
-`finding_id, merchant_id, order_id, channel, method, provider, order_time, gmv_vnd, order_status, contractual_net_vnd (null khi chưa có capture/COD chưa thu), entitled_net_vnd, net_breakdown{seller_basis, platform_subsidy, shipping_customer, customer_paid, processing_fee, commission, withholding, shipping_merchant, contractual_net}, contract_id, sla_business_days, expected_payout_date (null khi không có ngày), grace_end_date, recheck_date (chỉ IN_TRANSIT), days_overdue, received_vnd, in_transit_vnd, open_exposure_vnd (+ thiếu / − merchant giữ thừa / 0), root_cause_code (null khi rule không kết luận), category, is_exception, money_state, priority (P0/P1/P2/WAIT/""), owner, needs_ai, evidence_refs[], reasoning[], date_reasoning[], data_issues[], classifier, rule_version, cutoff_date, extra (vd. extra.error, extra.mapping, extra.candidates)`.
+Sự kiện audit: `FINDING_GENERATED, AI_DRAFT, AI_VALIDATION_FAILED, APPROVAL_REQUESTED, APPROVAL_COMPLETED, CONSENT_RECORDED, ACTION_STATUS_CHANGED, ACCESS_DENIED, REQUEST_REJECTED`.
 
-## 3. Mã lỗi
+## 3. Đối tượng
+
+### 3.1 Finding (`rules/evaluate.to_finding`)
+
+`finding_id, merchant_id, order_id, status (MATCHED / WAIT / OPEN / NEEDS_REVIEW / DATA_MISSING), channel, method, provider, order_time, gmv_vnd, contractual_net_vnd, entitled_net_vnd, net_breakdown{…}, contract_id, sla_business_days, expected_payout_date, grace_end_date, recheck_date, days_overdue, received_vnd, in_transit_vnd, open_exposure_vnd (+ thiếu / − đang giữ thừa / 0), root_cause_code, category, is_exception, money_state, priority (P0/P1/P2/WAIT), owner, needs_ai, evidence_refs[], reasoning[], date_reasoning[], data_issues[], classifier, rule_version, cutoff_date, extra, currency`.
+
+### 3.2 Action (`approvals/service.py`)
+
+`action_id (ACT-<đơn>-<thứ tự>), finding_id, merchant_id, order_id, action_type, label, amount_vnd, currency, owner, recipient, required_approvals, priority, status, source (ai / manual / system), maker, maker_info, draft{text, kind, evidence_refs, assumptions, written_by, suggested_cause}, ai_run_id, approval_1, approval_2, rejection, info_requests[], cancel_reason{code, message}, outcome{external_ref, user_id, at, comment}, replies[], recovered_vnd, written_off_vnd, write_off_for, receipt_for, journal_lines[], history[], created_at, updated_at` + `allowed_decisions[]`, `allowed_outcomes[]` cho người gọi.
+
+Mọi chữ do người nhập (`comment`, `note`, `text`, `external_ref`) được che PII trước khi lưu và ghi audit.
+
+## 4. Mã lỗi (`code`)
 
 | HTTP | `code` | Khi nào |
 |---|---|---|
-| 400 | `merchant_required` | RM gọi API cần merchant mà không truyền merchant |
-| 401 | `unauthenticated`, `unknown_user` | Thiếu/sai/hết hạn token; user không tồn tại khi đăng nhập |
-| 403 | `role_forbidden` | Vai trò không có quyền (RBAC, phạm vi approver2, guard của state machine/consent) |
-| 403 | `cross_merchant` | Merchant trong input, hoặc đơn/hành động được hỏi, thuộc merchant khác phiên |
+| 400 | `merchant_required` | RM gọi API cần merchant mà không truyền |
+| 400 | `idempotency_key_required`, `idempotency_key_invalid` | Thiếu hoặc sai dạng `Idempotency-Key` |
+| 400 | `cursor_invalid` | `cursor` không đọc được |
+| 401 | `unauthenticated`, `unknown_user` | Thiếu, sai hoặc hết hạn token; user không tồn tại |
+| 403 | `role_forbidden` | Vai trò không có quyền, ngoài phạm vi người duyệt thứ hai, sai lượt duyệt |
+| 403 | `cross_merchant` | Merchant, đơn hay hành động thuộc merchant khác |
 | 403 | `consent_missing` | RM xem merchant chưa có consent `RM_VIEW` |
 | 403 | `approver_mismatch` | `approver_id` khác user đang đăng nhập |
-| 403 | `agent_cannot_approve` | Tài khoản agent/hệ thống lập, duyệt, gửi hay từ chối |
-| 403 | `self_approval` | Người duyệt/từ chối trùng người lập, hoặc duyệt cấp 2 trùng người lập/duyệt 1 |
-| 404 | `not_found` | Đơn, finding, hành động, consent không tồn tại |
-| 409 | `wrong_state` | Sự kiện không hợp lệ với trạng thái hiện tại; thu hồi consent lần hai |
-| 409 | `approver_missing` | `send` khi chưa đủ chữ ký |
-| 409 | `consent_missing` | Dùng doanh thu cho tài trợ vốn khi chưa có consent `FINANCING` |
-| 409 | `empty` | Demo sửa audit khi chưa có sự kiện |
-| 422 | `invalid_input` | Input sai schema (kèm `fields`); `cutoff` không phải ngày hợp lệ |
-| 422 | `bad_request` | Chế độ mô phỏng AI không hợp lệ hoặc đang tắt demo |
-| 429 | `rate_limited` | Gọi AI quá 20 lần / 60 giây |
+| 403 | `agent_cannot_approve` | Agent hoặc hệ thống duyệt, ghi kết quả |
+| 403 | `self_approval` | Người duyệt trùng người lập hoặc người duyệt lượt 1 |
+| 404 | `not_found` | Không có đơn, finding, hành động, consent |
+| 409 | `wrong_state` | Thao tác không hợp lệ với trạng thái hiện tại |
+| 409 | `no_action_needed` | Lập đề xuất cho ca khớp hoặc đang chờ tiền trong hạn |
+| 409 | `duplicate_action` | Đã có hành động cùng loại đang xử lý |
+| 409 | `no_recommendation`, `nothing_to_write_off` | Rule không có đề xuất; đã thu đủ |
+| 409 | `consent_missing` | Tài trợ vốn khi chưa có consent `FINANCING` |
+| 422 | `invalid_input` | Sai schema (kèm `fields`) |
+| 422 | `reason_required`, `reference_required` | Từ chối / yêu cầu bổ sung / xóa nợ thiếu lý do; ghi "đã làm" thiếu mã tham chiếu |
+| 422 | `ai_draft_unavailable` | AI trượt kiểm tra (kèm `ai_run_id`, `ai_status`) |
+| 422 | `idempotency_key_reused` | Khóa đã dùng cho nội dung khác |
+| 422 | `bad_request` | Chế độ mô phỏng không hợp lệ |
+| 429 | `rate_limited` | Gọi AI quá 20 lần / 60 giây (kèm `Retry-After`) |
+| 503 | `ai_draft_unavailable` | Không gọi được model |
 
-### 3.1 Lỗi nghiệp vụ bắt buộc theo BRD 14 – cách MVP thể hiện
+### 4.1 Lỗi dữ liệu (Sequence Diagram, bảng lỗi)
 
-Lỗi dữ liệu cấp đơn nằm trong `finding.data_issues[]` (và `finding.extra.error` khi rule không kết luận được); `summary.data_issue_counts` đếm theo mã cho từng merchant.
-
-| Lỗi BRD | Mã trong MVP | Cách thể hiện |
-|---|---|---|
-| Thiếu dữ liệu nguồn | `missing_source_data` | Lỗi khởi động (thiếu file hoặc cột bắt buộc): message bắt đầu bằng `missing_source_data:`; app không chạy, không phải lỗi API |
-| Rail thẻ không hỗ trợ | `unsupported_card_rail` | Nhiều rail cùng hiệu lực, phí đã thu không khớp rail nào và không có rail nội địa → không đoán hợp đồng: `root_cause_code = null`, `NEEDS_INVESTIGATION`. `payments.card_rail` ngoài `domestic`/`international` cũng được ghi vào `data_issues` |
-| Mã provider mơ hồ | `ambiguous_provider_ref` | `provider_order_ref` trỏ > 1 đơn cùng merchant → classifier `AmbiguousProviderRef`: `root_cause_code = null`, `NEEDS_INVESTIGATION`, `extra.ambiguous_payments` |
-| Thiếu ngày hiệu lực hợp đồng | `missing_contract_effective_date` (và `missing_contract`) | Hợp đồng có `effective_from` rỗng không được áp; không có hợp đồng hiệu lực → không tính net |
-| Không có ngày payout | `no_payout_date` | `expected_payout_date = null` + lý do trong `date_reasoning` (chưa có capture thành công, hoặc carrier chưa xác nhận thu COD) |
-| Khoản có không phải doanh thu | `non_revenue_credit`, `unlinked_transfer` | Không phân bổ vào đơn; `summary.non_revenue[]` (`kind ∈ INTEREST, OWNER_FUNDS (tín hiệu AML), UNLINKED_TRANSFER, UNKNOWN_CREDIT`, `issue_code`); `summary.non_revenue_vnd` không gồm chuyển khoản chưa gắn, số đó nằm ở `summary.unlinked_transfer_vnd` |
-| Dòng nguồn trùng | `duplicate_source_row` | Lúc nạp: giữ dòng đầu theo khóa chính, bỏ dòng sau, ghi bảng `ingest_issues`; `GET /api/system` trả số đếm theo mã + bảng |
-| Thiếu consent | `consent_missing` | `409` (tài trợ vốn), `403` (RM) |
-| Thiếu người duyệt | `approver_missing` | `409` khi gửi; `PENDING_SECOND` khi mới có 1 chữ ký mà cần 2 |
+| Lỗi | Cách thể hiện |
+|---|---|
+| Thiếu file nguồn | Lỗi khởi động `missing_source_data:`; `POST /imports` liệt kê `missing_sources` |
+| Không có hợp đồng, thiếu ngày hiệu lực, rail thẻ không hỗ trợ | `status = DATA_MISSING` cho riêng đơn đó, mã trong `data_issues` |
+| Không có ngày payout | `expected_payout_date = null`, lý do trong `date_reasoning`; đơn không bao giờ bị coi là quá hạn |
+| Mã cổng trỏ sai đơn | Cả hai đơn hiện ra; `ORDER_MAPPING_ERROR` hoặc `NEEDS_REVIEW` |
+| Dòng nguồn trùng | Đếm một lần; `ingest_issues`, `POST /imports.duplicates_removed` |
+| Khoản có không phải doanh thu | Để riêng ở `summary.non_revenue[]`, không gắn vào đơn |
+| Thiếu người duyệt | Hành động đứng ở `PROPOSED` hoặc `REVIEWED` |
+| AI hết giờ hoặc trượt kiểm tra | Chỉ còn kết quả rule; trạng thái, ưu tiên giữ nguyên |
+| Thiếu consent | Không chia sẻ gì với VPBank |

@@ -1,0 +1,114 @@
+"""Quy ước HTTP dùng chung cho API v1.
+
+- Lỗi: RFC 9457 Problem Details (`application/problem+json`), thêm `code` để máy đọc và `request_id`.
+- Truy vết: nhận `X-Request-ID` (hoặc tự sinh) và W3C `traceparent`, trả lại trên mọi response.
+- Ghi an toàn khi gửi lại: `Idempotency-Key` (IETF draft-ietf-httpapi-idempotency-key-header) cho các POST
+  đổi trạng thái. Cùng khóa + cùng nội dung → trả lại đúng response cũ, không làm lại; khác nội dung → 422.
+- Danh sách: phân trang bằng con trỏ mờ `cursor` + `limit`, trả `{data, next_cursor}`.
+- Tiền là số nguyên VND (ISO 4217, 0 chữ số thập phân), mỗi tài nguyên có `currency: "VND"`;
+  thời điểm ISO 8601 có múi giờ +07:00.
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import re
+import uuid
+from datetime import datetime
+from typing import Callable
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+from .. import repository as repo
+from ..audit.log import VN_TZ
+
+PROBLEM_BASE = "urn:fullmoonsquad:problem:"
+TITLES = {
+    400: "Yêu cầu không hợp lệ", 401: "Chưa xác thực", 403: "Không có quyền", 404: "Không tìm thấy",
+    409: "Xung đột trạng thái", 422: "Không xử lý được nội dung", 429: "Gọi quá nhiều lần",
+    500: "Lỗi máy chủ", 503: "Dịch vụ tạm thời không dùng được",
+}
+REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._:-]{1,64}$")
+IDEM_KEY_RE = re.compile(r"^[\x21-\x7e]{8,128}$")
+
+
+def request_id(request: Request) -> str:
+    rid = getattr(request.state, "request_id", None)
+    if rid:
+        return rid
+    given = request.headers.get("x-request-id") or ""
+    rid = given if REQUEST_ID_RE.match(given) else uuid.uuid4().hex
+    request.state.request_id = rid
+    return rid
+
+
+def problem(request: Request, status: int, code: str, detail: str, headers: dict | None = None,
+            **extensions) -> JSONResponse:
+    body = dict(type=PROBLEM_BASE + code, title=TITLES.get(status, "Lỗi"), status=status, detail=detail,
+                instance=request.url.path, code=code, request_id=request_id(request)) | extensions
+    return JSONResponse(status_code=status, content=body, media_type="application/problem+json",
+                        headers=headers or {})
+
+
+class ProblemError(Exception):
+    """Lỗi do route tự ném, đã có đủ thông tin để thành Problem Details."""
+
+    def __init__(self, status: int, code: str, detail: str, headers: dict | None = None, **extensions):
+        super().__init__(detail)
+        self.status, self.code, self.detail, self.headers, self.extensions = status, code, detail, headers, extensions
+
+
+# ------------------------------------------------------------------ Idempotency-Key
+def _hash(method: str, path: str, body: bytes) -> str:
+    return hashlib.sha256(method.encode() + b" " + path.encode() + b"\n" + body).hexdigest()
+
+
+async def idempotent(request: Request, conn, user_id: str, run: Callable[[], tuple[int, object]],
+                     required: bool = True) -> JSONResponse:
+    key = request.headers.get("idempotency-key")
+    if not key:
+        if required:
+            raise ProblemError(400, "idempotency_key_required",
+                               "Thao tác này đổi trạng thái: gửi kèm header Idempotency-Key (8–128 ký tự).")
+        status, body = run()
+        return JSONResponse(status_code=status, content=body)
+    if not IDEM_KEY_RE.match(key):
+        raise ProblemError(400, "idempotency_key_invalid", "Idempotency-Key phải dài 8–128 ký tự in được.")
+    body_hash = _hash(request.method, request.url.path, await request.body())
+    old = repo.idem_get(conn, user_id, key)
+    if old:
+        if old["body_hash"] != body_hash:
+            raise ProblemError(422, "idempotency_key_reused",
+                               "Idempotency-Key này đã dùng cho một yêu cầu khác. Dùng khóa mới cho yêu cầu mới.")
+        return JSONResponse(status_code=old["status"], content=old["response"], headers={"Idempotent-Replayed": "true"})
+    status, body = run()
+    if 200 <= status < 300:
+        repo.idem_put(conn, user_id, key, request.method, request.url.path, body_hash, status, body,
+                      datetime.now(VN_TZ).isoformat(timespec="seconds"))
+        conn.commit()
+    return JSONResponse(status_code=status, content=body)
+
+
+# ------------------------------------------------------------------ phân trang
+def _enc(key) -> str:
+    return base64.urlsafe_b64encode(json.dumps(key, ensure_ascii=False).encode()).decode().rstrip("=")
+
+
+def _dec(cursor: str):
+    try:
+        return json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+    except (ValueError, json.JSONDecodeError):
+        raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
+
+
+def paginate(items: list[dict], sort_key: Callable[[dict], tuple], limit: int, cursor: str | None) -> dict:
+    """Phân trang theo khóa sắp xếp (keyset): ổn định khi danh sách thay đổi giữa hai trang."""
+    rows = sorted(items, key=sort_key)
+    if cursor:
+        after = tuple(_dec(cursor))
+        rows = [r for r in rows if tuple(sort_key(r)) > after]
+    page = rows[:limit]
+    nxt = _enc(list(sort_key(page[-1]))) if len(rows) > limit else None
+    return dict(data=page, next_cursor=nxt, limit=limit)

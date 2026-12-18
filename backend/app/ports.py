@@ -5,7 +5,8 @@ Adapter cụ thể được chọn ở container.py theo cấu hình, nên thay 
 hay đối tác bên ngoài không phải sửa lõi.
 
   Driving side (gọi vào lõi):  REST API (api/), CLI, job chạy theo lịch
-  Driven side (lõi gọi ra):     DataSource, LLMProvider, PartnerGateway, AuditSink
+  Driven side (lõi gọi ra):     DataSource, LLMProvider, AuditSink
+  (Không có cổng gửi ra đối tác: app chỉ đổi trạng thái, người làm việc thật ở ngoài app.)
 """
 from __future__ import annotations
 
@@ -33,14 +34,6 @@ class LLMProvider(Protocol):
 
     def complete(self, *, agent: str, system: str, payload: dict, temperature: float) -> str:
         """Nhận prompt đã lọc, trả text (JSON) thô. Không có tool, không gọi ra ngoài."""
-        ...
-
-
-@runtime_checkable
-class PartnerGateway(Protocol):
-    """Bên ngoài nhận hồ sơ đã duyệt: hãng vận chuyển, cổng thanh toán, sàn, hệ thống kế toán."""
-
-    def submit(self, *, partner: str, kind: str, payload: dict) -> dict:
         ...
 
 

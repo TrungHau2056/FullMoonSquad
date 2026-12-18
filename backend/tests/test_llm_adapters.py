@@ -92,3 +92,23 @@ def test_anthropic_adapter_haiku_skips_effort_and_fallbacks(monkeypatch):
     kw = fake.calls[0]
     assert kw["model"] == "claude-haiku-4-5"
     assert "output_config" not in kw and "fallbacks" not in kw and "betas" not in kw
+
+
+def test_advisor_may_cite_the_unsaved_candidate_action_id(client, login):
+    """Bản nháp cho hành động chưa lưu: AI trích mã ACT-… của chính nó không bị coi là bản ghi lạ."""
+    from app.api.main import C
+    from app.validator.validator import ValidationContext
+    seen = {}
+    orig = ValidationContext.__init__
+
+    def spy(self, *a, **kw):
+        orig(self, *a, **kw)
+        seen["refs"] = self.known_refs
+    ValidationContext.__init__ = spy
+    try:
+        C().runner.run("advisor", "MCH-018", "ORD-F1818", "u-018-acct",
+                       action=dict(action_id="ACT-ORD-F1818-9", action_type="PROVIDER_REQUEST", label="x",
+                                   amount_vnd=247500, owner="payment_ops", recipient=None, required_approvals=1))
+    finally:
+        ValidationContext.__init__ = orig
+    assert "ACT-ORD-F1818-9" in seen["refs"]

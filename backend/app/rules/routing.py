@@ -40,9 +40,13 @@ ACTION_LABELS = {
     "CLAIM_PROVIDER": "Hồ sơ đòi phí thu dư",
     "PROVIDER_REQUEST": "Yêu cầu provider xác nhận và chuyển tiền",
     "LINK_CORRECTION": "Đề xuất sửa liên kết chứng từ",
-    "WAIT": "Chờ, không cần làm gì",
+    "WRITE_OFF": "Đề xuất xóa khoản không thu hồi được",
+    "RECEIPT_ENTRY": "Bút toán ghi nhận tiền về (Nợ 112 / Có 131)",
 }
-LEDGER_TYPES = {"LEDGER_FIX", "LINK_CORRECTION"}
+# Hành động thay đổi sổ sách: luôn cần 2 người duyệt (đề 6.4).
+LEDGER_TYPES = {"LEDGER_FIX", "LINK_CORRECTION", "WRITE_OFF", "RECEIPT_ENTRY"}
+# Loại hành động người dùng được tự lập (viết tay) khi AI không có bản nháp.
+MANUAL_TYPES = {"REFUND", "LEDGER_FIX", "CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "LINK_CORRECTION"}
 
 
 def route(code: str | None) -> dict:
@@ -53,15 +57,22 @@ def route(code: str | None) -> dict:
 
 
 def required_approvals(action_type: str, amount: int) -> int:
-    """1 người duyệt có tên; 2 người khi > 1.000.000 ₫ hoặc có sửa sổ. WAIT không cần."""
-    if action_type == "WAIT":
-        return 0
+    """1 người duyệt có tên; 2 người khi > 1.000.000 ₫ hoặc có sửa sổ.
+
+    Ngưỡng áp cho từng hành động (BRD). Việc cộng dồn nhiều hành động như ghi chú BPMN còn chờ
+    An Nguyên chốt (Sequence Diagram, mục "To confirm" số 5).
+    """
     if action_type in LEDGER_TYPES or amount > config.TWO_APPROVER_THRESHOLD_VND:
         return 2
     return 1
 
 
-def actions_for(f: dict) -> list[dict]:
+def recommended_actions(f: dict) -> list[dict]:
+    """Hành động rule đề xuất cho một finding (loại, số tiền, đội, số người duyệt). Chưa lưu, chưa ai lập.
+
+    Hành động chỉ được lưu (trạng thái PROPOSED) khi người dùng xin bản nháp: AI viết lời, hoặc người tự viết.
+    Ca WAIT và ca khớp không có hành động.
+    """
     code = f["root_cause_code"]
     oid = f["order_id"]
     exp = f["open_exposure_vnd"]
@@ -86,23 +97,10 @@ def actions_for(f: dict) -> list[dict]:
         out.append(("LINK_CORRECTION", amt, f["owner"], None))
     elif code == "FALSE_PAYMENT_SUCCESS":
         out.append(("PROVIDER_REQUEST", exp, "payment_ops", f"{f['provider']}"))
-    elif code == "IN_TRANSIT":
-        out.append(("WAIT", 0, "", None))
     elif code is None:
         out.append(("LINK_CORRECTION", 0, "merchant_finance", None))
 
-    actions = []
-    for i, (atype, amount, owner, recipient) in enumerate(out, 1):
-        if atype == "WAIT":
-            status = "WAITING"
-        elif f["needs_ai"]:
-            status = "NEEDS_INVESTIGATION"
-        else:
-            status = "PROPOSED"
-        actions.append(dict(
-            action_id=f"ACT-{oid}-{i}", finding_id=f["finding_id"], merchant_id=f["merchant_id"], order_id=oid,
-            action_type=atype, label=ACTION_LABELS[atype], amount_vnd=int(amount or 0), owner=owner,
-            recipient=recipient, required_approvals=required_approvals(atype, int(amount or 0)),
-            priority=f["priority"], status=status, maker=None, approver1=None, approver2=None,
-            recheck_date=f.get("recheck_date"), evidence_refs=f["evidence_refs"]))
-    return actions
+    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=ACTION_LABELS[atype],
+                 amount_vnd=int(amount or 0), owner=owner, recipient=recipient,
+                 required_approvals=required_approvals(atype, int(amount or 0)), priority=f["priority"])
+            for i, (atype, amount, owner, recipient) in enumerate(out, 1)]

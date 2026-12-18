@@ -1,6 +1,7 @@
-"""REST API (driving adapter). Tên endpoint theo BRD mục 14, thêm vài GET tiện cho UI.
+"""REST API v1 (driving adapter). Endpoint theo docs/tech/Sequence_Diagram.md, mục "API used".
 
 Chạy:  uvicorn app.api.main:app --reload --port 8000   (từ thư mục backend/)
+Tài liệu OpenAPI: /api/v1/docs. Quy ước lỗi, Idempotency-Key, phân trang: xem app/api/http.py.
 """
 from __future__ import annotations
 
@@ -9,10 +10,10 @@ from contextlib import asynccontextmanager
 from datetime import date
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import config, container, db
 from .. import events as ev
@@ -21,14 +22,18 @@ from .. import scenarios as scenarios_svc
 from ..adapters.llm.faulty import MODES as FAULT_MODES
 from ..agents.specs import AGENTS
 from ..approvals import consent as consent_svc
-from ..approvals.fsm import DomainError, allowed_events
+from ..approvals.fsm import DomainError, PENDING_APPROVAL
+from ..approvals.service import finding_status
 from ..audit import log as audit
 from ..rules import calendar as cal
 from ..rules.channels import recommend
 from ..rules.evaluate import evaluate_merchant
 from ..rules.metrics import by_channel, merchant_summary, sort_queue
+from ..rules.routing import PRIORITY_ORDER
+from .http import ProblemError, idempotent, paginate, problem, request_id
 from .security import ROLE_LABELS, USERS, Gate, Principal, Sessions, bearer, x_merchant
 
+PREFIX = "/api/v1"
 STATE: dict = {}
 
 
@@ -41,16 +46,53 @@ async def lifespan(app: FastAPI):
     c.conn.close()
 
 
-app = FastAPI(title="Full Moon Squad – Revenue Assurance Agent API", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Full Moon Squad – Revenue Assurance Agent API", version="1.0.0", lifespan=lifespan,
+              docs_url=f"{PREFIX}/docs", openapi_url=f"{PREFIX}/openapi.json", redoc_url=None)
+r = APIRouter(prefix=PREFIX)
 
 
+def C():
+    return STATE["c"]
+
+
+def gate() -> Gate:
+    return STATE["gate"]
+
+
+# ------------------------------------------------------------------ lỗi → RFC 9457
 @app.exception_handler(DomainError)
-async def domain_error(_: Request, e: DomainError):
-    return JSONResponse(status_code=e.http, content={"detail": {"code": e.code, "message": e.message}})
+async def _domain_error(request: Request, e: DomainError):
+    return problem(request, e.http, e.code, e.message)
 
 
-# Đường không cần đăng nhập (chọn user mẫu, thông tin hệ thống, bảng phân tích tổng của đội).
-PUBLIC_PATHS = {"/api/auth/users", "/api/auth/login", "/api/system", "/api/dataset/root-causes"}
+@app.exception_handler(ProblemError)
+async def _problem_error(request: Request, e: ProblemError):
+    return problem(request, e.status, e.code, e.detail, e.headers, **e.extensions)
+
+
+@app.exception_handler(StarletteHTTPException)
+async def _http_error(request: Request, e: StarletteHTTPException):
+    d = e.detail if isinstance(e.detail, dict) else dict(code="not_found" if e.status_code == 404 else "error",
+                                                         message=str(e.detail))
+    ext = {k: v for k, v in d.items() if k not in ("code", "message")}
+    return problem(request, e.status_code, d.get("code", "error"), d.get("message", ""), e.headers, **ext)
+
+
+@app.exception_handler(RequestValidationError)
+async def _invalid_input(request: Request, e: RequestValidationError):
+    """Bước 5: đầu vào sai schema → 422, có ghi audit (không ghi giá trị đã gửi)."""
+    uid = gate().sessions.resolve(_token(request)) if "gate" in STATE else None
+    fields = [".".join(str(x) for x in err.get("loc", ())) for err in e.errors()]
+    C().bus.publish(ev.REQUEST_REJECTED, actor=uid or "anonymous",
+                    merchant_id=USERS[uid]["merchant_id"] if uid else None, subject_id=request.url.path,
+                    payload=dict(reason="invalid_input", path=request.url.path, method=request.method, fields=fields))
+    return problem(request, 422, "invalid_input", "Dữ liệu gửi lên không đúng định dạng: " + ", ".join(fields),
+                   fields=fields)
+
+
+# ------------------------------------------------------------------ middleware
+PUBLIC_PATHS = {f"{PREFIX}/auth/users", f"{PREFIX}/auth/login", f"{PREFIX}/system", f"{PREFIX}/dataset/root-causes",
+                f"{PREFIX}/docs", f"{PREFIX}/openapi.json", f"{PREFIX}/health"}
 
 
 def _token(request: Request) -> str | None:
@@ -59,109 +101,138 @@ def _token(request: Request) -> str | None:
 
 @app.middleware("http")
 async def authenticate_first(request: Request, call_next):
-    """Bước 1 của gateway chạy TRƯỚC kiểm đầu vào: request chưa xác thực bị 401 (và ghi audit) trước khi
-    body được đọc. Nhờ vậy thứ tự thật là 1 xác thực → 5 schema → 3 RBAC → 2 cô lập → 6 tần suất."""
+    """Xác thực chạy TRƯỚC kiểm đầu vào: request chưa xác thực bị 401 (có audit) trước khi body được đọc.
+    Thứ tự: 1 xác thực → 5 schema → 3 RBAC → 2 cô lập merchant → 6 tần suất. Mọi response mang X-Request-ID."""
+    rid = request_id(request)
     path = request.url.path
     if path.startswith("/api/") and path not in PUBLIC_PATHS and "gate" in STATE:
-        if not STATE["gate"].sessions.resolve(_token(request)):
+        if not gate().sessions.resolve(_token(request)):
             C().bus.publish(ev.ACCESS_DENIED, actor="anonymous", merchant_id=None, subject_id=path,
                             payload=dict(reason="unauthenticated", path=path, method=request.method))
-            return JSONResponse(status_code=401, content={"detail": {
-                "code": "unauthenticated", "message": "Phiên đăng nhập không hợp lệ hoặc đã hết hạn."}})
-    return await call_next(request)
-
-
-@app.exception_handler(RequestValidationError)
-async def invalid_input(request: Request, e: RequestValidationError):
-    """Bước 5: đầu vào sai schema → 422 cùng dạng lỗi với các lỗi khác, có ghi audit (không ghi giá trị đã gửi)."""
-    uid = STATE["gate"].sessions.resolve(_token(request)) if "gate" in STATE else None
-    fields = [".".join(str(x) for x in err.get("loc", ())) for err in e.errors()]
-    C().bus.publish(ev.REQUEST_REJECTED, actor=uid or "anonymous",
-                    merchant_id=USERS[uid]["merchant_id"] if uid else None, subject_id=request.url.path,
-                    payload=dict(reason="invalid_input", path=request.url.path, method=request.method, fields=fields))
-    return JSONResponse(status_code=422, content={"detail": {
-        "code": "invalid_input", "message": "Dữ liệu gửi lên không đúng định dạng: " + ", ".join(fields),
-        "fields": fields}})
-
-
-def C():
-    return STATE["c"]
-
-
-def gate():
-    return STATE["gate"]
+            resp = problem(request, 401, "unauthenticated", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+                           {"WWW-Authenticate": "Bearer"})
+            resp.headers["X-Request-ID"] = rid
+            return resp
+    resp = await call_next(request)
+    resp.headers["X-Request-ID"] = rid
+    if request.headers.get("traceparent"):
+        resp.headers["traceparent"] = request.headers["traceparent"]
+    return resp
 
 
 # ------------------------------------------------------------------ models (bước 5: kiểm đầu vào)
+MERCHANT = r"^MCH-\d{3}$"
+ORDER = r"^ORD-[A-Z0-9]{4,6}$"
+
+
 class LoginIn(BaseModel):
     user_id: str = Field(max_length=40)
 
 
+class ImportIn(BaseModel):
+    merchant_id: str | None = Field(default=None, pattern=MERCHANT)
+
+
 class ReconcileMerchantIn(BaseModel):
-    merchant_id: str | None = Field(default=None, pattern=r"^MCH-\d{3}$")
-    cutoff: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$")
+    merchant_id: str | None = Field(default=None, pattern=MERCHANT)
+    cut_off: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$",
+                                validation_alias=AliasChoices("cut_off", "cutoff"))
 
 
 class ReconcileOrderIn(BaseModel):
-    merchant_id: str | None = Field(default=None, pattern=r"^MCH-\d{3}$")
-    order_id: str = Field(pattern=r"^ORD-[A-Z0-9]{4,6}$")
+    merchant_id: str | None = Field(default=None, pattern=MERCHANT)
+    order_id: str = Field(pattern=ORDER)
 
 
-class ActionIn(BaseModel):
+class ManualActionIn(BaseModel):
+    action_type: Literal["REFUND", "LEDGER_FIX", "CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST",
+                         "LINK_CORRECTION"]
+    amount_vnd: int = Field(ge=0, le=10_000_000_000)
+    text: str = Field(default="", max_length=2000)
+
+
+class DraftIn(BaseModel):
+    action_type: str | None = Field(default=None, max_length=40)
+    manual: ManualActionIn | None = None
+    simulate: str | None = None
+
+
+class DecisionIn(BaseModel):
+    approver_id: str = Field(max_length=40)
+    decision: Literal["approve", "reject", "request_info"]
     comment: str = Field(default="", max_length=500)
-    approver_id: str | None = None
-    decision: Literal["approve", "reject"] | None = None
+
+
+class OutcomeIn(BaseModel):
+    kind: Literal["executed", "partner_reply", "write_off"]
+    external_ref: str = Field(default="", max_length=80)
+    note: str = Field(default="", max_length=1000)
+    reply: Literal["accepted", "partly_accepted", "refused", "pending"] | None = None
 
 
 class AIRunIn(BaseModel):
-    order_id: str = Field(pattern=r"^ORD-[A-Z0-9]{4,6}$")
+    order_id: str = Field(pattern=ORDER)
     action_id: str | None = None
     simulate: str | None = None
 
 
 class ConsentIn(BaseModel):
-    merchant_id: str | None = Field(default=None, pattern=r"^MCH-\d{3}$")
+    merchant_id: str | None = Field(default=None, pattern=MERCHANT)
     purpose: Literal["FINANCING", "RM_VIEW"]
     scope: str = Field(default="Chỉ số doanh thu đã xác minh 90 ngày gần nhất", max_length=200)
     days: int = Field(default=180, ge=1, le=365)
 
 
 class ChannelsIn(BaseModel):
-    merchant_id: str | None = Field(default=None, pattern=r"^MCH-\d{3}$")
+    merchant_id: str | None = Field(default=None, pattern=MERCHANT)
 
 
-# ------------------------------------------------------------------ auth
-@app.get("/api/auth/users")
+class ReceiptIn(BaseModel):
+    order_id: str = Field(pattern=ORDER)
+    kind: Literal["bank_credit", "refund", "journal"]
+    amount_vnd: int = Field(gt=0, le=10_000_000_000)
+
+
+Limit = Query(default=50, ge=1, le=200)
+Cursor = Query(default=None, max_length=400)
+
+
+# ------------------------------------------------------------------ hệ thống, đăng nhập
+@r.get("/health")
+async def health():
+    return dict(status="ok")
+
+
+@r.get("/auth/users")
 async def list_users():
-    """Chỉ cho prototype: danh sách user mẫu để chọn vai trò khi đăng nhập giả lập."""
+    """Chỉ cho prototype: danh sách user mẫu để chọn vai trò khi đăng nhập giả lập (OAuth2/OIDC ở roadmap)."""
     return [dict(user_id=k, name=v["name"], role=v["role"], role_label=ROLE_LABELS[v["role"]],
                  merchant_id=v["merchant_id"]) for k, v in USERS.items()]
 
 
-@app.post("/api/auth/login")
+@r.post("/auth/login")
 async def login(body: LoginIn):
     tok = gate().sessions.login(body.user_id)
     u = USERS[body.user_id]
-    return dict(token=tok, user_id=body.user_id, name=u["name"], role=u["role"], role_label=ROLE_LABELS[u["role"]],
-                merchant_id=u["merchant_id"])
+    return dict(access_token=tok, token_type="Bearer", user_id=body.user_id, name=u["name"], role=u["role"],
+                role_label=ROLE_LABELS[u["role"]], merchant_id=u["merchant_id"])
 
 
-@app.get("/api/me")
-async def me(authorization=Depends(bearer)):
-    uid = gate().sessions.resolve((authorization or "").removeprefix("Bearer ").strip())
-    if not uid:
-        raise HTTPException(401, detail=dict(code="unauthenticated", message="Chưa đăng nhập."))
+@r.get("/me")
+async def me(request: Request):
+    uid = gate().sessions.resolve(_token(request))
     u = USERS[uid]
     return dict(user_id=uid, name=u["name"], role=u["role"], role_label=ROLE_LABELS[u["role"]], merchant_id=u["merchant_id"])
 
 
-@app.get("/api/system")
+@r.get("/system")
 async def system():
     c = C()
-    return dict(rule_version=config.RULE_VERSION, demo_mode=config.DEMO_MODE, data_dir=str(config.DATA_DIR.name),
+    return dict(api_version="v1", rule_version=config.RULE_VERSION, demo_mode=config.DEMO_MODE,
+                data_dir=str(config.DATA_DIR.name),
                 data_label="Fixture tự dựng (chưa phải dataset của đề)" if config.DATA_DIR.name == "fixture" else "Dataset",
+                cutoff_date=cal.CUTOFF_DATE.isoformat(), currency="VND", timezone="+07:00",
                 ingest=c.ingest_report,
-                # API công khai: chỉ đếm theo mã lỗi + bảng, không lộ mã bản ghi hay merchant.
                 ingest_issues=db.rows(c.conn, "SELECT code, source_table, COUNT(*) AS rows FROM ingest_issues "
                                                "GROUP BY code, source_table ORDER BY code, source_table"),
                 llm=c.gateway.provider_info, fault_modes=FAULT_MODES,
@@ -170,80 +241,97 @@ async def system():
                                 reads_free_text=v.allow_untrusted_text) for k, v in AGENTS.items()})
 
 
-# ------------------------------------------------------------------ RM: merchant đã đồng ý chia sẻ
-@app.get("/api/rm/merchants")
+@r.get("/rm/merchants")
 async def rm_merchants(request: Request, authorization=Depends(bearer)):
-    uid = gate().sessions.resolve((authorization or "").removeprefix("Bearer ").strip())
-    if not uid:
-        raise HTTPException(401, detail=dict(code="unauthenticated", message="Chưa đăng nhập."))
+    uid = gate().sessions.resolve(_token(request))
     if USERS[uid]["role"] != "rm":
         u = USERS[uid]
         raise gate()._deny(403, "role_forbidden", "Chỉ RM dùng API này.",
                            Principal(user_id=uid, name=u["name"], role=u["role"], home_merchant=u["merchant_id"]), request)
     c = C()
-    out = []
-    for m in db.rows(c.conn, "SELECT merchant_id, trade_name, business_type FROM merchants ORDER BY merchant_id"):
-        out.append(m | dict(shared=bool(consent_svc.active(c.conn, m["merchant_id"], "RM_VIEW"))))
-    return out
+    return [m | dict(shared=bool(consent_svc.active(c.conn, m["merchant_id"], "RM_VIEW")))
+            for m in db.rows(c.conn, "SELECT merchant_id, trade_name, business_type FROM merchants ORDER BY merchant_id")]
 
 
-# ------------------------------------------------------------------ reconcile
-@app.post("/api/reconcile/merchant")
+# ------------------------------------------------------------------ sơ đồ 2: nạp dữ liệu, đối soát
+SOURCES = ("sales_orders", "payments", "cod_shipments", "settlements", "settlement_lines", "bank_statement",
+           "gl_journal", "refunds", "merchant_provider_contracts")
+
+
+@r.post("/imports")
+async def imports(body: ImportIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Kiểm bộ nguồn của merchant: số dòng mỗi file, dòng trùng đã bỏ, file còn thiếu.
+
+    Prototype nạp dữ liệu từ DATA_DIR lúc khởi động (đã che PII, bỏ dòng trùng). Upload file thật ở roadmap.
+    """
+    p = gate().check(request, authorization, "view_orders", body.merchant_id, xm)
+    scope = db.MerchantScope(C().conn, p.merchant_id)
+    counts = {t: len(scope.table(t)) for t in SOURCES}
+    issues = db.rows(C().conn, "SELECT code, source_table, COUNT(*) AS rows FROM ingest_issues WHERE merchant_id = ? "
+                               "GROUP BY code, source_table ORDER BY code, source_table", (p.merchant_id,))
+    return dict(merchant_id=p.merchant_id, source="DATA_DIR", tables=counts,
+                missing_sources=[t for t, n in counts.items() if n == 0 and t != "refunds"],
+                duplicates_removed=sum(i["rows"] for i in issues if i["code"] == "duplicate_source_row"),
+                issues=issues)
+
+
+@r.post("/reconcile/merchant")
 async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, authorization=Depends(bearer),
                              xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_aggregate", body.merchant_id, xm)
     c = C()
     a = repo.analysis(c.conn, p.merchant_id)
     findings = None
-    if body.cutoff:
+    if body.cut_off:
         try:
-            cutoff = date.fromisoformat(body.cutoff)
+            cutoff = date.fromisoformat(body.cut_off)
         except ValueError:
-            raise HTTPException(422, detail=dict(code="invalid_input", message="cutoff không phải ngày hợp lệ.",
-                                                 fields=["body.cutoff"]))
+            raise ProblemError(422, "invalid_input", "cut_off không phải ngày hợp lệ.", fields=["body.cut_off"])
         if cutoff != cal.CUTOFF_DATE:
             # Tính lại theo ngày chốt khác: hàm thuần, chỉ đọc, KHÔNG ghi finding/hành động/audit.
             a, findings = _analysis_at(c.conn, p.merchant_id, cutoff)
     if p.role == "rm":  # RM chỉ thấy chỉ số tổng hợp + đề xuất kênh
         return dict(merchant=a["merchant"], summary={k: v for k, v in a["summary"].items() if k != "non_revenue"},
                     channels=a["channels"], recommendation=a["recommendation"], cutoff_date=a["cutoff_date"],
-                    queue=None, view="aggregate")
+                    currency="VND", queue=None, view="aggregate")
     scope = _approver2_scope(c.conn, p)
-    queue = [f for f in sort_queue(findings if findings is not None else repo.findings(c.conn, p.merchant_id))
-             if scope is None or f["order_id"] in scope]
+    fs = findings if findings is not None else repo.findings(c.conn, p.merchant_id)
+    queue = [f for f in sort_queue(fs) if scope is None or f["order_id"] in scope]
     acts = [x for x in repo.actions(c.conn, p.merchant_id) if scope is None or x["order_id"] in scope]
-    return a | dict(queue=[_light(f) for f in queue], view="full" if scope is None else "second_approval",
-                    pending_actions=sum(1 for x in acts if x["status"] in ("PROPOSED", "SUBMITTED", "PENDING_SECOND", "NEEDS_REVIEW")))
+    counts: dict[str, int] = {}
+    for f in fs:
+        counts[finding_status(f)] = counts.get(finding_status(f), 0) + 1
+    return a | dict(currency="VND", queue=[_light(f) for f in queue], status_counts=counts,
+                    view="full" if scope is None else "second_approval",
+                    pending_actions=sum(1 for x in acts if x["status"] in PENDING_APPROVAL))
 
 
 def _analysis_at(conn, merchant_id: str, cutoff: date) -> tuple[dict, list[dict]]:
     data = db.MerchantScope(conn, merchant_id).load_all()
-    r = evaluate_merchant(data, cutoff)
-    channels = by_channel(r["findings"])
+    res = evaluate_merchant(data, cutoff)
+    channels = by_channel(res["findings"])
     merchant = data["merchants"][0]
-    a = dict(merchant=merchant, summary=merchant_summary(r["findings"], r["non_revenue"], r["batch_checks"]),
-             channels=channels, recommendation=recommend(merchant, channels), batch_checks=r["batch_checks"],
+    a = dict(merchant=merchant, summary=merchant_summary(res["findings"], res["non_revenue"], res["batch_checks"]),
+             channels=channels, recommendation=recommend(merchant, channels), batch_checks=res["batch_checks"],
              cutoff_date=cutoff.isoformat(), rule_version=config.RULE_VERSION, what_if=True)
-    return a, r["findings"]
+    return a, res["findings"]
 
 
 def _approver2_scope(conn, p) -> set[str] | None:
-    """RBAC 9.4: người duyệt cấp 2 chỉ xem các ca cần duyệt 2 cấp. None = không giới hạn."""
+    """RBAC 9.4: người duyệt cấp 2 chỉ xem các ca có hành động cần 2 người duyệt. None = không giới hạn."""
     if p.role != "approver2":
         return None
     return {a["order_id"] for a in repo.actions(conn, p.merchant_id) if a["required_approvals"] >= 2}
 
 
 def _check_order_access(c, p, request: Request, order_or_finding_id: str) -> dict:
-    """Tra finding trong merchant của phiên. Đơn của merchant khác → 403 cross_merchant + audit (mục 12:
-    "truy cập chéo → 403 + audit"); chấp nhận việc 403/404 cho biết mã có tồn tại ở nơi khác hay không,
-    vì đó chỉ là mã đơn, không có dữ liệu. Ngoài phạm vi người duyệt cấp 2 → 403 role_forbidden."""
+    """Tra finding trong merchant của phiên. Đơn của merchant khác → 403 cross_merchant + audit."""
     f = repo.finding(c.conn, p.merchant_id, order_or_finding_id)
     if not f:
         owner = repo.finding_owner(c.conn, order_or_finding_id)
         if owner and owner != p.merchant_id:
             raise gate()._deny(403, "cross_merchant", "Không được truy cập dữ liệu của merchant khác.", p, request, owner)
-        raise HTTPException(404, detail=dict(code="not_found", message=f"Không có đơn {order_or_finding_id}."))
+        raise ProblemError(404, "not_found", f"Không có đơn {order_or_finding_id}.")
     scope = _approver2_scope(c.conn, p)
     if scope is not None and f["order_id"] not in scope:
         raise gate()._deny(403, "role_forbidden", "Người duyệt cấp 2 chỉ xem các ca cần duyệt 2 cấp.", p, request,
@@ -251,21 +339,33 @@ def _check_order_access(c, p, request: Request, order_or_finding_id: str) -> dic
     return f
 
 
+def _check_action_access(c, p, request: Request, action_id: str) -> None:
+    owner = repo.action_owner(c.conn, action_id)
+    if owner and owner != p.merchant_id:
+        raise gate()._deny(403, "cross_merchant", "Không được thao tác hành động của merchant khác.", p, request, owner)
+    a = repo.action(c.conn, p.merchant_id, action_id)
+    scope = _approver2_scope(c.conn, p)
+    if a and scope is not None and a["order_id"] not in scope:
+        raise gate()._deny(403, "role_forbidden", "Người duyệt cấp 2 chỉ xem các ca cần duyệt 2 cấp.", p, request,
+                           p.merchant_id)
+
+
+LIGHT_KEYS = ("finding_id", "order_id", "channel", "method", "provider", "order_time", "gmv_vnd", "contractual_net_vnd",
+              "expected_payout_date", "grace_end_date", "received_vnd", "open_exposure_vnd", "in_transit_vnd",
+              "root_cause_code", "category", "priority", "money_state", "is_exception", "needs_ai", "days_overdue",
+              "owner")
+
+
 def _light(f: dict) -> dict:
-    keys = ("finding_id", "order_id", "channel", "method", "provider", "order_time", "gmv_vnd", "contractual_net_vnd",
-            "expected_payout_date", "grace_end_date", "received_vnd", "open_exposure_vnd", "in_transit_vnd",
-            "root_cause_code", "category", "priority", "money_state", "is_exception", "needs_ai", "days_overdue", "owner")
-    return {k: f.get(k) for k in keys}
+    return {k: f.get(k) for k in LIGHT_KEYS} | dict(status=finding_status(f), currency="VND")
 
 
-@app.get("/api/orders")
-async def orders(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
-    p = gate().check(request, authorization, "view_orders", x_merchant=xm)
-    scope = _approver2_scope(C().conn, p)
-    return [_light(f) for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
+def _full(f: dict) -> dict:
+    return f | dict(status=finding_status(f), currency="VND",
+                    recommended_actions=C().approvals.recommendations(f))
 
 
-@app.post("/api/reconcile/order")
+@r.post("/reconcile/order")
 async def reconcile_order(body: ReconcileOrderIn, request: Request, authorization=Depends(bearer),
                           xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_orders", body.merchant_id, xm)
@@ -285,11 +385,11 @@ async def reconcile_order(body: ReconcileOrderIn, request: Request, authorizatio
         "merchant_provider_contracts": [x for x in scope.table("merchant_provider_contracts") if x["contract_id"] in refs],
         "ops_tickets": [x for x in scope.table("ops_tickets") if x["ticket_id"] in refs],
     }
-    acts = [a | {"allowed_events": allowed_events(a, p.actor)} for a in repo.actions(c.conn, p.merchant_id, f["order_id"])]
+    acts = [c.approvals.view(a, p.actor) for a in repo.actions(c.conn, p.merchant_id, f["order_id"])]
     subjects = [f["finding_id"]] + [a["action_id"] for a in acts]
     trail = [e for e in audit.events(c.conn, p.merchant_id, limit=500) if e["subject_id"] in subjects]
-    return dict(finding=f, actions=acts, records=records, ai_runs=repo.ai_runs(c.conn, p.merchant_id, f["order_id"]),
-                audit=trail)
+    return dict(finding=_full(f), actions=acts, records=records,
+                ai_runs=repo.ai_runs(c.conn, p.merchant_id, f["order_id"]), audit=trail)
 
 
 def _mask(o: dict) -> dict:
@@ -302,155 +402,230 @@ def _mask_account(b: dict) -> dict:
     return b | {"counterparty_account": ("••••" + acc[-4:]) if acc else acc}
 
 
-@app.get("/api/findings/{finding_id}")
+# ------------------------------------------------------------------ sơ đồ 3: xem ca, lập đề xuất
+@r.get("/findings")
+async def list_findings(request: Request, status: str | None = Query(default=None, max_length=20),
+                        priority: str | None = Query(default=None, max_length=4), limit: int = Limit,
+                        cursor: str | None = Cursor, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_orders", x_merchant=xm)
+    scope = _approver2_scope(C().conn, p)
+    rows = [_light(f) for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
+    rows = [x for x in rows if (not status or x["status"] == status) and (not priority or x["priority"] == priority)]
+    return paginate(rows, lambda x: (PRIORITY_ORDER.get(x["priority"] or "", 9), x["order_id"]), limit, cursor)
+
+
+@r.get("/findings/{finding_id}")
 async def get_finding(finding_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_orders", x_merchant=xm)
-    return _check_order_access(C(), p, request, finding_id)
+    return _full(_check_order_access(C(), p, request, finding_id))
 
 
-# ------------------------------------------------------------------ actions
-@app.get("/api/actions")
-async def list_actions(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+@r.post("/findings/{finding_id}/draft", status_code=201)
+async def draft(finding_id: str, body: DraftIn, request: Request, authorization=Depends(bearer),
+                xm=Depends(x_merchant)):
+    """AI viết bản nháp cho hành động rule đề xuất, hoặc lưu hành động người tự viết (`manual`). Lưu PROPOSED."""
+    p = gate().check(request, authorization, "run_ai" if body.manual is None else "act", x_merchant=xm)
+    if body.simulate and (not config.DEMO_MODE or body.simulate not in FAULT_MODES):
+        raise ProblemError(422, "bad_request", "Chế độ mô phỏng không hợp lệ.")
+    c = C()
+    f = _check_order_access(c, p, request, finding_id)
+
+    def run():
+        res = c.approvals.draft(p.merchant_id, f["finding_id"], p.actor, action_type=body.action_type,
+                                manual=body.manual.model_dump() if body.manual else None, simulate=body.simulate)
+        if res["action"] is None:
+            run_ = res["ai_run"]
+            blocked = run_["status"] == "BLOCKED"
+            raise ProblemError(503 if blocked and run_.get("blocked_reason") == "llm_unavailable" else 422,
+                               "ai_draft_unavailable", res["message"], ai_run_id=run_["run_id"],
+                               ai_status=run_["status"], finding_status=res["finding_status"])
+        return 201, dict(action=c.approvals.view(res["action"], p.actor), ai_run=res["ai_run"],
+                         finding_status=res["finding_status"])
+
+    return await idempotent(request, c.conn, p.user_id, run)
+
+
+# ------------------------------------------------------------------ sơ đồ 4, 5: duyệt, kết quả
+@r.get("/actions")
+async def list_actions(request: Request, status: str | None = Query(default=None, max_length=24),
+                       limit: int = Limit, cursor: str | None = Cursor, authorization=Depends(bearer),
+                       xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_actions", x_merchant=xm)
-    from ..rules.routing import PRIORITY_ORDER
     scope = _approver2_scope(C().conn, p)
-    acts = [a for a in repo.actions(C().conn, p.merchant_id) if scope is None or a["order_id"] in scope]
-    acts.sort(key=lambda a: (PRIORITY_ORDER.get(a["priority"], 9), a["action_id"]))
-    return [a | {"allowed_events": allowed_events(a, p.actor)} for a in acts]
+    acts = [C().approvals.view(a, p.actor) for a in repo.actions(C().conn, p.merchant_id)
+            if (scope is None or a["order_id"] in scope) and (not status or a["status"] == status)]
+    return paginate(acts, lambda a: (PRIORITY_ORDER.get(a["priority"] or "", 9), a["action_id"]), limit, cursor)
 
 
-@app.post("/api/actions/{action_id}/{event}")
-async def act(action_id: str, event: Literal["submit", "approve", "reject", "send"], body: ActionIn,
-              request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+@r.get("/actions/{action_id}")
+async def get_action(action_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_actions", x_merchant=xm)
+    c = C()
+    _check_action_access(c, p, request, action_id)
+    return c.approvals.view(c.approvals.get(p.merchant_id, action_id), p.actor)
+
+
+@r.post("/actions/{action_id}/approve")
+async def approve(action_id: str, body: DecisionIn, request: Request, authorization=Depends(bearer),
+                  xm=Depends(x_merchant)):
+    """Một lượt quyết định của một người duyệt: approve, reject hoặc request_info. Gọi một lần cho mỗi người."""
     p = gate().check(request, authorization, "act", x_merchant=xm)
     c = C()
-    owner = repo.action_owner(c.conn, action_id)
-    if owner and p.merchant_id and owner != p.merchant_id:
-        raise gate()._deny(403, "cross_merchant", "Không được thao tác hành động của merchant khác.", p, request, owner)
-    if p.merchant_id is None:
-        p.merchant_id = owner
-    if body.approver_id and body.approver_id != p.user_id:
+    _check_action_access(c, p, request, action_id)
+    if body.approver_id != p.user_id:
         raise gate()._deny(403, "approver_mismatch", "approver_id phải là người đang đăng nhập.", p, request, p.merchant_id)
-    if event == "approve" and body.decision == "reject":
-        event = "reject"
-    return c.approvals.transition(p.merchant_id, action_id, event, p.actor, body.comment)
+    return await idempotent(request, c.conn, p.user_id,
+                            lambda: (200, c.approvals.decide(p.merchant_id, action_id, p.actor, body.decision,
+                                                             body.comment)))
 
 
-# ------------------------------------------------------------------ AI
-@app.post("/api/ai/{agent}/run")
+@r.post("/actions/{action_id}/outcome")
+async def outcome(action_id: str, body: OutcomeIn, request: Request, authorization=Depends(bearer),
+                  xm=Depends(x_merchant)):
+    """Ghi việc đã làm ngoài app (mã tham chiếu), phản hồi của đối tác, hoặc đề xuất xóa nợ phần không thu được."""
+    p = gate().check(request, authorization, "act", x_merchant=xm)
+    c = C()
+    _check_action_access(c, p, request, action_id)
+    return await idempotent(request, c.conn, p.user_id,
+                            lambda: (200, c.approvals.outcome(p.merchant_id, action_id, p.actor, body.kind,
+                                                              note=body.note, external_ref=body.external_ref,
+                                                              reply=body.reply)))
+
+
+# ------------------------------------------------------------------ AI (giải thích riêng, không tạo hành động)
+@r.post("/ai/{agent}/run")
 async def run_agent(agent: Literal["investigator", "advisor"], body: AIRunIn, request: Request,
                     authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "run_ai", x_merchant=xm)
     if body.simulate and (not config.DEMO_MODE or body.simulate not in FAULT_MODES):
-        raise HTTPException(422, detail=dict(code="bad_request", message="Chế độ mô phỏng không hợp lệ."))
+        raise ProblemError(422, "bad_request", "Chế độ mô phỏng không hợp lệ.")
     c = C()
     _check_order_access(c, p, request, body.order_id)
+    if body.action_id:
+        _check_action_access(c, p, request, body.action_id)
     return c.runner.run(agent, p.merchant_id, body.order_id, p.user_id, action_id=body.action_id, simulate=body.simulate)
 
 
-# ------------------------------------------------------------------ consent
-@app.get("/api/consent")
+# ------------------------------------------------------------------ sơ đồ 6: kênh, consent
+def _consent_view(x: dict) -> dict:
+    """Trạng thái kiểu Open Banking: AUTHORISED / REVOKED / EXPIRED."""
+    st = "REVOKED" if x.get("revoked_at") else ("AUTHORISED" if consent_svc.is_active(x) else "EXPIRED")
+    return x | dict(status=st, active=st == "AUTHORISED")
+
+
+@r.get("/consent")
 async def list_consent(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "consent", x_merchant=xm)
-    return [x | {"active": consent_svc.is_active(x)} for x in repo.consents(C().conn, p.merchant_id)]
+    return [_consent_view(x) for x in repo.consents(C().conn, p.merchant_id)]
 
 
-@app.post("/api/consent")
+@r.post("/consent", status_code=201)
 async def grant_consent(body: ConsentIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "consent", body.merchant_id, xm)
     c = C()
-    return consent_svc.grant(c.conn, c.bus, p.merchant_id, body.purpose, body.scope, p.actor, body.days)
+    return await idempotent(request, c.conn, p.user_id, lambda: (201, _consent_view(
+        consent_svc.grant(c.conn, c.bus, p.merchant_id, body.purpose, body.scope, p.actor, body.days))))
 
 
-@app.post("/api/consent/{consent_id}/revoke")
+@r.post("/consent/{consent_id}/revoke")
 async def revoke_consent(consent_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "consent", x_merchant=xm)
     c = C()
-    return consent_svc.revoke(c.conn, c.bus, p.merchant_id, consent_id, p.actor)
+    return _consent_view(consent_svc.revoke(c.conn, c.bus, p.merchant_id, consent_id, p.actor))
 
 
-@app.get("/api/financing/verified-revenue")
+@r.get("/financing/verified-revenue")
 async def verified_revenue(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """Dùng doanh thu đã xác minh cho tài trợ vốn: bắt buộc consent FINANCING (roadmap, không thuộc MVP)."""
     p = gate().check(request, authorization, "financing", x_merchant=xm)
     c = C()
     cs = consent_svc.require(c.conn, p.merchant_id, "FINANCING")
     s = repo.analysis(c.conn, p.merchant_id)["summary"]
-    return dict(merchant_id=p.merchant_id, consent_id=cs["consent_id"], verified_received_vnd=s["received_vnd"],
-                in_transit_vnd=s["in_transit_vnd"], open_shortage_vnd=s["shortage_vnd"],
-                note="Chỉ số tổng hợp; không có dữ liệu người mua.")
+    return dict(merchant_id=p.merchant_id, consent_id=cs["consent_id"], currency="VND",
+                verified_received_vnd=s["received_vnd"], in_transit_vnd=s["in_transit_vnd"],
+                open_shortage_vnd=s["shortage_vnd"], note="Chỉ số tổng hợp; không có dữ liệu người mua.")
 
 
-# ------------------------------------------------------------------ channels
-@app.post("/api/channels/recommend")
+@r.post("/channels/recommend")
 async def channels(body: ChannelsIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "channels", body.merchant_id, xm)
     return repo.analysis(C().conn, p.merchant_id)["recommendation"]
 
 
 # ------------------------------------------------------------------ audit
-@app.get("/api/audit")
-async def get_audit(request: Request, subject: str | None = None, authorization=Depends(bearer), xm=Depends(x_merchant)):
+@r.get("/audit")
+async def get_audit(request: Request, subject: str | None = Query(default=None, max_length=60), limit: int = Limit,
+                    cursor: str | None = Cursor, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "audit", x_merchant=xm)
-    evs = audit.events(C().conn, p.merchant_id, subject, limit=300)
+    evs = audit.events(C().conn, p.merchant_id, subject, limit=5000)
     scope = _approver2_scope(C().conn, p)
     if scope is not None:
         keep = tuple(f"FND-{o}" for o in scope) + tuple(f"ACT-{o}-" for o in scope)
         evs = [e for e in evs if (e["subject_id"] or "").startswith(keep)]
-    return evs
+    return paginate(evs, lambda e: (-e["seq"],), limit, cursor)
 
 
-@app.get("/api/audit/verify")
+@r.get("/audit/verify")
 async def verify_audit(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     gate().check(request, authorization, "audit", x_merchant=xm)
     return audit.verify(C().conn)
 
 
-@app.post("/api/demo/audit/tamper")
+# ------------------------------------------------------------------ chỉ cho demo (DEMO_MODE)
+def _demo_only():
+    if not config.DEMO_MODE:
+        raise ProblemError(404, "not_found", "Không có đường dẫn này.")
+
+
+@r.post("/demo/audit/tamper")
 async def tamper(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "audit", x_merchant=xm)
-    if not config.DEMO_MODE:
-        raise HTTPException(404)
+    _demo_only()
     c = C()
     ev_ = audit.events(c.conn, p.merchant_id, limit=1000)
     if not ev_:
-        raise HTTPException(409, detail=dict(code="empty", message="Chưa có sự kiện."))
+        raise ProblemError(409, "empty", "Chưa có sự kiện.")
     target = ev_[len(ev_) // 2]["seq"]
     audit.tamper_for_demo(c.conn, target)
     return dict(tampered_seq=target, verify=audit.verify(c.conn))
 
 
-@app.get("/api/mock/inbox")
-async def inbox(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
-    p = gate().check(request, authorization, "view_actions", x_merchant=xm)
-    scope = _approver2_scope(C().conn, p)
-    acts = {a["action_id"] for a in repo.actions(C().conn, p.merchant_id) if scope is None or a["order_id"] in scope}
-    return [x for x in C().partners.inbox if x["payload"]["reference"] in acts]
+@r.post("/demo/receipts", status_code=201)
+async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Giả lập dữ liệu mới về (báo có, bản ghi hoàn, bút toán) để xem vòng theo dõi và đóng ca ở sơ đồ 5."""
+    p = gate().check(request, authorization, "act", x_merchant=xm)
+    _demo_only()
+    c = C()
+    _check_order_access(c, p, request, body.order_id)
+    return dict(order_id=body.order_id, kind=body.kind, amount_vnd=body.amount_vnd, currency="VND",
+                changed=c.approvals.add_receipt(p.merchant_id, body.order_id, body.kind, body.amount_vnd, p.actor))
 
 
 # ------------------------------------------------------------------ kịch bản kiểm thử (đáp án tính tay)
-@app.get("/api/scenarios")
+@r.get("/scenarios")
 async def run_scenarios(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """So kết quả rule engine với data/scenarios/kich_ban_kiem_thu.csv, chỉ cho merchant của phiên."""
     p = gate().check(request, authorization, "view_orders", x_merchant=xm)
     res = scenarios_svc.run_merchant(C().conn, p.merchant_id)
     scope = _approver2_scope(C().conn, p)
     if scope is not None:
-        res = [r for r in res if r["order_id"] in scope]
+        res = [x for x in res if x["order_id"] in scope]
     return dict(results=res, summary=scenarios_svc.summary(res), fixture=scenarios_svc.is_fixture(),
                 rule_version=config.RULE_VERSION, cutoff_date=cal.CUTOFF_DATE.isoformat())
 
 
-# ------------------------------------------------------------------ toàn bộ dataset (bảng phân tích của đội)
-@app.get("/api/dataset/root-causes")
+@r.get("/dataset/root-causes")
 async def dataset_root_causes():
     path = config.ANALYSIS_DIR / "A2_3_RootCause.csv"
     if not path.exists():
         return []
     with open(path, encoding="utf-8") as fh:
         rows = list(csv.DictReader(fh))
-    for r in rows:
+    for x in rows:
         for k in ("orders", "exposure_net", "shortage", "excess"):
-            r[k] = int(r[k])
-        r["share_abs"] = float(str(r["share_abs"]).replace(",", "."))
+            x[k] = int(x[k])
+        x["share_abs"] = float(str(x["share_abs"]).replace(",", "."))
     return rows
+
+
+app.include_router(r)

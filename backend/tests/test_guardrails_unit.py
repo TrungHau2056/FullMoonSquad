@@ -12,7 +12,7 @@ from app.agents.specs import AGENTS
 from app.ai_gateway.gateway import AIGateway, GatewayBlocked
 from app.api.security import Sessions
 from app.approvals import consent
-from app.approvals.fsm import Actor, DomainError, apply
+from app.approvals.fsm import Actor, DomainError, after_approve, allowed_decisions, guard_decision, guard_outcome
 from app.audit import log as audit
 from app.validator.validator import ValidationContext, executed_claims, validate
 
@@ -140,7 +140,7 @@ def test_known_structured_tokens_are_not_treated_as_root_causes():
 # ------------------------------------------------------------------ state machine duyệt
 def _action(**kw):
     return dict(action_id="ACT-X-1", action_type="CLAIM_CARRIER", required_approvals=1, status="PROPOSED",
-                maker=None, approver1=None) | kw
+                maker="agent:advisor", approval_1=None) | kw
 
 
 OWNER, ACCT, ACCT2, APPR2, RM, AGENT = (Actor("o", "owner"), Actor("a", "accountant"), Actor("a2", "accountant"),
@@ -153,32 +153,40 @@ def _err(fn):
     return e.value.code
 
 
-def test_maker_cannot_reject_own_submission():
-    a = _action(status="SUBMITTED", maker="a")
-    assert _err(lambda: apply(a, "reject", ACCT)) == "self_approval"
-    assert _err(lambda: apply(a, "reject", APPR2)) == "role_forbidden"  # cấp 2 không quyết thay cấp 1
-    assert apply(a, "reject", OWNER) == ("SUBMITTED", "REJECTED")
+def test_maker_cannot_decide_own_proposal():
+    a = _action(maker="a")  # kế toán tự viết hành động
+    assert _err(lambda: guard_decision(a, ACCT, "reject")) == "self_approval"
+    assert _err(lambda: guard_decision(a, APPR2, "approve")) == "role_forbidden"  # cấp 2 không ký thay cấp 1
+    assert guard_decision(a, OWNER, "reject") == 1
+    assert guard_decision(_action(), ACCT, "approve") == 1  # bản nháp của AI: kế toán duyệt lượt 1
 
 
-def test_only_second_approver_decides_at_pending_second():
-    a = _action(status="PENDING_SECOND", maker="a", approver1="o", required_approvals=2)
-    assert _err(lambda: apply(a, "reject", OWNER)) == "role_forbidden"
-    assert _err(lambda: apply(a, "approve", ACCT2)) == "role_forbidden"
-    assert apply(a, "approve", APPR2) == ("PENDING_SECOND", "APPROVED")
+def test_second_level_needs_a_third_person():
+    a = _action(status="REVIEWED", maker="agent:advisor", approval_1=dict(user_id="o"), required_approvals=2)
+    assert _err(lambda: guard_decision(a, OWNER, "approve")) == "self_approval"  # người duyệt lượt 1
+    assert _err(lambda: guard_decision(a, ACCT2, "approve")) == "role_forbidden"
+    assert guard_decision(a, APPR2, "approve") == 2
+    assert after_approve(a, 2) == "FINAL"
+    assert after_approve(_action(required_approvals=2), 1) == "REVIEWED"
+    assert after_approve(_action(), 1) == "FINAL"
 
 
-def test_second_approver_cannot_sign_first_level_and_rm_agent_cannot_act():
-    a = _action(status="SUBMITTED", maker="a")
-    assert _err(lambda: apply(a, "approve", APPR2)) == "role_forbidden"
-    assert _err(lambda: apply(a, "approve", RM)) == "role_forbidden"
-    assert _err(lambda: apply(a, "approve", AGENT)) == "agent_cannot_approve"
-    assert _err(lambda: apply(_action(), "submit", AGENT)) == "agent_cannot_approve"
+def test_rm_and_agent_can_never_approve():
+    a = _action()
+    assert _err(lambda: guard_decision(a, RM, "approve")) == "role_forbidden"
+    assert _err(lambda: guard_decision(a, AGENT, "approve")) == "agent_cannot_approve"
+    assert allowed_decisions(a, AGENT) == [] and allowed_decisions(a, RM) == []
 
 
-def test_rejected_or_waiting_action_can_never_be_sent():
-    assert _err(lambda: apply(_action(status="REJECTED"), "send", OWNER)) == "wrong_state"
-    assert _err(lambda: apply(_action(status="WAITING", action_type="WAIT"), "send", OWNER)) == "wrong_state"
-    assert _err(lambda: apply(_action(status="PENDING_SECOND"), "send", OWNER)) == "approver_missing"
+def test_outcome_only_after_approval_and_never_on_closed_cases():
+    assert _err(lambda: guard_outcome(_action(), OWNER, "executed")) == "wrong_state"
+    assert _err(lambda: guard_outcome(_action(status="REJECTED"), OWNER, "executed")) == "wrong_state"
+    assert _err(lambda: guard_outcome(_action(status="APPROVED"), AGENT, "executed")) == "agent_cannot_approve"
+    assert _err(lambda: guard_outcome(_action(status="APPROVED"), APPR2, "executed")) == "role_forbidden"
+    guard_outcome(_action(status="APPROVED"), ACCT, "executed")
+    assert _err(lambda: guard_outcome(_action(status="APPROVED"), ACCT, "write_off")) == "wrong_state"
+    guard_outcome(_action(status="PARTLY_RECOVERED"), ACCT, "write_off")
+    assert _err(lambda: guard_decision(_action(status="CLOSED"), OWNER, "approve")) == "wrong_state"
 
 
 # ------------------------------------------------------------------ consent

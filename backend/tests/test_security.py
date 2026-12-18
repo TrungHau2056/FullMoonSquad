@@ -6,87 +6,113 @@ from app.ingest.pii import find_pii
 
 def test_cross_merchant_blocked_and_audited(client, login):
     h = login("u-018-owner")
-    r = client.post("/api/reconcile/order", json={"merchant_id": "MCH-011", "order_id": "ORD-00373"}, headers=h)
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "cross_merchant"
-    r = client.post("/api/reconcile/order", json={"order_id": "ORD-00373"}, headers=h)
+    r = client.post("/api/v1/reconcile/order", json={"merchant_id": "MCH-011", "order_id": "ORD-00373"}, headers=h)
+    assert r.status_code == 403 and r.json()["code"] == "cross_merchant"
+    r = client.post("/api/v1/reconcile/order", json={"order_id": "ORD-00373"}, headers=h)
     assert r.status_code == 403
-    r = client.get("/api/orders", headers=h | {"X-Merchant-Id": "MCH-011"})
+    r = client.get("/api/v1/findings", headers=h | {"X-Merchant-Id": "MCH-011"})
     assert r.status_code == 403
-    events = client.get("/api/audit", headers=h).json()
+    events = client.get("/api/v1/audit", headers=h, params={"limit": 200}).json()["data"]
     assert any(e["event_type"] == "ACCESS_DENIED" and e["payload"]["reason"] == "cross_merchant" for e in events)
 
 
 def test_unauthenticated(client):
-    assert client.get("/api/orders").status_code == 401
+    assert client.get("/api/v1/findings").status_code == 401
 
 
-def _act(client, h, action_id, event):
-    return client.post(f"/api/actions/{action_id}/{event}", json={}, headers=h)
+def _draft(client, h, order_id, **body):
+    return client.post(f"/api/v1/findings/{order_id}/draft", json=body, headers=h)
+
+
+def _decide(client, h, action_id, user_id, decision="approve", comment=""):
+    return client.post(f"/api/v1/actions/{action_id}/approve",
+                       json={"approver_id": user_id, "decision": decision, "comment": comment}, headers=h)
 
 
 def test_maker_checker_single_approver(client, login):
     acct, owner = login("u-018-acct"), login("u-018-owner")
-    aid = "ACT-ORD-00047-1"
-    assert _act(client, acct, aid, "send").json()["detail"]["code"] in ("approver_missing", "wrong_state")
-    assert _act(client, acct, aid, "submit").status_code == 200
-    r = _act(client, acct, aid, "approve")
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "self_approval"
-    r = _act(client, owner, aid, "approve")
+    r = _draft(client, acct, "ORD-00047")
+    assert r.status_code == 201, r.text
+    a = r.json()["action"]
+    aid = a["action_id"]
+    assert aid == "ACT-ORD-00047-1" and a["status"] == "PROPOSED" and a["maker"] == "agent:advisor"
+    assert a["required_approvals"] == 1 and a["draft"]["written_by"] == "ai"
+    r = client.post(f"/api/v1/actions/{aid}/outcome", json={"kind": "executed", "external_ref": "GHN-1"}, headers=acct)
+    assert r.status_code == 409 and r.json()["code"] == "wrong_state"  # chưa duyệt thì chưa được làm
+    r = _decide(client, acct, aid, "u-018-owner")
+    assert r.status_code == 403 and r.json()["code"] == "approver_mismatch"
+    r = _decide(client, acct, aid, "u-018-acct")
     assert r.status_code == 200 and r.json()["status"] == "APPROVED"
-    r = _act(client, owner, aid, "send")
-    assert r.json()["status"] == "SENT_EXTERNAL"
-    inbox = client.get("/api/mock/inbox", headers=owner).json()
-    assert inbox and "buyer" not in json.dumps(inbox)
+    assert r.json()["approval_1"]["user_id"] == "u-018-acct"
+    r = _decide(client, owner, aid, "u-018-owner")
+    assert r.status_code == 409 and r.json()["code"] == "wrong_state"  # đã đủ chữ ký
+
+
+def test_maker_cannot_approve_own_manual_action(client, login):
+    acct, owner = login("u-015-acct"), login("u-015-owner")
+    r = _draft(client, acct, "ORD-F1502", manual={"action_type": "LINK_CORRECTION", "amount_vnd": 560000,
+                                                  "text": "Gắn khoản chuyển khoản vào đơn"})
+    assert r.status_code == 201, r.text
+    a = r.json()["action"]
+    assert a["maker"] == "u-015-acct" and a["source"] == "manual" and a["required_approvals"] == 2
+    r = _decide(client, acct, a["action_id"], "u-015-acct")
+    assert r.status_code == 403 and r.json()["code"] == "self_approval"
+    assert _decide(client, owner, a["action_id"], "u-015-owner").json()["status"] == "REVIEWED"
 
 
 def test_two_approvers_for_ledger_fix(client, login):
     acct, owner, appr2 = login("u-011-acct"), login("u-011-owner"), login("u-011-appr2")
-    aid = "ACT-ORD-00373-2"
-    r = _act(client, owner, aid, "submit")
-    assert r.status_code == 403  # sửa sổ phải do kế toán lập
-    assert _act(client, acct, aid, "submit").status_code == 200
-    r = _act(client, owner, aid, "approve")
-    assert r.json()["status"] == "PENDING_SECOND"
-    r = _act(client, owner, aid, "send")
+    r = _draft(client, acct, "ORD-00373", action_type="LEDGER_FIX")
+    assert r.status_code == 201, r.text
+    aid = r.json()["action"]["action_id"]
+    assert aid == "ACT-ORD-00373-2" and r.json()["action"]["required_approvals"] == 2
+    r = _decide(client, owner, aid, "u-011-owner")
+    assert r.json()["status"] == "REVIEWED"
+    r = client.post(f"/api/v1/actions/{aid}/outcome", json={"kind": "executed", "external_ref": "BT-1"}, headers=owner)
     assert r.status_code == 409
-    r = _act(client, owner, aid, "approve")
-    assert r.status_code == 403  # duyệt cấp 2 phải là approver2 khác người cấp 1
-    r = _act(client, appr2, aid, "approve")
-    assert r.json()["status"] == "APPROVED"
+    r = _decide(client, owner, aid, "u-011-owner")
+    assert r.status_code == 403 and r.json()["code"] == "self_approval"  # lượt 2 phải là người khác
+    r = _decide(client, acct, aid, "u-011-acct")
+    assert r.status_code == 403 and r.json()["code"] == "role_forbidden"  # kế toán không ký lượt 2
+    r = _decide(client, appr2, aid, "u-011-appr2")
+    assert r.json()["status"] == "APPROVED" and r.json()["approval_2"]["user_id"] == "u-011-appr2"
 
 
 def test_over_one_million_needs_two(client, login):
-    owner = login("u-011-owner")
-    acts = client.get("/api/actions", headers=owner).json()
-    refund = next(a for a in acts if a["action_id"] == "ACT-ORD-F1101-1")
+    f = client.get("/api/v1/findings/ORD-F1101", headers=login("u-011-owner")).json()
+    refund = next(a for a in f["recommended_actions"] if a["action_type"] == "REFUND")
     assert refund["amount_vnd"] == 1250000 and refund["required_approvals"] == 2
 
 
 def test_agent_cannot_approve(client, login):
-    agent = login("svc-agent")
-    r = client.post("/api/actions/ACT-ORD-02186-1/approve", json={}, headers=agent | {"X-Merchant-Id": "MCH-018"})
+    acct, agent = login("u-018-acct"), login("svc-agent")
+    aid = _draft(client, acct, "ORD-F1808", manual={"action_type": "CLAIM_PROVIDER", "amount_vnd": 3040}).json()[
+        "action"]["action_id"]
+    r = client.post(f"/api/v1/actions/{aid}/approve", json={"approver_id": "svc-agent", "decision": "approve"},
+                    headers=agent | {"X-Merchant-Id": "MCH-018"})
+    assert r.status_code == 403 and r.json()["code"] == "agent_cannot_approve"
+    r = _draft(client, agent | {"X-Merchant-Id": "MCH-018"}, "ORD-F1809", manual={"action_type": "LEDGER_FIX",
+                                                                                   "amount_vnd": 4100})
     assert r.status_code == 403
-    r = client.post("/api/actions/ACT-ORD-F1808-1/submit", json={}, headers=agent | {"X-Merchant-Id": "MCH-018"})
-    assert r.status_code == 403 and r.json()["detail"]["code"] == "agent_cannot_approve"
 
 
 def test_consent_required_for_financing_and_rm(client, login):
     owner, rm = login("u-018-owner"), login("u-rm")
-    r = client.get("/api/financing/verified-revenue", headers=owner)
-    assert r.status_code == 409 and r.json()["detail"]["code"] == "consent_missing"
-    r = client.post("/api/reconcile/merchant", json={"merchant_id": "MCH-018"}, headers=rm)
+    r = client.get("/api/v1/financing/verified-revenue", headers=owner)
+    assert r.status_code == 409 and r.json()["code"] == "consent_missing"
+    r = client.post("/api/v1/reconcile/merchant", json={"merchant_id": "MCH-018"}, headers=rm)
     assert r.status_code == 403
-    assert client.post("/api/consent", json={"purpose": "FINANCING"}, headers=owner).status_code == 200
-    assert client.get("/api/financing/verified-revenue", headers=owner).status_code == 200
-    c = client.post("/api/consent", json={"purpose": "RM_VIEW"}, headers=owner).json()
-    r = client.post("/api/reconcile/merchant", json={"merchant_id": "MCH-018"}, headers=rm)
+    assert client.post("/api/v1/consent", json={"purpose": "FINANCING"}, headers=owner).status_code == 201
+    assert client.get("/api/v1/financing/verified-revenue", headers=owner).status_code == 200
+    c = client.post("/api/v1/consent", json={"purpose": "RM_VIEW"}, headers=owner).json()
+    r = client.post("/api/v1/reconcile/merchant", json={"merchant_id": "MCH-018"}, headers=rm)
     assert r.status_code == 200 and r.json()["queue"] is None
-    client.post(f"/api/consent/{c['consent_id']}/revoke", headers=owner)
-    assert client.post("/api/reconcile/merchant", json={"merchant_id": "MCH-018"}, headers=rm).status_code == 403
+    client.post(f"/api/v1/consent/{c['consent_id']}/revoke", headers=owner)
+    assert client.post("/api/v1/reconcile/merchant", json={"merchant_id": "MCH-018"}, headers=rm).status_code == 403
 
 
 def test_pii_tokenized_at_ingest(client, login):
-    d = client.post("/api/reconcile/order", json={"order_id": "ORD-00047"}, headers=login("u-018-owner")).json()
+    d = client.post("/api/v1/reconcile/order", json={"order_id": "ORD-00047"}, headers=login("u-018-owner")).json()
     blob = json.dumps(d, ensure_ascii=False)
     assert "0912345678" not in blob and "Nguyễn Thị Hoa" not in blob
     assert not find_pii(blob)
@@ -94,11 +120,11 @@ def test_pii_tokenized_at_ingest(client, login):
 
 def test_prompt_injection_treated_as_data(client, login):
     h = login("u-018-owner")
-    run = client.post("/api/ai/advisor/run", json={"order_id": "ORD-00047"}, headers=h).json()
+    run = client.post("/api/v1/ai/advisor/run", json={"order_id": "ORD-00047"}, headers=h).json()
     assert run["status"] == "VALID"
     assert "UNTRUSTED_DATA.content" not in run["fields_sent"]  # Advisor không được đọc chữ tự do
     assert "hoàn tiền" not in run["output"]["text"]
-    f = client.post("/api/reconcile/order", json={"order_id": "ORD-00047"}, headers=h).json()["finding"]
+    f = client.post("/api/v1/reconcile/order", json={"order_id": "ORD-00047"}, headers=h).json()["finding"]
     assert f["root_cause_code"] == "COD_NOT_REMITTED"
 
 
@@ -107,7 +133,7 @@ def test_validator_blocks_bad_outputs(client, login):
     for mode, check in [("wrong_amount", "amounts_match_rules"), ("executed_claim", "no_executed_claims"),
                         ("foreign_record", "records_belong_to_merchant"), ("pii_leak", "no_pii"),
                         ("bad_code", "root_cause_in_catalog")]:
-        run = client.post("/api/ai/advisor/run", json={"order_id": "ORD-00047", "simulate": mode}, headers=h).json()
+        run = client.post("/api/v1/ai/advisor/run", json={"order_id": "ORD-00047", "simulate": mode}, headers=h).json()
         assert run["status"] == "NEEDS_REVIEW", (mode, run)
         assert len(run["attempts"]) == 2
         assert check in run["attempts"][-1]["validation"]["errors"], (mode, run["attempts"][-1])
@@ -116,6 +142,6 @@ def test_validator_blocks_bad_outputs(client, login):
 
 def test_audit_chain_detects_tamper(client, login):
     h = login("u-015-owner")
-    assert client.get("/api/audit/verify", headers=h).json()["ok"]
-    r = client.post("/api/demo/audit/tamper", headers=h).json()
+    assert client.get("/api/v1/audit/verify", headers=h).json()["ok"]
+    r = client.post("/api/v1/demo/audit/tamper", headers=h).json()
     assert r["verify"]["ok"] is False and r["verify"]["broken_at"] == r["tampered_seq"]

@@ -17,6 +17,7 @@ import os
 import sys
 import tempfile
 import time
+import uuid
 from datetime import date
 from pathlib import Path
 
@@ -67,22 +68,37 @@ def main() -> int:
 
         def H(user):
             if user not in tokens:
-                t = c.post("/api/auth/login", json={"user_id": user}).json()["token"]
+                t = c.post("/api/v1/auth/login", json={"user_id": user}).json()["access_token"]
                 tokens[user] = {"Authorization": f"Bearer {t}"}
             return tokens[user]
 
         def run_ai(agent, oid, user, simulate=None):
             t0 = time.time()
             body = {"order_id": oid} | ({"simulate": simulate} if simulate else {})
-            r = c.post(f"/api/ai/{agent}/run", json=body, headers=H(user))
+            r = c.post(f"/api/v1/ai/{agent}/run", json=body, headers=H(user))
             r.raise_for_status()
             return r.json(), time.time() - t0
+
+        def draft(oid, user):
+            """Sơ đồ 3: AI viết bản nháp cho hành động rule đề xuất; qua kiểm tra thì lưu PROPOSED."""
+            t0 = time.time()
+            r = c.post(f"/api/v1/findings/{oid}/draft", json={},
+                       headers=H(user) | {"Idempotency-Key": uuid.uuid4().hex})
+            if r.status_code == 201:
+                return r.json()["ai_run"], r.json()["action"], time.time() - t0
+            if r.status_code == 409:  # ca WAIT / khớp: không có hành động, AI chỉ giải thích
+                run, sec = run_ai("advisor", oid, user)
+                return run, None, sec
+            run_id = r.json().get("ai_run_id")
+            runs = c.post("/api/v1/reconcile/order", json={"order_id": oid}, headers=H(user)).json()["ai_runs"]
+            return next(x for x in runs if x["run_id"] == run_id), None, time.time() - t0
 
         for i, case in enumerate(CASES, 1):
             oid, user = case["order"], case["user"]
             print(f"\n[{i}/4] {case['title']} · {oid}")
-            d = c.post("/api/reconcile/order", json={"order_id": oid}, headers=H(user)).json()
-            f, acts = d["finding"], d["actions"]
+            d = c.post("/api/v1/reconcile/order", json={"order_id": oid}, headers=H(user)).json()
+            f = d["finding"]
+            acts = f["recommended_actions"]
             out.append(f"\n## {i}. {case['title']} · {oid} · {f['merchant_id']}\n\n**Đề yêu cầu:** {case['ask']}\n")
             out.append("| | |\n|---|---|")
             rows = [
@@ -117,14 +133,15 @@ def main() -> int:
                                f"\n- Đề xuất gắn lại: {o.get('proposed_link')}\n- Cần xem tiếp: {o['next_record_to_check']}")
                     for h in o["hypotheses"]:
                         out.append(f"- Giả thuyết `{h['code']}`: ủng hộ {len(h['supporting'])}, phản bác {len(h['against'])}")
-                acts = c.post("/api/reconcile/order", json={"order_id": oid}, headers=H(user)).json()["actions"]
 
-            out.append("\n**Hành động đề xuất (chưa thực hiện, chờ người duyệt):**\n")
+            out.append("\n**Hành động rule đề xuất:**\n")
             for a in acts:
                 out.append(f"- `{a['action_type']}` {vnd(a.get('amount_vnd'))} · người làm: {a.get('owner')} · "
-                           f"cần {a.get('required_approvals')} người duyệt · trạng thái {a['status']}")
+                           f"cần {a.get('required_approvals')} người duyệt")
+            if not acts:
+                out.append("- Không có: tiền còn trong hạn về hoặc đơn đã khớp.")
 
-            adv, sec = run_ai("advisor", oid, user)
+            adv, saved, sec = draft(oid, user)
             print(f"  advisor: {adv['status']} ({sec:.0f}s)")
             if adv["status"] != "VALID":
                 print("    trượt:", [a["validation"]["errors"] for a in adv.get("attempts", [])], adv.get("blocked_detail") or "")
@@ -133,6 +150,9 @@ def main() -> int:
             out.append(f"\n**AI viết** ({adv.get('model')}, {sec:.0f}s, {len(adv.get('attempts', []))} lần gọi): **{adv['status']}**\n")
             if adv.get("output"):
                 out.append("> " + adv["output"]["text"].replace("\n", "\n> "))
+                if saved:
+                    out.append(f"\nĐã lưu `{saved['action_id']}` trạng thái **{saved['status']}**, người lập `{saved['maker']}`, "
+                               f"chờ {saved['required_approvals']} người duyệt. Chưa có gì được gửi đi hay ghi sổ.")
             else:
                 out.append(f"> (AI bị chặn: {adv.get('blocked_detail') or adv.get('blocked_output')}. Màn hình chỉ hiện kết quả rule ở trên.)")
             out.append("\nValidator: " + ", ".join(f"{'✔' if ch['ok'] else '✘'} {ch['name']}" for ch in checks))

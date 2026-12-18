@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import config
 from . import repository as repo
+from .rules.routing import recommended_actions
 
 SCENARIO_FILE = config.ROOT / "data" / "scenarios" / "kich_ban_kiem_thu.csv"
 
@@ -65,7 +66,14 @@ def _same(expected: str, actual, kind: str) -> bool:
 
 def _target(conn, merchant_id: str, obj: str, non_revenue: dict[str, dict]) -> tuple[str, dict | None]:
     if obj.startswith("ACT-"):
-        return "action", repo.action(conn, merchant_id, obj)
+        saved = repo.action(conn, merchant_id, obj)
+        if saved:
+            return "action", saved
+        # Chưa ai lập: so với hành động rule đề xuất (ACT-<đơn>-<thứ tự>), là thứ sẽ được lưu khi xin bản nháp.
+        order_id = obj[len("ACT-"):].rsplit("-", 1)[0]
+        f = repo.finding(conn, merchant_id, order_id)
+        recs = recommended_actions(f) if f else []
+        return "action", next((r | dict(order_id=order_id) for r in recs if r["action_id"] == obj), None)
     if obj.startswith("BNK-"):
         x = non_revenue.get(obj)
         return "credit", (dict(x, root_cause_code=x["kind"]) if x else None)

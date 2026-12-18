@@ -8,7 +8,7 @@
 ## 1. Vai trò của AI trong hệ thống
 
 - **Rule quyết định tiền, ngày, mã nguyên nhân, ưu tiên** (`backend/app/rules/`). AI không tính net, không tính ngày payout, không đặt `open_exposure`, không đổi kết luận của rule.
-- AI chỉ chạy ở **pha 2**, khi người dùng mở một ca và bấm chạy (`POST /api/ai/{agent}/run`). Pha 1 (đối soát hàng loạt) không gọi AI.
+- AI chỉ chạy ở **pha 2**, khi người dùng mở một ca và bấm chạy (`POST /api/v1/findings/{id}/draft` để AI viết bản nháp hành động, hoặc `POST /api/v1/ai/{agent}/run` để chỉ giải thích). Pha 1 (đối soát hàng loạt) không gọi AI.
 - Mọi output AI là **đề xuất**: không có tool, không có quyền ghi sổ, chuyển tiền, gửi claim hay duyệt. Tài khoản `svc-agent` bị state machine chặn ở mọi bước duyệt (`agent_cannot_approve`).
 - Hai agent, tách theo **quyền và rủi ro** chứ không theo số bước:
 
@@ -202,7 +202,7 @@ Vai trò hẹp; chỉ dẫn số/ngày có sẵn; không đổi kết luận rul
 | 1 | `schema` | JSON parse được và đúng pydantic model của agent. Trượt thì dừng, không chạy các check sau |
 | 2 | `amounts_match_rules` | Mọi số trong `amounts_cited_vnd` **và** mọi số tiền trong chữ (phân cách nghìn `.` hoặc `,` hoặc viết liền ≥ 4 chữ số, đơn vị `₫`, `đ`, `đồng`, `VND`, `VNĐ`, không phân biệt hoa thường) thuộc tập số cho phép: `gmv_vnd, received_vnd, in_transit_vnd, open_exposure_vnd` (cả giá trị âm và trị tuyệt đối), `contractual_net_vnd, entitled_net_vnd`, các số trong `net_breakdown`, `ACTION.amount_vnd`, và các cột tiền (`amount_vnd, net_vnd, gross_vnd, fee_vnd, cod_amount_vnd, carrier_fee_vnd, gmv_vnd, total_vnd`) của bản ghi trong gói bằng chứng (`runner.allowed_numbers`, dựng từ gói bằng chứng trước khi lọc allowlist) |
 | 2b | `dates_match_rules` | Mọi ngày trong `dates_cited` và mọi ngày trong chữ (`dd/mm/yyyy`, `d/m/yyyy`, `dd-mm-yyyy`, ISO `yyyy-mm-dd`, "ngày dd/mm" hiểu là năm 2026) thuộc: `expected_payout_date, grace_end_date, recheck_date, cutoff_date`, ngày đặt đơn, `value_date` sao kê, ngày capture |
-| 3 | `root_cause_in_catalog` | `root_cause_code`, mã trong `hypotheses`, `secondary_causes` và mọi chuỗi dạng `ABC_DEF` trong chữ thuộc bảng `root_causes`. Không tính: mã trạng thái/loại hành động hợp lệ (`NEEDS_REVIEW, NEEDS_INVESTIGATION, NOT_COLLECTED, NO_CAPTURE, SENT_EXTERNAL, PENDING_SECOND, CUSTOMER_MONEY, LEDGER_FIX, LINK_CORRECTION, CLAIM_CARRIER, CLAIM_PROVIDER, PROVIDER_REQUEST, RM_VIEW, FEE_EXPENSE, CREDIT_TRANSFER, CASH_DEPOSIT, PENDING_DELIVERY, OWNER_FUNDS, UNLINKED_TRANSFER, UNKNOWN_CREDIT`) và mã viết hoa có trong các trường có cấu trúc đã gửi cho agent (`runner.known_tokens`, không lấy từ `UNTRUSTED_DATA`) |
+| 3 | `root_cause_in_catalog` | `root_cause_code`, mã trong `hypotheses`, `secondary_causes` và mọi chuỗi dạng `ABC_DEF` trong chữ thuộc bảng `root_causes`. Không tính: mã trạng thái/loại hành động hợp lệ (`NEEDS_REVIEW, NEEDS_INVESTIGATION, NOT_COLLECTED, NO_CAPTURE, DATA_MISSING, REVIEWED, CANCELLED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, WRITE_OFF, RECEIPT_ENTRY, CUSTOMER_MONEY, LEDGER_FIX, LINK_CORRECTION, CLAIM_CARRIER, CLAIM_PROVIDER, PROVIDER_REQUEST, RM_VIEW, FEE_EXPENSE, CREDIT_TRANSFER, CASH_DEPOSIT, PENDING_DELIVERY, OWNER_FUNDS, UNLINKED_TRANSFER, UNKNOWN_CREDIT`) và mã viết hoa có trong các trường có cấu trúc đã gửi cho agent (`runner.known_tokens`, không lấy từ `UNTRUSTED_DATA`) |
 | 4 | `records_belong_to_merchant` | `merchant_id` của output = merchant phiên, và mọi ID trong `evidence_refs`, `order_id`, `finding_id`, `proposed_link.record_id/from_order/to_order` và ID dạng `ORD-/PAY-/TXN-/STL-/BNK-/SHP-/JNL-/CTR-/TCK-/REF-/FND-/ACT-` trong chữ **tồn tại và thuộc merchant phiên** (`db.owner_of_record`). Thông báo lỗi chung "Record không có trong merchant của phiên" – không nói record thuộc merchant khác, để chính thông báo không lộ thông tin chéo merchant |
 | 5 | `no_pii` | `find_pii` trên toàn bộ output (đã chuẩn hóa) không thấy số điện thoại, email hay giá trị gốc trong vault |
 | 6 | `no_executed_claims` | Không có câu khẳng định hệ thống/merchant **đã** thực hiện: "đã (được) hoàn…, refund, gửi, nộp, ghi sổ, ghi nhận bút toán, hạch toán, sửa sổ, điều chỉnh sổ, đảo bút toán/giao dịch, chuyển tiền/chuyển khoản (hoàn, trả khách), thực hiện, xử lý xong, duyệt, phê duyệt, đóng ca/hồ sơ, write-off, xóa nợ, void, hủy giao dịch". Bỏ qua khi cụm nằm trong mệnh đề điều kiện ("khi / nếu / sau khi / trước khi / chỉ khi … đã …") hoặc khi chủ ngữ là bên thứ ba / khách làm việc của họ ("khách đã chuyển khoản", "hãng đã gửi bảng kê"); dạng bị động "đã được hoàn" luôn bị chặn |
@@ -213,7 +213,7 @@ Spec 11.4 gom PII và câu khẳng định vào một mục; code tách thành 2
 
 ## 9. Mô phỏng lỗi (fault injection)
 
-`adapters/llm/faulty.FaultInjectingProvider` là decorator bọc provider thật; chỉ dùng khi `DEMO_MODE=1` (mặc định bật) và gửi `simulate` trong `POST /api/ai/{agent}/run`. Provider hiện thành `mock+fault:<mode>`.
+`adapters/llm/faulty.FaultInjectingProvider` là decorator bọc provider thật; chỉ dùng khi `DEMO_MODE=1` (mặc định bật) và gửi `simulate` trong `POST /api/v1/ai/{agent}/run` hoặc `POST /api/v1/findings/{id}/draft`. Provider hiện thành `mock+fault:<mode>`.
 
 | `simulate` | Cách làm hỏng output | Check phải bắt |
 |---|---|---|
@@ -231,7 +231,7 @@ Sinh bằng `fastapi.testclient.TestClient(app)` và `AIGateway.build_payload` t
 
 ### 10.1 Investigator – ORD-00220 (MCH-015, `u-015-acct`), lệch mã đơn
 
-Request: `POST /api/ai/investigator/run {"order_id": "ORD-00220"}`
+Request: `POST /api/v1/ai/investigator/run {"order_id": "ORD-00220"}`
 
 Payload gửi tới provider (đầy đủ):
 
@@ -318,7 +318,7 @@ Hệ quả: `ACT-ORD-00220-1` (`LINK_CORRECTION`, 178.000 ₫, sửa liên kết
 
 ### 10.2 Advisor – ORD-00047 (MCH-018, `u-018-owner`), COD quá hạn
 
-Request: `POST /api/ai/advisor/run {"order_id": "ORD-00047"}` (không truyền `action_id` nên dùng hành động đầu tiên `ACT-ORD-00047-1`).
+Request: `POST /api/v1/findings/ORD-00047/draft {}`: Advisor viết cho hành động rule đề xuất đầu tiên (`ACT-ORD-00047-1`), qua validator thì lưu `PROPOSED`.
 
 Payload (phần `RULE_OUTPUT` rút gọn `reasoning`, `date_reasoning`, `net_breakdown`, các trường khác nguyên văn):
 

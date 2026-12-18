@@ -151,7 +151,9 @@ class Gate:
 
         # 6. giới hạn tần suất cho AI
         if permission == "run_ai" and not self.sessions.rate_ok(p.user_id):
-            raise self._deny(429, "rate_limited", "Gọi AI quá nhiều lần, thử lại sau 1 phút.", p, request, p.merchant_id)
+            exc = self._deny(429, "rate_limited", "Gọi AI quá nhiều lần, thử lại sau 1 phút.", p, request, p.merchant_id)
+            exc.headers = {"Retry-After": str(AI_RATE_LIMIT[1])}
+            raise exc
         return p
 
 

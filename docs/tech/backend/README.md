@@ -2,11 +2,13 @@
 
 Bốn tài liệu trong thư mục này viết cho prototype cũ (trước 16/12). Phần lõi vẫn đúng: rule tính tiền, che dữ liệu cá nhân, cổng AI, kiểm tra kết quả AI, nhật ký chuỗi hash, cô lập merchant.
 
-Các phần sẽ đổi theo [Sequence Diagram](../Sequence_Diagram.md) và [Use Cases](../../product/Use_Cases.md):
+Ngày 18/12 đã đổi theo [Sequence Diagram](../Sequence_Diagram.md):
 
+- [api-spec.md](api-spec.md) viết lại cho API v1 (`/api/v1`, lỗi RFC 9457, `Idempotency-Key`, phân trang, `X-Request-ID`).
 - Trạng thái ca: MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING.
-- Trạng thái đề xuất: thêm REVIEWED, CANCELLED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED và "yêu cầu bổ sung".
-- Kế toán lập và tự duyệt trong hạn mức, chủ shop duyệt cuối khi vượt hạn mức hoặc sửa sổ.
-- App không gửi hồ sơ cho đối tác. Người làm ngoài app rồi ghi kết quả.
+- Trạng thái đề xuất: PROPOSED, REVIEWED, APPROVED, REJECTED, CANCELLED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED; có "yêu cầu bổ sung" và đề xuất xóa nợ.
+- Hành động chỉ được lưu khi AI viết bản nháp qua kiểm tra, hoặc người tự lập. Lượt 1: kế toán hoặc chủ shop. Lượt 2 (trên 1.000.000 ₫ hoặc sửa sổ): chủ shop hoặc người duyệt thứ hai. Người duyệt luôn khác người lập.
+- App không gửi hồ sơ cho đối tác. Người làm ngoài app rồi ghi kết quả; ca đóng khi thấy tiền về, bản ghi hoàn hoặc bút toán.
 - API mới: `/imports`, `/findings/{id}/draft`, `/actions/{id}/outcome`.
-- ORD-00219 exposure phải là 0.
+
+Còn lại: [architecture.md](architecture.md) và [prompt-engineering.md](prompt-engineering.md) đã sửa phần luồng duyệt; số liệu trên dataset chính thức đang làm.
