@@ -280,3 +280,11 @@ def test_phone_scan_ignores_hex_hashes_but_catches_phones():
     assert not PHONE_RE.search("hash 4dad5f0912345678ab3fd25d PII-PH-0123456789 e2e")
     for t in ("gọi 0912345678", "SĐT: 0912 345 678", "+84 912 345 678", "(0912.345.678)", "số0912345678."):
         assert PHONE_RE.search(t), t
+
+
+def test_phone_regex_ignores_marketplace_refs_but_catches_glued_phone():
+    """Mã đơn Lazada của dataset BTC (LZ + 84 + 10 chữ số) không phải số điện thoại; số dính chữ vẫn bị bắt."""
+    from app.ingest.pii import PHONE_RE
+    assert not PHONE_RE.search("Thanh toan don LZ848902612562")
+    assert PHONE_RE.search("sdt0912345678 goi lai")
+    assert PHONE_RE.search("lien he +84 912 345 678")

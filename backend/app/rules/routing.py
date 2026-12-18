@@ -16,8 +16,9 @@ ROUTES: dict[str, tuple[str, str, str, bool]] = {
     "SETTLEMENT_LATE": ("delay", "P1", "payment_ops", False),
     "FEE_OVERCHARGE": ("loss", "P1", "payment_ops", False),
     "PARTIAL_PAYMENT": ("loss", "P1", "merchant_finance", False),
-    "SHIPPING_OMITTED": ("loss", "P1", "merchant_finance", False),
-    "PAYOUT_NETTING": ("loss", "P1", "payment_ops", False),
+    # Owner theo reference/root_causes.csv của BTC (default_owner).
+    "SHIPPING_OMITTED": ("loss", "P1", "payment_ops", False),
+    "PAYOUT_NETTING": ("loss", "P1", "marketplace_ops", False),
     "CASH_DRAWER_SHORT": ("loss", "P2", "store_ops", False),
     "ORDER_MAPPING_ERROR": ("bookkeeping", "P1", "payment_ops", True),
     "TRANSFER_UNMATCHED": ("bookkeeping", "P1", "bank_recon", True),
@@ -79,8 +80,11 @@ def actions_for(f: dict) -> list[dict]:
         out.append(("PROVIDER_REQUEST", exp, "payment_ops", f"{f['provider']}"))
     elif code == "FEE_OVERCHARGE":
         out.append(("CLAIM_PROVIDER", exp, "payment_ops", f"{f['provider']}"))
-    elif code == "FEE_NOT_ACCRUED":
+    elif code in ("FEE_NOT_ACCRUED", "COMMISSION_NOT_ACCRUED", "WITHHOLDING_NOT_ACCRUED", "STALE_FEE_SCHEDULE",
+                  "PLATFORM_SUBSIDY_MISSING", "REFUND_NOT_SYNCED"):
         out.append(("LEDGER_FIX", ex.get("ledger_amount", 0), "merchant_finance", None))
+    elif code in ("CHARGEBACK", "SHIPPING_OMITTED", "PAYOUT_NETTING"):
+        out.append(("CLAIM_PROVIDER", exp, f["owner"], f"{f['provider']}"))
     elif code in ("ORDER_MAPPING_ERROR", "TRANSFER_UNMATCHED"):
         amt = f["received_vnd"] or f["entitled_net_vnd"] or 0
         out.append(("LINK_CORRECTION", amt, f["owner"], None))
