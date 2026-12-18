@@ -21,10 +21,10 @@
 
 | Mục | Giá trị trong code |
 |---|---|
-| Registry | `backend/app/adapters/llm/__init__.py`: `PROVIDERS = {"mock": MockLLM, "claude-cli": ClaudeCliLLM}`, chọn bằng biến môi trường `LLM_PROVIDER` (mặc định `mock`) |
-| Provider đang dùng | `mock` khi chạy test và mặc định; `claude-cli` khi demo với AI thật (tạm dùng subscription Claude, chờ API key) |
-| Model | `mock-deterministic-v1` (`MockLLM.model`); với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
-| Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `claude-cli` không đặt được temperature nên bỏ qua tham số này |
+| Registry | `backend/app/adapters/llm/__init__.py`: `PROVIDERS = {"mock": MockLLM, "claude-cli": ClaudeCliLLM, "anthropic": AnthropicLLM}`, chọn bằng biến môi trường `LLM_PROVIDER` (mặc định `mock`) |
+| Provider đang dùng | `mock` khi chạy test và mặc định; `anthropic` (Claude API, SDK `anthropic`) khi demo với AI thật; `claude-cli` là đường dự phòng qua subscription |
+| Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-opus-5-5`, effort `ANTHROPIC_EFFORT` mặc định `high`, `max_tokens` 16000, bật `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
+| Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | Không đặt max tokens, top_p, stop. Không có tool/function calling |
 | Prompt version | `investigator-v3`, `advisor-v3` (`AgentSpec.prompt_version`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |

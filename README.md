@@ -46,4 +46,6 @@ cd backend; ..\.venv\Scripts\python.exe -m pytest -q        # 144 test
 
 Bấm đúp `kiem-thu.cmd` để chạy 45 kịch bản và mở báo cáo trong `reports/`.
 
-**Bốn tình huống của đề, có AI thật:** `.venv\Scripts\python.exe scripts\chay_4_ca.py`. Script gọi Claude qua lệnh `claude -p` bằng gói subscription đang đăng nhập trên máy (tạm thời, chờ API key), không cấp tool nào cho model. Báo cáo ở `reports/bon-ca-demo.md`. Thêm `--ai mock` để chạy offline, `--model opus` để đổi model. Chạy API với AI thật: đặt `LLM_PROVIDER=claude-cli` trước khi bật uvicorn. Thiết kế cũ nằm ở [docs/tech/backend/](docs/tech/backend/). Phần trạng thái, luồng duyệt và API sẽ đổi theo [Sequence Diagram](docs/tech/Sequence_Diagram.md).
+**AI thật:** chép `.env.example` thành `.env`, điền `ANTHROPIC_API_KEY`. File `.env` không lên git. Test và `kiem-thu.cmd` luôn dùng AI giả lập nên không tốn tiền.
+
+**Bốn tình huống của đề:** `.venv\Scripts\python.exe scripts\chay_4_ca.py`. Script gọi Claude API (không cấp tool nào cho model) và ghi báo cáo ở `reports/bon-ca-demo.md`. Thêm `--ai mock` để chạy offline, `--ai claude-cli` để dùng subscription qua lệnh `claude -p`. Bật API với AI thật: đặt `LLM_PROVIDER=anthropic` trong `.env` rồi chạy uvicorn. Thiết kế cũ nằm ở [docs/tech/backend/](docs/tech/backend/). Phần trạng thái, luồng duyệt và API sẽ đổi theo [Sequence Diagram](docs/tech/Sequence_Diagram.md).

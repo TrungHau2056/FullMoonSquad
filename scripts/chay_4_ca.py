@@ -1,6 +1,7 @@
 """Chạy 4 tình huống demo của đề (mục 7) từ đầu đến cuối, kèm AI thật, rồi xuất báo cáo Markdown.
 
-    python scripts/chay_4_ca.py                 # AI qua Claude Code CLI (subscription đang đăng nhập)
+    python scripts/chay_4_ca.py                 # AI qua Claude API (ANTHROPIC_API_KEY trong .env)
+    python scripts/chay_4_ca.py --ai claude-cli # AI qua Claude Code CLI (subscription đang đăng nhập)
     python scripts/chay_4_ca.py --ai mock       # AI giả lập, không tốn lượt, chạy offline
     python scripts/chay_4_ca.py --ai claude-cli --model opus
 
@@ -45,12 +46,12 @@ def dmy(iso) -> str:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ai", default="claude-cli", choices=["claude-cli", "mock"])
-    ap.add_argument("--model", default=None, help="model cho claude-cli: sonnet (mặc định), opus, haiku")
+    ap.add_argument("--ai", default="anthropic", choices=["anthropic", "claude-cli", "mock"])
+    ap.add_argument("--model", default=None, help="model: với anthropic là ANTHROPIC_MODEL (vd. claude-opus-5-5), với claude-cli là sonnet/opus/haiku")
     args = ap.parse_args()
     os.environ["LLM_PROVIDER"] = args.ai
     if args.model:
-        os.environ["CLAUDE_CLI_MODEL"] = args.model
+        os.environ["ANTHROPIC_MODEL" if args.ai == "anthropic" else "CLAUDE_CLI_MODEL"] = args.model
     os.environ.setdefault("VAR_DIR", tempfile.mkdtemp(prefix="fms-4ca-"))
     os.environ.setdefault("DEMO_MODE", "1")
     sys.path.insert(0, str(ROOT / "backend"))

@@ -7,10 +7,11 @@ VPBank cần xác nhận môi trường LLM được phép dùng trước khi l�
 """
 from __future__ import annotations
 
+from .anthropic_api import AnthropicLLM
 from .claude_cli import ClaudeCliLLM
 from .mock import MockLLM
 
-PROVIDERS = {"mock": MockLLM, "claude-cli": ClaudeCliLLM}
+PROVIDERS = {"mock": MockLLM, "claude-cli": ClaudeCliLLM, "anthropic": AnthropicLLM}
 
 
 def make_provider(name: str):

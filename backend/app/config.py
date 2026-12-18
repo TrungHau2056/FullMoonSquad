@@ -4,6 +4,21 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def _load_dotenv(path: Path) -> None:
+    """Nạp file .env (KEY=VALUE mỗi dòng) vào biến môi trường, không ghi đè biến đã đặt sẵn."""
+    if not path.is_file():
+        return
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        os.environ.setdefault(k.strip(), v.strip().strip('"').strip("'"))
+
+
+_load_dotenv(ROOT / ".env")
 DATA_DIR = Path(os.environ.get("DATA_DIR", ROOT / "data" / "fixture"))
 ANALYSIS_DIR = ROOT / "data" / "analysis"
 VAR_DIR = Path(os.environ.get("VAR_DIR", ROOT / "var"))

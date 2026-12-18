@@ -19,6 +19,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 os.environ.setdefault("VAR_DIR", tempfile.mkdtemp(prefix="fms-kiemthu-"))
+os.environ["LLM_PROVIDER"] = "mock"  # kịch bản kiểm thử dùng AI giả lập để kết quả lặp lại được
 sys.path.insert(0, str(ROOT / "backend"))
 for stream in (sys.stdout, sys.stderr):
     try:
