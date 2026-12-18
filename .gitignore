@@ -5,3 +5,7 @@ __pycache__/
 .pytest_cache/
 .env
 reports/
+
+# Dataset chính thức của BTC (tải riêng, xem README)
+dataset/
+output/
