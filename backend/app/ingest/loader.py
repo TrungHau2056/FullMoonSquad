@@ -26,6 +26,8 @@ REQUIRED_COLUMNS = {
 def _coerce(col: str, v: str):
     if v is None:
         return None
+    if isinstance(v, int):  # adapter đã đổi sang số
+        return v
     if col in REF_COLUMNS:
         v = v.strip()  # chuẩn hóa: strip khoảng trắng trước khi ghép
     if col.endswith(INT_SUFFIXES):
@@ -33,13 +35,38 @@ def _coerce(col: str, v: str):
     return v
 
 
+def write_table(conn: sqlite3.Connection, table: str, cols: list[str], records: list[dict]) -> int:
+    """Tạo lại bảng và ghi các dòng đã chuẩn hóa. Dùng chung cho mọi adapter nguồn."""
+    coldefs = ", ".join(f'"{c}" {"INTEGER" if c.endswith(INT_SUFFIXES) else "TEXT"}' for c in cols)
+    conn.execute(f'DROP TABLE IF EXISTS "{table}"')
+    conn.execute(f'CREATE TABLE "{table}" ({coldefs})')
+    if "merchant_id" in cols:
+        conn.execute(f'CREATE INDEX "ix_{table}_m" ON "{table}"(merchant_id)')
+    if records:
+        placeholders = ", ".join("?" for _ in cols)
+        conn.executemany(f'INSERT INTO "{table}" VALUES ({placeholders})',
+                         [[_coerce(c, r.get(c)) for c in cols] for r in records])
+    return len(records)
+
+
+def write_issues(conn: sqlite3.Connection, issues: list[dict]) -> None:
+    conn.execute("DROP TABLE IF EXISTS ingest_issues")
+    conn.execute("CREATE TABLE ingest_issues (source_table TEXT, record_id TEXT, merchant_id TEXT, code TEXT, detail TEXT)")
+    conn.executemany("INSERT INTO ingest_issues VALUES (?, ?, ?, ?, ?)",
+                     [(i["table"], i["record_id"], i["merchant_id"], i["code"], i["detail"]) for i in issues])
+
+
 def load_csv_dir(data_dir: Path, conn: sqlite3.Connection, vault: sqlite3.Connection) -> dict:
     tok = Tokenizer(vault)
     report: dict[str, int] = {}
     issues: list[dict] = []
-    for table in (*db.SOURCE_TABLES, *db.REFERENCE_TABLES):
+    optional = (*db.OPTIONAL_SOURCE_TABLES, *db.OPTIONAL_REFERENCE_TABLES)
+    for table in (*db.REQUIRED_SOURCE_TABLES, *db.REFERENCE_TABLES, *optional):
         path = Path(data_dir) / f"{table}.csv"
         if not path.exists():
+            if table in optional:  # nguồn không có bảng này: tạo bảng rỗng, rule bỏ qua phần kiểm tương ứng
+                report[table] = write_table(conn, table, list(db.OPTIONAL_COLUMNS[table]), [])
+                continue
             raise FileNotFoundError(f"missing_source_data: thiếu dữ liệu nguồn {path.name}")
         with open(path, encoding="utf-8") as f:
             reader = csv.DictReader(f)
@@ -52,29 +79,19 @@ def load_csv_dir(data_dir: Path, conn: sqlite3.Connection, vault: sqlite3.Connec
         for r in records:
             for c in PII_COLUMNS.get(table, ()):
                 r[c] = tok.tokenize(r.get(c, ""), c.replace("buyer_", ""))
-        coldefs = ", ".join(f'"{c}" {"INTEGER" if c.endswith(INT_SUFFIXES) else "TEXT"}' for c in cols)
-        conn.execute(f'DROP TABLE IF EXISTS "{table}"')
-        conn.execute(f'CREATE TABLE "{table}" ({coldefs})')
-        if "merchant_id" in cols:
-            conn.execute(f'CREATE INDEX "ix_{table}_m" ON "{table}"(merchant_id)')
-        report[table] = len(records)
-        if not records:
-            continue
-        placeholders = ", ".join("?" for _ in cols)
-        conn.executemany(f'INSERT INTO "{table}" VALUES ({placeholders})',
-                         [[_coerce(c, r.get(c)) for c in cols] for r in records])
+        report[table] = write_table(conn, table, cols, records)
     # Chữ tự do quét sau cùng, khi đã biết mọi giá trị PII cấu trúc.
     for table, cols in FREE_TEXT_COLUMNS.items():
+        present = {r[1] for r in conn.execute(f'PRAGMA table_info("{table}")')}
         for col in cols:
+            if col not in present:
+                continue
             key = db.ID_COLUMNS[table]
             for rid, text in conn.execute(f'SELECT "{key}", "{col}" FROM "{table}"').fetchall():
                 clean = tok.scrub(text or "")
                 if clean != text:
                     conn.execute(f'UPDATE "{table}" SET "{col}" = ? WHERE "{key}" = ?', (clean, rid))
-    conn.execute("DROP TABLE IF EXISTS ingest_issues")
-    conn.execute("CREATE TABLE ingest_issues (source_table TEXT, record_id TEXT, merchant_id TEXT, code TEXT, detail TEXT)")
-    conn.executemany("INSERT INTO ingest_issues VALUES (?, ?, ?, ?, ?)",
-                     [(i["table"], i["record_id"], i["merchant_id"], i["code"], i["detail"]) for i in issues])
+    write_issues(conn, issues)
     vault.commit()
     conn.commit()
     return report

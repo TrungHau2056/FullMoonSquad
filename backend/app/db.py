@@ -11,12 +11,28 @@ from typing import Iterator
 
 from . import config
 
-SOURCE_TABLES = (
+REQUIRED_SOURCE_TABLES = (
     "merchants", "sales_orders", "payments", "refunds", "cod_shipments",
     "merchant_provider_contracts", "settlements", "settlement_lines", "bank_statement",
     "gl_journal", "ops_tickets",
 )
+# Bảng chỉ có ở dataset của BTC. Nguồn không có (fixture) thì tạo bảng rỗng, rule tự bỏ qua phần kiểm tương ứng.
+OPTIONAL_SOURCE_TABLES = ("ar_subledger", "cash_drawer_daily", "order_lines", "bank_accounts")
+SOURCE_TABLES = REQUIRED_SOURCE_TABLES + OPTIONAL_SOURCE_TABLES
 REFERENCE_TABLES = ("root_causes", "sla_policies")
+OPTIONAL_REFERENCE_TABLES = ("chart_of_accounts",)
+# Cột tối thiểu để tạo bảng rỗng khi nguồn không có file.
+OPTIONAL_COLUMNS: dict[str, tuple[str, ...]] = {
+    "ar_subledger": ("merchant_id", "order_id", "invoice_ar_vnd", "vat_amount_vnd", "revenue_511_vnd", "fee_booked_vnd",
+                     "commission_booked_vnd", "withholding_booked_vnd", "shipping_expense_booked_vnd",
+                     "bank_booked_vnd", "cash_booked_vnd", "open_ar_vnd", "liability_3387_vnd", "updated_at"),
+    "cash_drawer_daily": ("merchant_id", "business_date", "expected_cash_vnd", "counted_cash_vnd", "variance_vnd", "note"),
+    "order_lines": ("line_id", "order_id", "merchant_id", "sku", "product_name", "qty", "unit_price_vnd",
+                    "line_amount_vnd"),
+    "bank_accounts": ("merchant_id", "bank_name", "account_no", "account_name", "currency", "opening_date",
+                      "opening_balance_vnd"),
+    "chart_of_accounts": ("account_code", "account_name"),
+}
 
 
 def connect(path=None) -> sqlite3.Connection:
@@ -97,6 +113,6 @@ def owner_of_record(conn: sqlite3.Connection, record_id: str) -> str | None:
 
 
 def reference(conn: sqlite3.Connection, name: str) -> list[dict]:
-    if name not in REFERENCE_TABLES:
+    if name not in REFERENCE_TABLES + OPTIONAL_REFERENCE_TABLES:
         raise ValueError(name)
     return rows(conn, f"SELECT * FROM {name}")

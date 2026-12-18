@@ -59,7 +59,9 @@ def test_claim_tracked_until_full_bank_credit_then_receipt_entries(client, login
 
 def test_request_info_then_partial_recovery_and_two_person_write_off(client, login):
     acct, owner, appr2 = login("u-015-acct"), login("u-015-owner"), login("u-015-appr2")
-    aid = _draft(client, acct, "ORD-F1501")["action_id"]
+    a = _draft(client, acct, "ORD-F1501")
+    aid = a["action_id"]
+    assert a["amount_vnd"] == 430000  # FALSE_PAYMENT_SUCCESS: số khách phải trả (SAMPLE-18 của BTC)
     r = _decide(client, owner, aid, "u-015-owner", "request_info")
     assert r.status_code == 422 and r.json()["code"] == "reason_required"
     r = _decide(client, owner, aid, "u-015-owner", "request_info", "Cần thêm ảnh biên nhận POS")
@@ -72,13 +74,13 @@ def test_request_info_then_partial_recovery_and_two_person_write_off(client, log
     r = _outcome(client, acct, aid, kind="write_off", note="Cổng từ chối, khách đã rời đi")
     assert r.status_code == 200, r.text
     w = r.json()["write_off"]
-    assert w["action_type"] == "WRITE_OFF" and w["amount_vnd"] == 400000 and w["required_approvals"] == 2
+    assert w["action_type"] == "WRITE_OFF" and w["amount_vnd"] == 430000 - 24840 and w["required_approvals"] == 2
     assert w["maker"] == "u-015-acct" and w["write_off_for"] == aid
     assert _decide(client, acct, w["action_id"], "u-015-acct").json()["code"] == "self_approval"
     assert _decide(client, owner, w["action_id"], "u-015-owner").json()["status"] == "REVIEWED"
     assert _decide(client, appr2, w["action_id"], "u-015-appr2").json()["status"] == "CLOSED"
     parent = client.get(f"/api/v1/actions/{aid}", headers=owner).json()
-    assert parent["status"] == "CLOSED" and parent["written_off_vnd"] == 400000 and parent["recovered_vnd"] == 24840
+    assert parent["status"] == "CLOSED" and parent["written_off_vnd"] == 405160 and parent["recovered_vnd"] == 24840
 
 
 def test_recheck_cancels_when_money_already_arrived(client, login):

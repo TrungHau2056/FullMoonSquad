@@ -19,7 +19,7 @@ from .fsm import Actor, DomainError
 # hoàn tiền đóng khi có bản ghi hoàn, sửa sổ đóng khi bút toán đã vào sổ.
 EVIDENCE_KIND = {
     "CLAIM_CARRIER": "bank_credit", "CLAIM_PROVIDER": "bank_credit", "PROVIDER_REQUEST": "bank_credit",
-    "REFUND": "refund",
+    "REFUND": "refund", "COLLECT_BALANCE": "bank_credit", "CASH_SHORTAGE_REVIEW": "journal",
     "LEDGER_FIX": "journal", "LINK_CORRECTION": "journal", "RECEIPT_ENTRY": "journal",
 }
 EVIDENCE_LABEL = {"bank_credit": "báo có ngân hàng", "refund": "bản ghi hoàn tiền", "journal": "bút toán trong sổ"}

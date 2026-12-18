@@ -3,7 +3,8 @@
 Giá trị gốc chỉ nằm trong vault.db. Module khác không import _vault_put/_vault_get;
 chỉ ingest ghi vào, và không có API nào đọc ra giá trị gốc trong MVP.
 
-GIẢ ĐỊNH: cột PII lấy theo tên cột fixture. Cần chốt lại theo docs/data-dictionary.md.
+PII_COLUMNS/FREE_TEXT_COLUMNS dưới đây theo tên cột fixture. Dataset BTC khai báo PII riêng trong
+adapters/official.py (theo docs/data-dictionary.md của gói dữ liệu), dùng chung Tokenizer này.
 """
 from __future__ import annotations
 
@@ -24,7 +25,9 @@ FREE_TEXT_COLUMNS: dict[str, tuple[str, ...]] = {
 }
 # Ranh giới loại cả chữ hex (a-f): chuỗi băm audit, token PII-xx-<hex>, cache key có thể chứa "0" + 9 chữ số
 # liền nhau và bị nhận nhầm là số điện thoại (false positive làm chặn prompt / trượt validator ngẫu nhiên).
-PHONE_RE = re.compile(r"(?<![0-9a-fA-F])(?<!PII-[A-Z][A-Z]-)(?:\+?84[ .-]?|0)(?:\d[ .-]?){8,9}\d(?![0-9a-fA-F])")
+# Nhánh +84 còn chặn chữ cái Latin đứng trước: mã đơn sàn dạng LZ848902612562 (dataset BTC) chứa "84" + 10 chữ số
+# và bị nhận nhầm là số điện thoại. Nhánh 0 giữ ranh giới hex cũ để "sdt0912345678" vẫn bị bắt.
+PHONE_RE = re.compile(r"(?<![0-9a-fA-F])(?<!PII-[A-Z][A-Z]-)(?:(?<![A-Za-z])\+?84[ .-]?|0)(?:\d[ .-]?){8,9}\d(?![0-9a-fA-F])")
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
 
 
@@ -47,6 +50,8 @@ class Tokenizer:
     def __init__(self, vault: sqlite3.Connection):
         self.vault = vault
         self.known: dict[str, str] = {}  # giá trị gốc → token, dùng để quét chữ tự do
+        self._pattern: re.Pattern | None = None
+        self._pattern_size = -1
 
     def tokenize(self, value: str, kind: str) -> str:
         if not value:
@@ -56,12 +61,23 @@ class Tokenizer:
         self.known[value] = tok
         return tok
 
+    def _known_pattern(self) -> re.Pattern | None:
+        """Một regex gộp mọi giá trị đã biết (dài trước), dựng lại khi có giá trị mới.
+
+        Dataset BTC có vài nghìn tên khách: quét từng giá trị cho từng dòng chữ tự do quá chậm.
+        """
+        if self._pattern_size != len(self.known):
+            vals = sorted((v for v in self.known if len(v) >= 4), key=len, reverse=True)
+            self._pattern = re.compile("|".join(map(re.escape, vals))) if vals else None
+            self._pattern_size = len(self.known)
+        return self._pattern
+
     def scrub(self, text: str) -> str:
         if not text:
             return text
-        for raw, tok in sorted(self.known.items(), key=lambda kv: -len(kv[0])):
-            if len(raw) >= 4 and raw in text:
-                text = text.replace(raw, tok)
+        pat = self._known_pattern()
+        if pat is not None:
+            text = pat.sub(lambda m: self.known[m.group(0)], text)
         text = PHONE_RE.sub(lambda m: self.tokenize(m.group(0), "phone"), text)
         text = EMAIL_RE.sub(lambda m: self.tokenize(m.group(0), "email"), text)
         return text

@@ -16,8 +16,9 @@ ROUTES: dict[str, tuple[str, str, str, bool]] = {
     "SETTLEMENT_LATE": ("delay", "P1", "payment_ops", False),
     "FEE_OVERCHARGE": ("loss", "P1", "payment_ops", False),
     "PARTIAL_PAYMENT": ("loss", "P1", "merchant_finance", False),
-    "SHIPPING_OMITTED": ("loss", "P1", "merchant_finance", False),
-    "PAYOUT_NETTING": ("loss", "P1", "payment_ops", False),
+    # Owner theo reference/root_causes.csv của BTC (default_owner).
+    "SHIPPING_OMITTED": ("loss", "P1", "payment_ops", False),
+    "PAYOUT_NETTING": ("loss", "P1", "marketplace_ops", False),
     "CASH_DRAWER_SHORT": ("loss", "P2", "store_ops", False),
     "ORDER_MAPPING_ERROR": ("bookkeeping", "P1", "payment_ops", True),
     "TRANSFER_UNMATCHED": ("bookkeeping", "P1", "bank_recon", True),
@@ -40,13 +41,16 @@ ACTION_LABELS = {
     "CLAIM_PROVIDER": "Hồ sơ đòi phí thu dư",
     "PROVIDER_REQUEST": "Yêu cầu provider xác nhận và chuyển tiền",
     "LINK_CORRECTION": "Đề xuất sửa liên kết chứng từ",
+    "COLLECT_BALANCE": "Thu nốt phần khách còn thiếu",
+    "CASH_SHORTAGE_REVIEW": "Truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ",
     "WRITE_OFF": "Đề xuất xóa khoản không thu hồi được",
     "RECEIPT_ENTRY": "Bút toán ghi nhận tiền về (Nợ 112 / Có 131)",
 }
 # Hành động thay đổi sổ sách: luôn cần 2 người duyệt (đề 6.4).
 LEDGER_TYPES = {"LEDGER_FIX", "LINK_CORRECTION", "WRITE_OFF", "RECEIPT_ENTRY"}
 # Loại hành động người dùng được tự lập (viết tay) khi AI không có bản nháp.
-MANUAL_TYPES = {"REFUND", "LEDGER_FIX", "CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "LINK_CORRECTION"}
+MANUAL_TYPES = {"REFUND", "LEDGER_FIX", "CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "LINK_CORRECTION",
+                "COLLECT_BALANCE", "CASH_SHORTAGE_REVIEW"}
 
 
 def route(code: str | None) -> dict:
@@ -90,11 +94,18 @@ def recommended_actions(f: dict) -> list[dict]:
         out.append(("PROVIDER_REQUEST", exp, "payment_ops", f"{f['provider']}"))
     elif code == "FEE_OVERCHARGE":
         out.append(("CLAIM_PROVIDER", exp, "payment_ops", f"{f['provider']}"))
-    elif code == "FEE_NOT_ACCRUED":
+    elif code in ("FEE_NOT_ACCRUED", "COMMISSION_NOT_ACCRUED", "WITHHOLDING_NOT_ACCRUED", "STALE_FEE_SCHEDULE",
+                  "PLATFORM_SUBSIDY_MISSING", "REFUND_NOT_SYNCED"):
         out.append(("LEDGER_FIX", ex.get("ledger_amount", 0), "merchant_finance", None))
+    elif code in ("CHARGEBACK", "SHIPPING_OMITTED", "PAYOUT_NETTING"):
+        out.append(("CLAIM_PROVIDER", exp, f["owner"], f"{f['provider']}"))
     elif code in ("ORDER_MAPPING_ERROR", "TRANSFER_UNMATCHED"):
         amt = f["received_vnd"] or f["entitled_net_vnd"] or 0
         out.append(("LINK_CORRECTION", amt, f["owner"], None))
+    elif code == "PARTIAL_PAYMENT":  # root_causes.csv: thu nốt phần thiếu hoặc điều chỉnh nếu chấp nhận giảm giá
+        out.append(("COLLECT_BALANCE", exp, "merchant_finance", None))
+    elif code == "CASH_DRAWER_SHORT":  # root_causes.csv: truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ
+        out.append(("CASH_SHORTAGE_REVIEW", exp, "store_ops", None))
     elif code == "FALSE_PAYMENT_SUCCESS":
         out.append(("PROVIDER_REQUEST", exp, "payment_ops", f"{f['provider']}"))
     elif code is None:

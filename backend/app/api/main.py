@@ -146,7 +146,7 @@ class ReconcileOrderIn(BaseModel):
 
 class ManualActionIn(BaseModel):
     action_type: Literal["REFUND", "LEDGER_FIX", "CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST",
-                         "LINK_CORRECTION"]
+                         "LINK_CORRECTION", "COLLECT_BALANCE", "CASH_SHORTAGE_REVIEW"]
     amount_vnd: int = Field(ge=0, le=10_000_000_000)
     text: str = Field(default="", max_length=2000)
 

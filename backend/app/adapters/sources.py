@@ -1,6 +1,7 @@
 """Adapter nguồn dữ liệu (port DataSource).
 
-MVP: CsvDataSource đọc bộ CSV (fixture hoặc dataset của đề sau khi map tên cột).
+- CsvDataSource (DATA_SOURCE=csv): bộ CSV theo mô hình nội bộ (fixture data/fixture/).
+- OfficialDataSource (DATA_SOURCE=official): gói dữ liệu của BTC, chuyển sang mô hình nội bộ ở adapters/official.py.
 Sau này: thêm ApiDataSource cho sàn/cổng/KiotViet/Sapo, chỉ nạp khi có thỏa thuận chia sẻ dữ liệu + consent.
 """
 from __future__ import annotations
@@ -8,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..ingest.loader import ingest
+from .official import OfficialDataSource
 
 
 class CsvDataSource:
@@ -20,4 +22,4 @@ class CsvDataSource:
         return ingest(self.data_dir)
 
 
-SOURCES = {"csv": CsvDataSource}
+SOURCES = {"csv": CsvDataSource, "official": OfficialDataSource}

@@ -25,7 +25,7 @@ VAR_DIR = Path(os.environ.get("VAR_DIR", ROOT / "var"))
 STORE_DB = VAR_DIR / "store.db"
 VAULT_DB = VAR_DIR / "vault.db"
 
-RULE_VERSION = "rules-2026.12.13"
+RULE_VERSION = "rules-2026.12.18"  # thêm luật cho dataset BTC (adapters/official.py)
 # DEMO_MODE bật các nút mô phỏng lỗi (AI trả số sai, sửa audit log) để quay video.
 DEMO_MODE = os.environ.get("DEMO_MODE", "1") == "1"
 # Khóa token hóa PII. Production: lấy từ kho bí mật, không để trong code.

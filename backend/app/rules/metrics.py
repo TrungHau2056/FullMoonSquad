@@ -56,10 +56,13 @@ def merchant_summary(findings: list[dict], non_revenue: list[dict], batch_checks
         bookkeeping_only=sum(1 for f in exc if f["open_exposure_vnd"] == 0),
         needs_ai=sum(1 for f in exc if f["needs_ai"]),
         matched=sum(1 for f in findings if f["root_cause_code"] == "NONE" and f["money_state"] == "MATCHED"),
+        status_counts={k: sum(1 for f in findings if f.get("status") == k)
+                       for k in ("MATCHED", "WAIT", "OPEN", "NEEDS_REVIEW", "DATA_MISSING")},
         match_rate=round(sum(1 for f in money if f["root_cause_code"] == "NONE") / len(money), 3) if money else None,
         ageing=dict(ageing), by_code=dict(by_code),
         # Báo có chưa gắn đơn có thể là doanh thu đang chờ liên kết: tách khỏi khoản không phải doanh thu.
-        non_revenue_vnd=sum(x["amount_vnd"] for x in non_revenue if x["kind"] != "UNLINKED_TRANSFER"),
+        non_revenue_vnd=sum(x["amount_vnd"] for x in non_revenue if x["kind"] != "UNLINKED_TRANSFER" and x["amount_vnd"] > 0),
+        non_sales_debit_vnd=sum(x["amount_vnd"] for x in non_revenue if x["amount_vnd"] < 0),
         unlinked_transfer_vnd=sum(x["amount_vnd"] for x in non_revenue if x["kind"] == "UNLINKED_TRANSFER"),
         non_revenue=non_revenue,
         data_issue_counts=dict(sorted(_count_issues(findings).items())),
