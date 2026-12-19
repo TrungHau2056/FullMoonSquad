@@ -590,7 +590,7 @@ const CMD = {
   feeadd() {
     const rows = D.shops[S.shop].fees;
     ask("Thêm biểu phí", `<label>Đối tác<select class="in" name="p">${rows.map((r, i) => `<option value="${i}">${r.p}</option>`).join("")}</select></label>
-      <div class="g2"><label>Phí theo % giá trị đơn<input class="in num" name="r" inputmode="decimal" placeholder="1,5"></label><label>Phí cố định (VND/đơn)<input class="in num" name="x" inputmode="numeric" placeholder="0"></label></div>
+      <div class="fg2"><label>Phí theo % giá trị đơn<input class="in num" name="r" inputmode="decimal" placeholder="1,5"></label><label>Phí cố định (VND/đơn)<input class="in num" name="x" inputmode="numeric" placeholder="0"></label></div>
       <label>Áp dụng từ ngày<input class="in" type="date" name="d" value="2027-01-01" min="2026-12-03"></label><p class="sub small">Đơn trước ngày áp dụng giữ biểu phí cũ.</p>`, "Lưu", q => {
       const r = parseFloat(String(q.get("r")).replace(",", ".")), x = int(q.get("x")), d = q.get("d"), b = rows[+q.get("p")];
       if (!(r >= 0 && r < 30)) return "Nhập phí % từ 0 đến 30.";

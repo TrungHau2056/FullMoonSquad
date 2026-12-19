@@ -195,7 +195,7 @@ tbody tr[data-go]{cursor:pointer} tbody tr[data-go]:hover{background:#f7f9fa}
   .nav a:hover,.nav a[aria-current]{background:none;box-shadow:none} .nav a[aria-current]{color:var(--green-d)}
   .badge{position:absolute;top:1px;left:calc(50% + 4px);margin:0;min-width:19px;line-height:19px;font-size:11px;padding:0 5px}
   .main{padding:16px 14px 96px;gap:14px} .bare .main{padding-bottom:28px} .card{padding:18px} .setup .card{padding:22px 18px}
-  .tile small{font-size:13px} h1{font-size:20px} .setup h1{font-size:21px} .chs,.two,.cg,.stack,.g2,.g3{gap:14px} .chs{grid-template-columns:minmax(0,1fr)}
+  .tile small{font-size:13px} h1{font-size:20px} .setup h1{font-size:21px} .chs,.two,.cg,.stack,.g2,.g3,.fg2{gap:14px} .chs{grid-template-columns:minmax(0,1fr)}
   .tiles{grid-template-columns:1fr 1fr;gap:10px} .tile{padding:14px} .tile.b{grid-column:span 2} .tile b{font-size:17px} .tile.b b{font-size:24px} .bare .tiles{grid-template-columns:1fr 1fr}
   .filters{grid-template-columns:1fr 1fr} .filters>:first-child{grid-column:span 2} .wrap.list{display:none} .cards{display:block;margin-top:4px}
   .row{grid-template-columns:46px minmax(0,1fr) auto;grid-template-areas:"i t t" "i d d" "i a e";gap:2px 12px;align-items:center} .row>.pt{grid-area:i;align-self:start} .row .t{grid-area:t} .row .d{grid-area:d} .row .a{grid-area:a;text-align:left;margin-top:3px} .row .e{grid-area:e;margin-top:3px}
@@ -221,7 +221,7 @@ tbody tr[data-go]{cursor:pointer} tbody tr[data-go]:hover{background:#f7f9fa}
 .line.fee .num{margin-left:auto;text-align:right;font-weight:500;font-size:14px;max-width:55%}
 .line .chip{margin-left:6px;vertical-align:1px}
 fieldset.pick{border:0;padding:0;margin:0;display:grid;gap:8px} fieldset.pick legend{font-weight:600;margin-bottom:6px} fieldset.pick label{display:flex;gap:10px;align-items:center;font-weight:400}
-.g2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.fg2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media (max-width:860px){.stab>header{flex-direction:column} .line.fee{flex-wrap:wrap} .line.fee .num{max-width:none;margin-left:0;text-align:left}}
 
 /* account menu */
