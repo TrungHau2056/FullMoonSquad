@@ -104,6 +104,85 @@ Góp ý: khách mua đơn 10 triệu, chuyển khoản 5 triệu, nợ 5 triệu
 - Xem góp ý: chạy `hackathon-h4b/ui/xem_gop_y.sh` (cần Vercel CLI đã đăng nhập), in ra danh sách theo giờ Việt Nam.
 - Code: `ui/api/feedback.js`, `ui/package.json`.
 
+## 11. Audit onboarding và làm lại Cài đặt (19/12)
+
+Đóng vai chủ shop Denim Dust Studio (bán TikTok Shop, Shopee, website; ngân hàng Vietcombank), đi lại từ đầu và hỏi "vì sao" ở mỗi chỗ.
+
+### Lỗi tìm thấy ở onboarding và cách sửa
+
+| Chỗ | Vấn đề | Đã sửa |
+|---|---|---|
+| Kết nối sàn | Shop bán cả Shopee và TikTok Shop nhưng chỉ chọn được 1 sàn. Mỗi sàn là một tài khoản người bán riêng. | Chọn nhiều sàn cùng lúc, mặc định tick sẵn các sàn shop đang bán. |
+| Tài khoản ngân hàng (không phải VPBank) | Chỉ có nút "Tải file lên", người dùng không biết vì sao không kết nối được. | "Vietcombank · Tải sao kê Excel, CSV". VPBank ghi "VPBank · Kết nối trực tiếp". |
+| Nguồn tải file | Không nói file chỉ có dữ liệu đến ngày tải. BPMN yêu cầu đối soát hằng ngày. | "File không tự cập nhật. Tải file mới tại Cài đặt › Kết nối dữ liệu." |
+| Biểu phí đối tác | App tính số tiền đáng lẽ nhận từ biểu phí (đề bài R2), nhưng onboarding không nhắc tới và không có chỗ xem. | Bước đối soát ghi "Tính số tiền dự kiến nhận theo biểu phí đối tác". Cài đặt có mục Biểu phí đối tác. |
+| Hạn mức tự duyệt | Ghi "Tối đa 1,000,000" mà không nói để làm gì. | "Vượt hạn mức cần chủ shop duyệt. Tối đa 1,000,000 VND" (theo R5). |
+| Nút "Bỏ qua" | Người dùng thật không có lý do bỏ qua cả thiết lập. Đây là nút cho người demo. | Chuyển lên thanh demo, đổi tên "Bỏ qua thiết lập". |
+| Tên bước | Thanh bước ghi "Nguồn dữ liệu", tiêu đề ghi "Kết nối dữ liệu". | Thống nhất "Kết nối dữ liệu". |
+
+### Còn để ngỏ, cần team chốt
+
+- Shop không có kế toán (hộ kinh doanh, chủ tự đối soát, đề bài có nhắc): R5 cần người duyệt thứ hai độc lập. Ai là người thứ hai? Hiện app luôn có kế toán Lan Phương.
+- Nguồn kết nối bằng API cần sàn và phần mềm duyệt app làm đối tác (Sapo Partner, Shopee Open Platform). Khi pitch nói đây là bước triển khai thật, bản đầu chạy bằng VPBank và file.
+
+### Màn Cài đặt mới (theo cách sắp xếp của Sapo, Shopify)
+
+Chữ viết ngắn kiểu nhãn phần mềm, mỗi mục tối đa một dòng mô tả. Menu bên trái chia 2 nhóm; trên điện thoại thành hàng nút cuộn ngang.
+
+**Tài khoản** (mỗi người tự sửa của mình)
+- Hồ sơ: họ tên, vai trò, email và số điện thoại (che bớt), đổi mật khẩu (tối thiểu 8 ký tự, có chữ và số; không lưu mật khẩu).
+- Bảo mật đăng nhập: xác thực 2 bước, danh sách thiết bị đang đăng nhập, đăng xuất từng thiết bị hoặc tất cả thiết bị khác (Sapo có tính năng tương tự).
+- Thông báo: tóm tắt hằng ngày, việc chờ duyệt, khoản quá hạn, tiền về khác dự kiến; kênh nhận ứng dụng, email, Zalo.
+
+**Cửa hàng** (chủ shop sửa, kế toán chỉ xem)
+- Thông tin cửa hàng: tên, loại hình, mã, ngân hàng nhận tiền, kênh bán; cấu hình đối soát (giờ chốt 23:59, ngày làm việc thứ 2 đến thứ 6 trừ ngày lễ, GMT+7, VND) theo quy tắc của đề.
+- Nhân viên và phân quyền: danh sách, mời nhân viên (Kế toán hoặc Người xem), hạn mức kế toán tự duyệt, sửa sổ kế toán luôn cần 2 người.
+- Kết nối dữ liệu: trạng thái từng nguồn (Đang hoạt động, Cần file mới, Đã cập nhật, Tạm dừng, Chưa kết nối), tải file mới, tạm dừng, bật lại.
+- Biểu phí đối tác: phí và thời gian tiền về theo hợp đồng, lịch sử đổi phí, thêm biểu phí có ngày áp dụng. Lấy từ `reference/merchant_provider_contracts.csv` (biểu phí giả lập).
+- Chia sẻ dữ liệu: chia sẻ doanh thu với VPBank, ẩn thông tin người mua (luôn bật).
+
+**Khác:** Nhật ký hoạt động, Đăng xuất.
+
+### Đăng nhập, đăng xuất
+- Cài đặt không còn nằm trên menu trái và thanh dưới (điện thoại). Bấm avatar góc phải trên mở menu tài khoản kiểu Shopify, Google: tên và email; danh sách cửa hàng để chuyển nhanh (chủ có nhiều shop); Cài đặt (mở trang đầy đủ), Nhật ký hoạt động, Gửi góp ý; Đăng xuất. Chọn mục hoặc bấm ra ngoài thì menu đóng. Cán bộ VPBank không có Cài đặt, chuyển cửa hàng.
+- Đã sửa lỗi trên màn hẹp: bấm avatar không hiện gì do một dòng CSS cũ ẩn mất khung menu.
+- Màn Đăng nhập: email hoặc số điện thoại, mật khẩu, Quên mật khẩu, Đăng nhập bằng VPBank NEO. Bản demo nhận mọi giá trị, không gửi đi đâu, và ghi rõ trên màn.
+- Mọi thao tác đổi mật khẩu, bật xác thực 2 bước, đăng xuất thiết bị, mời nhân viên, đổi biểu phí đều ghi vào Nhật ký, không lưu mật khẩu, email hay số điện thoại.
+
+## 12. Đồng bộ giao diện, bỏ các chi tiết trông "AI" (19/12)
+
+Soát lại từ Đăng nhập, 3 bước onboarding tới Tổng quan (máy tính và điện thoại). Sửa chung một lần trong CSS để mọi màn giống nhau.
+
+| Chỗ | Trước | Sau |
+|---|---|---|
+| Thanh đầu trang | Dải màu chuyển xanh dương sang xanh lá | Nền trắng, viền mảnh; logo xanh, tên shop tách bằng vạch dọc |
+| Menu trái, mục đang chọn | Ô dải màu chuyển, chữ trắng | Ô trắng có viền, chữ xanh đậm |
+| Thẻ (card) | Bo góc 14px, đổ bóng | Bo 10px, viền 1px, không đổ bóng; nút và ô nhập bo 8px |
+| 3 ô số liệu ở Tổng quan | Nền cam, xanh lá, xanh da trời nhạt | Nền trắng có viền, chấm màu cạnh nhãn, số cùng cỡ |
+| Ghi chú | Mọi ghi chú nền cam | Ghi chú thông tin nền xám nhạt; chỉ cảnh báo (file cũ, AI lỗi, quá hạn) nền cam |
+| Trạng thái trống | Icon to ở giữa thẻ | Icon nhỏ, canh trái, một dòng |
+| Nút Đối soát lại | Chữ xanh dạng link | Nút viền như các nút phụ khác |
+| Nhãn nhóm (Tài khoản, Cửa hàng…) | Chữ in hoa giãn cách | Chữ thường, đậm vừa |
+| Menu avatar | Avatar mất nền, nút to có viền, ô xám | Danh sách gọn có icon, chuyển cửa hàng, vạch chia nhóm |
+
+## 13. Khung "Hoàn tất thiết lập" ở Tổng quan (19/12)
+
+Theo cách Sapo làm checklist cho shop mới. Onboarding 3 bước giữ nguyên; những việc không xong được ngay lúc đầu chuyển thành checklist ở Tổng quan.
+
+- Chỉ chủ shop thấy. Thanh tiến độ "Đã hoàn thành x/6 bước", thu gọn được, xong hết thì tự ẩn.
+- Mỗi lần mở một việc: một dòng mô tả và một nút dẫn tới đúng thẻ trong Cài đặt.
+
+| Việc | Xong khi | Nút |
+|---|---|---|
+| Đối soát lần đầu | Đã chạy (luôn xong khi vào Tổng quan) | |
+| Kết nối đủ nguồn dữ liệu | Mọi nguồn shop dùng đều đang hoạt động (hiện x/y nguồn) | Kết nối dữ liệu |
+| Kiểm tra biểu phí đối tác | Chủ shop bấm "Xác nhận biểu phí" ở Cài đặt › Biểu phí đối tác | Xem biểu phí |
+| Nhận thông báo qua Zalo | Bật kênh Zalo | Cài thông báo |
+| Bật xác thực 2 bước | Bật ở Bảo mật đăng nhập | Bật xác thực |
+| Chia sẻ doanh thu với VPBank | Đã đồng ý chia sẻ (không bắt buộc) | Xem chi tiết |
+
+Thêm nút "Xác nhận biểu phí" ở thẻ Biểu phí đối tác; xác nhận xong ghi ngày và ghi vào Nhật ký.
+
 ## Chưa làm
 
 - Màn chi tiết cho đơn khách còn nợ (ghi nhận khoản nợ theo thỏa thuận, hạn trả, nhắc khách): cần mở thêm 1 mã đơn ngoài 5 mã của đề.
