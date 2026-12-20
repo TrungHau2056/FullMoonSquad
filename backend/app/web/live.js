@@ -22,8 +22,14 @@
 
   /* ---------- đọc từ backend ---------- */
   async function pull(shop) {
-    const [a, l, c] = await Promise.all(["/actions?limit=200", "/audit?limit=200", "/consent"].map(p => api(bridge.get(uid("own", shop), p))));
-    return { actions: a.data, log: l.data, consent: c };
+    const get = p => api(bridge.get(uid("own", shop), p));
+    const all = async () => { // đọc hết mọi trang: thiếu một đề xuất thì màn hình sẽ mời duyệt lại việc đã duyệt
+      const out = [];
+      for (let cur = ""; cur !== null;) { const r = await get(`/actions?limit=200${cur && `&cursor=${encodeURIComponent(cur)}`}`); out.push(...r.data); cur = r.next_cursor || null; }
+      return out;
+    };
+    const [actions, log, consent] = await Promise.all([all(), get("/audit?limit=200"), get("/consent")]);
+    return { actions, log: log.data, consent };
   }
 
   function fill(a, x) {
