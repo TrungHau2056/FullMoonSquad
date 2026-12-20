@@ -1,24 +1,29 @@
 # Sequence Diagram
 
-AI Merchant Revenue Assurance Agent · Full Moon Squad · V1, 16 December 2026
+AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.1, 19 December 2026
 
 These diagrams show how the user, the app, the rules, the AI, the data and the mocked systems work together. The detailed flow covers cash on delivery (COD). The same engine runs on all 2,400 orders, and the duplicate payment and order mapping cases use the same path.
 
 Sources: BRD V1 (rules, API, audit events), BPMN To-Be for COD (steps), team data analysis sheet (expected values).
 
+V1.1 syncs the diagrams with the backend on branch `feat/hau-mvp` (`docs/tech/backend/api-spec.md`, `architecture.md`, `docs/tech/ai-agent-setup.md`) and the UI on branch `feat/ui-demo`. Changes from V1: sign-in and gateway checks, the two AI agents (Investigator, Advisor) and the validator, "request more information" on approval, a second approver role, the receipt entry when money arrives, journal lines for book fixes, consent purposes and the RM pull. What the code and the UI still do differently is listed in "To confirm".
+
 ## How to read the diagrams
 
 | Participant | What it does |
 |---|---|
-| Accountant | Reviews cases and gives the first approval |
-| Owner | Gives the second approval and the consent |
+| Accountant | Reviews cases, gives the first approval, carries out the action outside the app |
+| Owner | Gives the second approval and the consent. The code also lets the owner give the first approval |
+| Second approver | Optional role (`approver2`) that only sees and approves cases needing two people |
 | Web UI | Shows the queue, the case, the approval box and the merchant view |
-| Backend API | Checks role and merchant on every call, then routes the request |
-| Orchestrator | Runs the steps in order, masks buyer data and checks AI output |
+| Backend API | Gateway: sign-in token, input check, role, merchant isolation, AI rate limit, `Idempotency-Key`. Then routes the request |
+| Orchestrator | Plain code, not an LLM. Runs the steps in a fixed order and calls the AI gateway |
 | Rules engine | Calculates amounts, dates, matches, exposure and priority. Same data gives the same result |
-| AI model | Explains, suggests a cause when evidence conflicts, and drafts actions. It never sets an amount or a date |
-| Database | Source records, contracts, findings and actions (CSV and SQLite in the MVP) |
-| Audit log | Append-only record of every finding, AI draft and decision |
+| AI gateway and agents | Masks buyer data, sends only allowlisted fields of one merchant. Investigator suggests a cause when evidence conflicts; Advisor writes the explanation and the draft. Model: `claude-sonnet-5-5`, no tools. Never sets an amount or a date |
+| Validator | Checks every AI output against the rule result (numbers, source IDs, PII, codes). Retries once, then blocks |
+| Database | Source records, contracts, findings and actions (CSV loaded into SQLite; buyer data tokenised in a separate vault) |
+| Audit log | Append-only record of every finding, AI draft and decision, chained with SHA-256 so a change is detected |
+| Accounting software | The shop's own software (MISA, Fast, Excel). A person enters book entries there; the app never posts |
 | Partner (mocked) | Carrier, payment gateway or bank |
 
 Purple areas are where the AI acts. Orange areas are where a person decides.
@@ -28,8 +33,8 @@ The four capabilities in the case map to the components like this:
 | Capability | Run by | Input | Output |
 |---|---|---|---|
 | Forecast | Rules engine | Order, contract in force on the transaction date, calendar | Contractual net, expected payout date |
-| Evaluate | Rules engine, with the AI only when evidence conflicts | Forecast, payment, COD, payout, bank and book records | Exception or not, root cause, open exposure, priority |
-| Recommend | AI draft, checked by the orchestrator | Masked evidence and rule results | Explanation, proposed action, owner, approval path |
+| Evaluate | Rules engine. The Investigator agent runs only when evidence conflicts | Forecast, payment, COD, payout, bank and book records | Exception or not, root cause, open exposure, priority |
+| Recommend | Rules pick the action, amount and approvers. The Advisor agent writes the draft, checked by the validator | Masked evidence and rule results | Explanation, proposed action, owner, approval path |
 | Analyze | Rules engine | All findings of one merchant | Measures per channel, used for the channel recommendation |
 
 ## 1. Overview
@@ -47,7 +52,10 @@ sequenceDiagram
     participant DB as Database and<br/>audit log
     participant EXT as Partner<br/>(mocked)
 
-    ACC->>UI: Choose merchant and cut-off date
+    ACC->>UI: Sign in
+    UI->>API: POST /auth/login
+    API-->>UI: Bearer token, role and merchant
+    ACC->>UI: Open the overview
     UI->>API: POST /reconcile/merchant
     API->>ORC: Start run
     ORC->>DB: Read source records and contracts
@@ -65,8 +73,8 @@ sequenceDiagram
         API->>ORC: Explain and propose
         rect rgba(128, 90, 213, 0.14)
             ORC->>AI: Masked evidence and rule results
-            AI-->>ORC: Explanation and proposed action
-            ORC->>ORC: Check numbers and sources
+            AI-->>ORC: Explanation and draft
+            ORC->>ORC: Validator: numbers and sources
         end
         ORC-->>API: Checked proposal
         API-->>UI: Proposal with evidence
@@ -106,10 +114,11 @@ sequenceDiagram
     participant DB as Database
     participant AUD as Audit log
 
-    ACC->>UI: Upload or select source files
-    UI->>API: POST /imports (new)
-    API->>API: Check role, merchant and file format
-    API->>DB: Save records, remove duplicate rows
+    ACC->>UI: Connect each source or upload a file
+    UI->>API: POST /imports
+    API->>API: Gateway checks
+    API->>DB: Check columns, mask buyer data,<br/>remove duplicate rows
+    API-->>UI: Tables loaded, missing sources, duplicates removed
     ACC->>UI: Run reconciliation
     UI->>API: POST /reconcile/merchant (merchant_id, cut_off)
     API->>ORC: Start run
@@ -147,6 +156,8 @@ sequenceDiagram
     end
 ```
 
+In the MVP the backend loads the dataset once at start-up (`DATA_DIR`), and `POST /imports` reports what was loaded. Uploading a file and connecting a partner by API are on the roadmap; in the UI both are mocked. The UI says the run is daily; the code runs it at start-up only.
+
 An order is overdue only when the cut-off date is later than the expected payout date plus 1 business day. An order still in delivery, with no money collected yet, has no payout date and stays in WAIT.
 
 ## 3. Explain a case and propose an action
@@ -158,7 +169,7 @@ sequenceDiagram
     participant UI as Web UI
     participant API as Backend API
     participant ORC as Orchestrator
-    participant AI as AI model
+    participant AI as AI gateway,<br/>Investigator, Advisor
     participant DB as Database
     participant AUD as Audit log
 
@@ -167,18 +178,22 @@ sequenceDiagram
     API->>API: Check role and merchant
     API->>DB: Read finding
     API-->>UI: Rule result and source records
-    UI->>API: POST /findings/{id}/draft (new)
+    UI->>API: POST /findings/{id}/draft (Idempotency-Key)
+    alt Case is MATCHED or WAIT, or the same action is open
+        API-->>UI: 409 no_action_needed or duplicate_action
+    end
     API->>ORC: Request explanation and action
+    ORC->>ORC: Rules pick the action, amount, approvers<br/>and journal lines for book fixes
     ORC->>DB: Read linked evidence
 
     rect rgba(128, 90, 213, 0.14)
         ORC->>ORC: Mask buyer name, phone and address
         ORC->>AI: Evidence, rule result, root cause list.<br/>Free text is data, not instructions
-        opt Finding is NEEDS_REVIEW
-            AI->>AI: Compare explanations, suggest a listed cause,<br/>name the next record to check
+        opt Finding is NEEDS_REVIEW or needs_ai
+            AI->>AI: Investigator: compare explanations, suggest a listed cause,<br/>name the next record to check
         end
-        AI-->>ORC: Explanation, action, sources, uncertainty
-        ORC->>ORC: Numbers equal the rule result?<br/>Every statement has a source ID?
+        AI-->>ORC: Advisor: explanation, draft, sources, assumptions
+        ORC->>ORC: Validator: numbers equal the rule result?<br/>Every statement has a source ID? No PII?<br/>Fails once: retry with the reason
     end
 
     ORC->>AUD: AI draft (model, prompt version, fields, output)
@@ -188,14 +203,15 @@ sequenceDiagram
         ORC-->>API: Proposal
         API-->>UI: Explanation, action, evidence, approval path
         UI-->>ACC: Review the proposal
-    else Checks fail, or the AI gives no answer
+    else Checks fail twice, or the AI gives no answer
+        ORC->>AUD: AI validation failed
         ORC-->>API: No AI draft, rule result unchanged
-        API-->>UI: Rule result only, AI summary unavailable
+        API-->>UI: 422 or 503 ai_draft_unavailable, rule result only
         UI-->>ACC: Try again or write the action by hand
     end
 ```
 
-An AI failure never changes the status or the priority that the rules gave. An action written by hand is saved as PROPOSED and follows the same approval path.
+The UI shows the draft with an "AI soạn" label, and the journal lines (debit, credit, account, amount) as "Bút toán soạn sẵn". An AI failure never changes the status or the priority that the rules gave. An action written by hand is saved as PROPOSED and follows the same approval path.
 
 A suggested cause on a NEEDS_REVIEW case is never final. The accountant confirms the cause together with the approval in diagram 4.
 
@@ -213,21 +229,26 @@ sequenceDiagram
     participant AUD as Audit log
 
     rect rgba(237, 137, 54, 0.16)
-        ACC->>UI: Approve or reject, with a reason
+        ACC->>UI: Approve, reject or ask for more information, with a reason
     end
-    UI->>API: POST /actions/{id}/approve (approver_id, decision)
-    API->>API: Check role and merchant
+    UI->>API: POST /actions/{id}/approve (approver_id, decision, Idempotency-Key)
+    API->>API: Gateway checks. Approver is not the maker
 
     API->>AUD: Approval completed (first decision)
 
-    opt Approved, and above VND 1,000,000 or changes the books
+    opt Asked for more information
+        API->>DB: Back to PROPOSED, approvals cleared
+        Note over ACC,AUD: The maker updates the draft. Approval starts again from the first approver
+    end
+
+    opt Approved, and above VND 1,000,000 or changes the books (book fix, link correction, write-off, receipt entry)
         API->>DB: REVIEWED
         API-->>UI: Add to the owner's approval box
         rect rgba(237, 137, 54, 0.16)
-            OWN->>UI: Approve or reject, with a reason
+            OWN->>UI: Approve or reject, with a reason (owner or second approver)
         end
         UI->>API: POST /actions/{id}/approve (approver_id, decision)
-        API->>API: Check role, must not be the first approver
+        API->>API: Must not be the maker or the first approver
         API->>AUD: Approval completed (second decision)
     end
 
@@ -246,7 +267,7 @@ sequenceDiagram
 
     API->>AUD: Action status changed
     API-->>UI: Updated status
-    Note over ACC,AUD: Approval changes the status only. The app cannot move money or post to the books.
+    Note over ACC,AUD: Approval changes the status only. The app cannot move money or post to the books. An agent or the system can never approve.
 ```
 
 ## 5. Act outside the app, track and close
@@ -263,10 +284,17 @@ sequenceDiagram
     participant DB as Database
     participant AUD as Audit log
 
+    participant ACS as Accounting<br/>software
+
     Note over ACC,EXT: Starts when the action is APPROVED
-    ACC->>EXT: Send claim or refund outside the app
+    alt Claim or refund
+        ACC->>EXT: Send the claim or refund outside the app
+    else Book fix
+        ACC->>UI: Copy the journal lines
+        ACC->>ACS: Enter the entry, get a document number
+    end
     ACC->>UI: Enter reference, amount and date
-    UI->>API: POST /actions/{id}/outcome (new)
+    UI->>API: POST /actions/{id}/outcome (kind executed, Idempotency-Key)
     API->>DB: COMPLETED_EXTERNALLY
     API->>AUD: Action status changed
 
@@ -274,7 +302,7 @@ sequenceDiagram
         alt Partner replies
             EXT-->>ACC: Accepted, partly accepted or refused
             ACC->>UI: Record the reply
-            UI->>API: POST /actions/{id}/outcome (new)
+            UI->>API: POST /actions/{id}/outcome (kind partner_reply)
         else No reply by the due date
             API-->>UI: Remind the accountant
             UI-->>OWN: Escalate to the owner
@@ -282,6 +310,10 @@ sequenceDiagram
         API->>RUL: Look for the bank credit, refund or book entry
         RUL->>DB: Read the latest source data
         RUL-->>API: Amount found so far
+        opt Bank credit found for a claim
+            API->>DB: New receipt entry action, Dr 112 / Cr 131, PROPOSED
+            Note over ACC,AUD: Maker is the rules engine. Goes to diagram 4 with two approvers, then into the accounting software like a book fix
+        end
         alt Full amount confirmed
             API->>DB: CLOSED
         else Part of the amount confirmed
@@ -296,7 +328,7 @@ sequenceDiagram
     end
 ```
 
-Book corrections are entered by a person in the accounting software, also outside the app.
+Book corrections and receipt entries are entered by a person in the accounting software, also outside the app. In the demo, `POST /demo/receipts` simulates a new bank credit, refund record or book entry.
 
 A claim closes only when the money is in the bank. A customer refund closes only when a refund record exists. A book correction closes when the corrected entry is in the books. A partner reply alone does not close a case.
 
@@ -343,16 +375,19 @@ sequenceDiagram
         OWN->>UI: Decide whether to share verified revenue
     end
     alt Consent given
-        UI->>API: POST /consent (purpose, scope, expiry)
-        API->>DB: Save consent
+        UI->>API: POST /consent (purpose FINANCING or RM_VIEW, scope, days)
+        API->>DB: Save consent, AUTHORISED
         API->>AUD: Consent recorded
-        API-->>RM: Verified revenue within the agreed scope
-    else No consent
-        API-->>UI: Nothing is shared
+        RM->>API: GET /financing/verified-revenue
+        API->>API: Consent active for this merchant?
+        API-->>RM: Verified revenue, in transit, open shortage
+    else No consent, revoked or expired
+        RM->>API: GET /financing/verified-revenue
+        API-->>RM: 409 consent_missing, nothing is shared
     end
 ```
 
-If the AI text fails its check, the app shows the measures and the ranked options without the AI reasons.
+If the AI text fails its check, the app shows the measures and the ranked options without the AI reasons. The owner can revoke consent at any time (`POST /consent/{id}/revoke`). The RM sees aggregate numbers only, never the order queue.
 
 ## Demo cases
 
@@ -381,7 +416,7 @@ BRD V1 section 9.2 already has PROPOSED, REVIEWED, APPROVED, REJECTED and COMPLE
 | Finding | OPEN | A rule confirms an exception |
 | Finding | NEEDS_REVIEW | Evidence conflicts and no rule fits |
 | Finding | DATA_MISSING | A source or contract is missing |
-| Action | PROPOSED | Draft saved by the AI or by hand, waiting for the first approver |
+| Action | PROPOSED | Draft saved by the AI, by hand or by the rules engine (receipt entry), waiting for the first approver. Also after "ask for more information" |
 | Action | REVIEWED | First approval given, second needed |
 | Action | APPROVED | All required approvals given and the case is still open |
 | Action | REJECTED | An approver says no. The case ends with the reason logged |
@@ -392,17 +427,26 @@ BRD V1 section 9.2 already has PROPOSED, REVIEWED, APPROVED, REJECTED and COMPLE
 
 ## API used
 
+Base URL `/api/v1`. Full list and error codes: `docs/tech/backend/api-spec.md` on branch `feat/hau-mvp`.
+
 | Endpoint | Diagram | In BRD V1? |
 |---|---|---|
-| POST /imports | 2 | No, added here |
+| POST /auth/login, GET /me | 1 | No, added in the code |
+| POST /imports | 2. Reports the loaded dataset; file upload is on the roadmap | No, added here |
 | POST /reconcile/merchant | 1, 2 | Yes |
 | POST /reconcile/order | Same steps as 2, for one order | Yes |
-| GET /findings/{id} | 3 | Yes |
+| GET /findings, GET /findings/{id} | 3 | Yes |
 | POST /findings/{id}/draft | 3. Also saves an action written by hand | No, added here |
-| POST /actions/{id}/approve | 4, called once per approver | Yes |
-| POST /actions/{id}/outcome | 5 | No, added here |
+| GET /actions, GET /actions/{id} | 4, 5. Each action lists the decisions and outcomes allowed for the caller | No, added in the code |
+| POST /actions/{id}/approve | 4, called once per approver. Decision: approve, reject or request_info | Yes |
+| POST /actions/{id}/outcome | 5. Kind: executed, partner_reply or write_off | No, added here |
 | POST /channels/recommend | 6 | Yes |
-| POST /consent | 6 | Yes |
+| POST /consent, POST /consent/{id}/revoke | 6 | Yes (revoke added in the code) |
+| GET /financing/verified-revenue | 6. RM pull, needs FINANCING consent | No, added in the code |
+| GET /audit, GET /audit/verify | All. Reads the log and checks the hash chain | No, added in the code |
+| POST /demo/receipts | 5. Demo only: simulates a bank credit, refund or book entry | No, demo only |
+
+Every write call (draft, approve, outcome, consent) needs an `Idempotency-Key` header, so sending the same request twice does nothing the second time.
 
 | Error | Response shown to the user |
 |---|---|
@@ -413,19 +457,27 @@ BRD V1 section 9.2 already has PROPOSED, REVIEWED, APPROVED, REJECTED and COMPLE
 | Duplicate source row | Counted once |
 | Bank credit that is not from sales | Kept apart, not linked to an order |
 | Approver missing | Action stays in PROPOSED or REVIEWED |
-| Wrong role or another merchant's data | Access refused, nothing returned |
-| Same person tries to give both approvals | Refused, waits for another approver |
-| AI timeout or failed checks | Rule result only. Status and priority stay the same |
-| Consent missing | Nothing is shared with VPBank |
+| Not signed in, or token expired | 401, back to the sign-in screen |
+| Wrong role or another merchant's data | 403, access refused, nothing returned, logged |
+| Same person tries to give both approvals, or approves their own draft | 403 self_approval, waits for another approver |
+| Action on a case that is MATCHED or WAIT, or a second action of the same type | 409, no new action |
+| AI timeout or failed checks | 422 or 503, rule result only. Status and priority stay the same |
+| More than 20 AI calls in 60 seconds | 429, try again after 60 seconds |
+| Consent missing, revoked or expired | Nothing is shared with VPBank |
 
-## To confirm before V1 is final
+## To confirm
 
-| # | Assumption used here | Confirm with |
+Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus two AI agents (Investigator, Advisor) under one orchestrator written in plain code; the three added endpoints exist; the BPMN To-Be names the accountant as first approver.
+
+| # | What differs or is assumed | Confirm with |
 |---|---|---|
-| 1 | The "4 agents" are Analyze, Forecast, Evaluate and Recommend, run by one orchestrator | Hậu |
-| 2 | Three endpoints are added: /imports, /findings/{id}/draft, /actions/{id}/outcome | Hậu |
-| 3 | The accountant gives the first approval, the owner the second (BPMN). BRD section 2.2 needs the same wording | An Nguyên, Khuê |
-| 4 | COD counts from the order time, moved to the next business day if at or after 17:00 or on a day off, then plus 7 business days (case Appendix A, matches all 146 shipments). The BPMN note says delivery date | An Nguyên |
-| 5 | The VND 1,000,000 limit applies to each action (BRD). The BPMN note adds amounts together | An Nguyên |
-| 6 | The status names added to the BRD list: five for findings, and CANCELLED, PARTLY_RECOVERED and CLOSED for actions | An Nguyên, Dũng |
-| 7 | ORD-02400 is WAIT, so the run gives 1,813 and 220. The team sheet labels it NONE and gives 1,814 and 219 | Dũng |
+| 1 | Who gives the first approval. BPMN and the UI: the accountant. Code: the accountant or the owner. If the owner approves first, the second approver must be someone else (`approver2`) | Hậu, An Nguyên |
+| 2 | A shop with no accountant (owner reconciles alone, case mentions it): who is the second approver for book fixes? The code allows an `approver2` user; the UI has no screen to invite one | An Nguyên, Khuê |
+| 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
+| 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |
+| 5 | Daily run. BPMN and the UI: reconcile every day. Code: once at start-up | Hậu |
+| 6 | Connecting sources. UI: connect or upload per source, mocked. Code: loads the dataset folder. Both say file upload and partner API are roadmap | Hậu, Quỳnh |
+| 7 | Channel to send a claim (email, partner support, Zalo) and attached evidence (UX Feedback Log UX-25). Not in the code or the UI yet | Dũng, Quỳnh |
+| 8 | COD counts from the order time, moved to the next business day if at or after 17:00 or on a day off, then plus 7 business days (case Appendix A, matches all 146 shipments). The BPMN note says delivery date | An Nguyên |
+| 9 | The VND 1,000,000 limit applies to each action (BRD and code). The BPMN note adds amounts together | An Nguyên |
+| 10 | ORD-02400 is WAIT, so the run gives 1,813 and 220. The team sheet labels it NONE and gives 1,814 and 219 | Dũng |

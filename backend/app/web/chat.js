@@ -90,7 +90,7 @@
   }
 
   function draw() {
-    const u = user(), hide = !u || route()[0] === "bat-dau" || !bridge.ok;
+    const u = user(), hide = !u || !S.auth || ["bat-dau", "dang-nhap"].includes(route()[0]) || !bridge.ok;
     btn.hidden = hide || !box.hidden;
     if (hide) { box.hidden = true; return; }
     if (box.hidden) return;
