@@ -132,7 +132,7 @@
       const oid = (String(e.subject_id).match(/ORD-\d{5}/) || [])[0], o = byId(oid);
       if (p.action_type && o) { const x = extra(o, p, 1); acts[e.subject_id] = { ...x, name: (o.acts || []).find(y => y.type === p.action_type)?.name || x.name, two: p.required_approvals > 1, ref: p.external_ref }; }
       const a = acts[e.subject_id], name = a ? `${a.name}, ${f(a.amt)} VND` : e.subject_id;
-      if (e.event_type === "FINDING_GENERATED") { const r = runs[e.ts.slice(0, 16)] ||= { n: 0, e }; r.n++; continue; }
+      if (e.event_type === "FINDING_GENERATED") { const r = runs[e.ts.slice(0, 16)] ||= { all: 0, n: 0, e }; r.all++; if (o) r.n++; continue; } // n: chỉ đơn đang hiện, không đếm đơn tại quầy bị ẩn
       if (e.event_type === "APPROVAL_COMPLETED") {
         if (p.decision === "approve") row(a && a.two ? `Duyệt lần ${p.level}` : "Duyệt", name, oid, a && a.why ? `Quy tắc duyệt: ${a.why}` : "");
         else row(p.decision === "reject" ? "Từ chối" : "Yêu cầu bổ sung", `${name}. ${p.comment || ""}`, oid);
@@ -168,7 +168,7 @@
       else if (e.event_type === "ACCESS_DENIED") row("Thao tác bị chặn", "", oid, "Phân quyền");
       else if (e.event_type === "DEMO_RESET") row("Đặt lại dữ liệu demo", "");
     }
-    for (const { n, e } of Object.values(runs)) if (n > 1) out.push({ live: true, shop, ts: e.ts, t: e.ts.slice(11, 16), d: day(e.ts), who: BOT, what: "Đối soát tự động", detail: `${n} đơn`, oid: "", basis: `Dữ liệu đến ${D.cutoff}` });
+    for (const { all, n, e } of Object.values(runs)) if (all > 1 && n) out.push({ live: true, shop, ts: e.ts, t: e.ts.slice(11, 16), d: day(e.ts), who: BOT, what: "Đối soát tự động", detail: `${n} đơn`, oid: "", basis: `Dữ liệu đến ${D.cutoff}` });
     return out.reverse(); // cùng một giây thì dòng mới nằm trên
   }
 
