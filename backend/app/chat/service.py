@@ -33,7 +33,7 @@ from .checks import Facts, check
 from .tools import TOOLS, ToolContext, brief, tools_for
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
-PROMPT_VERSION = "chat-v3"
+PROMPT_VERSION = "chat-v4"
 MAX_ROUNDS = 6  # số lần gọi AI tối đa cho một câu hỏi, tính cả lần viết lại
 MAX_SECONDS = 90
 HISTORY_TURNS = 6

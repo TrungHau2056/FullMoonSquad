@@ -1,6 +1,6 @@
 # Sequence Diagram
 
-AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.2, 20 December 2026
+AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.3, 20 December 2026
 
 These diagrams show how the user, the app, the rules, the AI, the data and the mocked systems work together. The detailed flow covers cash on delivery (COD). The same engine runs on all 2,400 orders, and the duplicate payment and order mapping cases use the same path.
 
@@ -8,7 +8,9 @@ Sources: BRD V1 (rules, API, audit events), BPMN To-Be for COD (steps), team dat
 
 V1.1 syncs the diagrams with the backend on branch `feat/hau-mvp` (`docs/tech/backend/api-spec.md`, `architecture.md`, `docs/tech/ai-agent-setup.md`) and the UI on branch `feat/ui-demo`. Changes from V1: sign-in and gateway checks, the two AI agents (Investigator, Advisor) and the validator, "request more information" on approval, a second approver role, the receipt entry when money arrives, journal lines for book fixes, consent purposes and the RM pull. What the code and the UI still do differently is listed in "To confirm".
 
-V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added by API sync or by file upload with a template, column mapping and a preview; a re-run takes a date range and a scope and shows the order count first; fee changes keep history and list the orders they affect; Ask AI is a chat per order with a daily limit; the no-accountant approval rule is set in System › Staff and permissions. The database is SQLite (`store.db`). Endpoints marked "Planned" are the names the UI expects; the backend has not built them yet.
+V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added by API sync or by file upload with a template, column mapping and a preview; a re-run takes a date range and a scope and shows the order count first; fee changes keep history and list the orders they affect; Ask AI is a chat per order with a daily limit; the no-accountant approval rule is set in System › Staff and permissions. 
+
+V1.3: those endpoints are now built. Two differences from the plan: uploading and confirming a file use one endpoint with `confirm: false` or `true`, and a re-run answers at once because one shop takes less than a second. The connection to partners stays simulated.
 
 ## How to read the diagrams
 
@@ -23,7 +25,7 @@ V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added 
 | Rules engine | Calculates amounts, dates, matches, exposure and priority. Same data gives the same result |
 | AI gateway and agents | Masks buyer data, sends only allowlisted fields of one merchant. Investigator suggests a cause when evidence conflicts; Advisor writes the explanation and the draft. Model: `claude-sonnet-5-5`, no tools. Never sets an amount or a date |
 | Validator | Checks every AI output against the rule result (numbers, source IDs, PII, codes). Retries once, then blocks |
-| Database | Supabase Postgres (Mumbai) keeps actions, approvals, the audit log and chat turns, plus a copy of the source data. SQLite `store.db` beside the server is the read copy of source records and findings, rebuilt at start-up. Contract history entered by the shop, sync state, uploads and runs are designed but not built yet (`docs/data/schema.md`, section 9). Buyer data tokenised in a separate vault |
+| Database | Supabase Postgres (Mumbai) keeps actions, approvals, the audit log and chat turns, plus a copy of the source data. SQLite `store.db` beside the server is the read copy of source records and findings, rebuilt at start-up. Fees entered by the shop, sync state, uploads and runs are kept in Postgres (`docs/data/schema.md`, section 9). Buyer data tokenised in a separate vault |
 | Audit log | Append-only record of every finding, AI draft and decision, chained with SHA-256 so a change is detected |
 | Accounting software | The shop's own software (MISA, Fast, Excel). A person enters book entries there; the app never posts |
 | Partner (mocked) | Carrier, payment gateway or bank |
@@ -468,14 +470,14 @@ Base URL `/api/v1`. Full list and error codes: `docs/tech/backend/api-spec.md` o
 |---|---|---|
 | POST /auth/login, GET /me | 1 | No, added in the code |
 | POST /imports | 2. Reports the loaded dataset (MVP) | No, added here |
-| GET /sources, POST /sources/{id}/sync | 2. Sources with last sync time; sync takes only changes | Planned (mentor V2) |
-| POST /uploads, /uploads/{id}/preview, /uploads/{id}/confirm | 2. Template, mapping, preview with duplicate and error rows, confirm | Planned (mentor V2) |
-| POST /runs/preview, POST /runs | 2. Re-run by date range and scope | Planned (mentor V2) |
-| GET /overview | 2. Counts and per channel measures for Tổng quan | Planned (mentor V2) |
-| GET /contracts, PUT /contracts/{id} | 2, 6. Fee schedule, history and orders affected | Planned (mentor V2) |
-| POST /findings/{id}/questions | 3. Ask AI about one order. 5 questions per order per day; 429 gives turns left and the reopen time | Planned (mentor V2) |
-| POST /assistant/questions | 3. Shop-wide assistant (UI: Trợ lý AI). Reads this merchant's findings, measures and channel fees only; never approves or sends. Same masking and AI-down fallback as Ask AI | Planned |
-| POST /proposals/{id}/decisions | 4. Same as /actions/{id}/approve under the mentor's name | Planned (mentor V2) |
+| GET /sources, POST /sources/{type}/sync | 2. Sources with last sync time; sync takes only changes. Partner connection simulated | Added (mentor V2) |
+| POST /sources/{type}/uploads | 2. `confirm: false` gives mapping, preview, duplicate and error rows; `confirm: true` saves | Added (mentor V2) |
+| POST /runs (with `dry_run`), GET /runs, GET /runs/{id} | 2. Re-run by date range (100 days at most) and scope | Added (mentor V2) |
+| GET /overview | 2. Counts and per channel measures for Tổng quan, with filters | Added (mentor V2) |
+| GET /contracts, POST /contracts, /contracts/confirm, /contracts/versions/{id}/void | 2, 6. Fee schedule, history and orders affected. A change is a new row, never an edit | Added (mentor V2) |
+| POST /findings/{id}/questions | 3. Ask AI about one order. 429 gives turns left and the reopen time | Added (mentor V2) |
+| POST /questions | 3. Shop-wide assistant (UI: Trợ lý AI). Reads this merchant's findings, measures and channel fees only. It can prepare a task; a person presses the button to save it | Added |
+| POST /ai/reviews, GET /ai/reviews | 3. The accountant rates an AI answer or draft with four yes/no questions | Added (team) |
 | POST /reconcile/merchant | 1, 2 | Yes |
 | POST /reconcile/order | Same steps as 2, for one order | Yes |
 | GET /findings, GET /findings/{id} | 3 | Yes |
@@ -518,8 +520,8 @@ Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus tw
 | 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Người duyệt thay). The code calls this role `approver2` | Hậu |
 | 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
 | 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |
-| 5 | Daily run. BPMN and the UI: reconcile every day. Code: once at start-up | Hậu |
-| 6 | Connecting sources. UI: API sync and file upload with mapping and preview, mocked. Code: loads the dataset folder. The planned endpoints above are not built | Hậu |
+| 5 | Daily run. BPMN: reconcile every day. Code: at start-up, after a bank file is imported, and when the user starts a re-run. No nightly schedule yet | Hậu |
+| 6 | Connecting sources. File upload with mapping and preview is real. The API connection to partners is simulated | Hậu |
 | 7 | Channel to send a claim and attached evidence (UX-25). The UI now shows the recipient from the partner or customer profile and asks the approver to confirm it. Attachments are not in the code or the UI yet | Dũng |
 | 8 | COD counts from the order time, moved to the next business day if at or after 17:00 or on a day off, then plus 7 business days (case Appendix A, matches all 146 shipments). The BPMN note says delivery date | An Nguyên |
 | 9 | The VND 1,000,000 limit applies to each action (BRD and code). The BPMN note adds amounts together | An Nguyên |

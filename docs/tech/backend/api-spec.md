@@ -132,7 +132,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `POST /imports` | `view_orders` | `{merchant_id?}` | `{merchant_id, source, tables{bảng: số dòng}, missing_sources[], duplicates_removed, issues[]}`. Prototype nạp dữ liệu từ `DATA_DIR` lúc khởi động (che PII, bỏ dòng trùng); endpoint này báo cáo bộ nguồn của merchant. Upload file thật ở roadmap. |
+| `POST /imports` | `view_orders` | `{merchant_id?}` | `{merchant_id, source, tables{bảng: số dòng}, missing_sources[], duplicates_removed, issues[]}`. Prototype nạp dữ liệu từ `DATA_DIR` lúc khởi động (che PII, bỏ dòng trùng); endpoint này báo cáo bộ nguồn của merchant. Nhập file: mục 5.1. |
 | `POST /reconcile/merchant` | `view_aggregate` | `{merchant_id?, cut_off?}` (`cutoff` cũng nhận) | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, currency, queue[], status_counts{MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING}, view:"full", pending_actions}`; approver2: `queue` lọc, `view:"second_approval"`; RM: chỉ số tổng hợp, `queue:null`, `view:"aggregate"`. `cut_off` khác 02/12/2026 thì tính lại chỉ để xem (`what_if: true`), không ghi gì. |
 | `POST /reconcile/order` | `view_orders` | `{order_id, merchant_id?}` | `{finding (mục 3), actions[], records{…bản ghi nguồn, cột người mua đã che, tài khoản đối ứng chỉ hiện 4 số cuối}, ai_runs[], audit[]}` |
 
@@ -293,132 +293,134 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | AI quá thời gian hoặc không qua kiểm tra | Vẫn dùng kết quả của rule, trạng thái và mức ưu tiên không đổi |
 | Thiếu consent | Không chia sẻ gì với VPBank |
 
-## 5. API đề xuất
+## 5. Nhập dữ liệu, biểu phí, đối soát lại và cài đặt
 
-Chưa có trên Swagger. Thiết kế theo góp ý mentor buổi 3 và các bảng trong `docs/data/schema.md`, mục 9. Quy ước giữ như mục 1: shop lấy từ phiên đăng nhập nên đường dẫn không có `/merchants/{id}`, lỗi theo RFC 9457, thao tác ghi cần `Idempotency-Key`.
+Các API trong mục này đã chạy và có trên Swagger, dữ liệu lưu ở các bảng mục 9 của `docs/data/schema.md`. Shop lấy từ phiên đăng nhập nên đường dẫn không có `/merchants/{id}`.
+
+Quyền: `view_settings` và `operate` dành cho chủ shop và kế toán; `edit_settings` chỉ chủ shop.
 
 ### 5.1 Nguồn dữ liệu và nhập file
 
-| Method, path | Ai được gọi | Input | Output |
+| Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `GET /sources` | chủ shop, kế toán | – | `{data[{connection_id, source_type, mode, partner_name, status, last_success_at, last_error}]}` |
-| `POST /sources` | chủ shop | `{source_type, mode: api / file, partner_name}` | `201` nguồn mới. Với API, trả thêm `authorize_url` để cấp quyền ở trang của đối tác |
-| `PATCH /sources/{id}` | chủ shop | `{status: ACTIVE / PAUSED / DISCONNECTED}` | Nguồn sau khi đổi |
-| `GET /sources/{id}/template` | chủ shop, kế toán | – | File CSV mẫu |
-| `POST /sources/{id}/uploads` | chủ shop, kế toán | `multipart/form-data`, CSV hoặc XLSX, tối đa 20 MB | `201` lần nhập ở `PREVIEW`: cách ghép cột gợi ý, số dòng hợp lệ, lỗi, trùng, 20 dòng xem trước |
-| `GET /import-batches/{id}` | chủ shop, kế toán | `result?`, `limit`, `cursor` | Lần nhập và các dòng theo kết quả |
-| `PATCH /import-batches/{id}` | chủ shop, kế toán | `{column_map}` | Kiểm lại file theo cách ghép cột mới |
-| `POST /import-batches/{id}/confirm` | chủ shop, kế toán | – | `CONFIRMED`, ghi các dòng hợp lệ và tạo một lần đối soát (`run_id`) |
-| `POST /sources/{id}/sync` | chủ shop, kế toán | – | `202` `{batch_id}`. Chỉ lấy thay đổi từ lần đồng bộ thành công gần nhất |
+| `GET /sources` | `view_settings` | – | `{data[{source_type, label, mode, partner_names[], status, last_synced_at, data_until, rows_imported, imports[], template[], simulated}]}` |
+| `POST /sources/{source_type}/uploads` | `operate` | `{filename, content_base64, mapping?, fixes?, confirm}` | `confirm: false`: `200` bản xem trước, không lưu. `confirm: true`: `201` lần nhập, cần `Idempotency-Key` |
+| `POST /sources/{source_type}/sync` | `operate` | – | Mốc `since` và số dòng mới. Chỉ lấy thay đổi từ lần đồng bộ thành công gần nhất |
+| `PUT /settings/sources` | `edit_settings` | `{sources[{source_type, mode, partner_names[], status}]}` | Cách lấy dữ liệu đã lưu. Một nguồn nối được nhiều đối tác, ví dụ GHN và J&T |
 
-Response của `POST /sources/{id}/uploads`:
+`source_type`: `oms` phần mềm bán hàng, `bank` sao kê, `books` sổ kế toán, `gateway` cổng và ví, `carrier` hãng giao, `marketplace` sàn.
+
+**Giới hạn:** file CSV hoặc XLSX, khoảng 3 MB và 5.000 dòng. **Kết nối API tới đối tác đang mô phỏng** (`simulated: true`), nên đồng bộ chưa kéo được dòng mới thật.
+
+Xem trước một file sao kê:
 
 ```json
 {
-  "batch_id": "IMP-0007",
-  "status": "PREVIEW",
-  "file_name": "sao-ke-thang-11.csv",
-  "period_from": "2026-11-01",
-  "period_to": "2026-11-30",
-  "column_map": { "Ngày GD": "booking_date", "Ghi có": "amount_vnd", "Nội dung": "description", "Số bút toán": "bank_ref" },
-  "unmapped_columns": ["Chi nhánh"],
-  "rows_total": 65, "rows_valid": 62, "rows_error": 1, "rows_duplicate": 2,
-  "errors": [{ "row_no": 14, "field": "amount_vnd", "code": "invalid_amount", "value": "1.845.6l4" }]
+  "source_type": "bank", "file_name": "sao-ke.csv",
+  "columns": ["Ngày giao dịch", "Số tiền vào", "Số tiền ra", "Nội dung", "Mã giao dịch"],
+  "mapping": { "date": "Ngày giao dịch", "money_in": "Số tiền vào", "description": "Nội dung", "code": "Mã giao dịch" },
+  "missing_fields": [],
+  "examples": { "date": { "raw": "01/12/2026", "value": "2026-12-01" }, "money_in": { "raw": "418.460", "value": 418460 } },
+  "rows_total": 1, "rows_new": 1, "rows_duplicate": 0, "rows_error": 0, "rows_matched": 1,
+  "problems": [],
+  "changes": [{ "order_id": "ORD-00047", "status_before": "OPEN", "status_after": "MATCHED", "received_after_vnd": 418460, "missing_after_vnd": 0 }]
 }
 ```
 
-Lỗi: `413 file_too_large`, `415 file_type_unsupported`, `409 file_already_imported` (đúng file này đã xác nhận), `422 column_map_incomplete`, `409 source_paused`.
+- Cột tự ghép theo tên. Ghép sai thì gửi lại kèm `mapping`; sửa tay dòng lỗi thì gửi kèm `fixes: {"14": {"money_in": "1.845.614"}}`.
+- Một giao dịch chỉ ghi một lần. Dòng trùng nhận ra bằng mã giao dịch, không có mã thì bằng ngày, số tiền và nội dung.
+- Nhập sao kê xong, hệ thống đối soát lại ngay với các mức phí chủ shop đã xác nhận. Nguồn khác chỉ lưu dòng đã nhập, chưa đổi kết quả (`affects_result: false`).
 
-API `POST /imports` hiện có chỉ báo số dòng của bộ dữ liệu. Khi có `GET /sources` thì bỏ.
+Lỗi: `422 file_unreadable`, `422 mapping_invalid`, `422 mapping_incomplete`, `409 nothing_to_import`, `409 source_not_connected`.
 
 ### 5.2 Đối soát lại
 
-| Method, path | Ai được gọi | Input | Output |
+| Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `POST /runs` | chủ shop, kế toán | `{date_from, date_to, scope: CHANGED / ALL, dry_run}` | `dry_run: true`: `200` số đơn sẽ chạy và bỏ qua, không ghi gì. `false`: `202` kèm `run_id` và header `Location` |
-| `GET /runs/{id}` | chủ shop, kế toán | – | Tiến độ: `{run_id, status, orders_total, orders_processed, orders_skipped, orders_changed, started_at, finished_at}` |
-| `GET /runs/{id}/items` | chủ shop, kế toán | `limit`, `cursor` | Đơn có thay đổi: trạng thái và số tiền trước, sau, lý do |
-| `GET /runs` | chủ shop, kế toán | `limit`, `cursor` | Các lần chạy, mới nhất trước |
+| `POST /runs` | `operate` | `{date_from, date_to, scope: CHANGED / ALL, dry_run}` | `dry_run: true`: `200` số đơn sẽ chạy và bỏ qua, không ghi. `false`: `201` kết quả, cần `Idempotency-Key` |
+| `GET /runs` | `view_settings` | `limit`, `cursor` | Các lần chạy, mới nhất trước |
+| `GET /runs/{id}` | `view_settings` | – | Đơn có thay đổi: trạng thái, số tiền trước và sau, mức phí đã dùng |
 
-`CHANGED` chỉ lấy đơn mới, đơn chưa khớp và đơn đã khớp có thay đổi liên quan (phí, hoàn tiền, chứng từ mới). Ví dụ xem trước:
+`CHANGED` chỉ lấy đơn mới, đơn chưa khớp và đơn có thay đổi phí. **Mỗi lần chạy tối đa 100 ngày.** Một shop chạy chưa tới một giây nên API trả kết quả ngay, không chạy nền.
 
 ```json
-{ "dry_run": true, "orders_total": 59, "to_process": 14, "to_skip": 45, "by_reason": { "UNMATCHED": 14 } }
+{ "date_from": "2026-09-01", "date_to": "2026-12-02", "scope": "CHANGED",
+  "orders_total": 32, "orders_processed": 10, "orders_skipped": 22, "orders_unmatched": 10, "orders_fee_changed": 0, "need_action": 8 }
 ```
 
-Đơn đang có đề xuất chờ duyệt mà tiền đã về đủ sau khi chạy lại thì đề xuất tự chuyển sang `CANCELLED` và ghi nhật ký, giống bước kiểm lại khi duyệt hiện nay.
+Lỗi: `422 date_range_invalid`, `422 date_range_too_long`, `409 nothing_to_run`.
 
-Lỗi: `409 run_in_progress` (kèm `run_id` đang chạy), `422 date_range_invalid`.
+**Lịch chạy:** rule chạy cho cả 2.400 đơn khi máy chủ khởi động, chạy lại cho một shop khi shop nhập sao kê hoặc bấm đối soát lại. Chưa có lịch tự chạy mỗi đêm vì kết nối đối tác đang mô phỏng.
 
 ### 5.3 Biểu phí
 
-| Method, path | Ai được gọi | Input | Output |
+| Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `GET /contracts` | chủ shop, kế toán | `provider?`, `on_date?` | `{data[{provider, method, rail, current, versions[]}]}`, mỗi phiên bản có mức phí, `effective_from`, `effective_to`, nguồn, người nhập |
-| `POST /contracts` | chủ shop | `{base_contract_id, percent_bps, fixed_fee_vnd, commission_bps?, effective_from, effective_to?, source, source_ref?, dry_run}` | `dry_run: true`: số đơn bị ảnh hưởng. `false`: `201` phiên bản mới, chưa dùng để tính |
-| `POST /contracts/{version_id}/verify` | chủ shop | – | Bắt đầu dùng để tính, tạo một lần đối soát cho các đơn bị ảnh hưởng |
-| `POST /contracts/{version_id}/void` | chủ shop | `{reason}` | Hủy phiên bản nhập sai, giữ lại trong lịch sử |
+| `GET /contracts` | `view_settings` | – | Hợp đồng gốc và các mức phí shop đã nhập (`versions[]`): mức phí, ngày áp dụng, nguồn, người nhập, người xác nhận |
+| `POST /contracts` | `operate` | `{base_contract_id, percent_bps?, fixed_fee_vnd?, commission_bps?, effective_from, effective_to?, source: CONTRACT / PARTNER_NOTICE / MANUAL, dry_run}` | `dry_run: true`: `200` số đơn bị ảnh hưởng. `false`: `201` mức phí mới |
+| `POST /contracts/confirm` | `edit_settings` | – | Chủ shop xác nhận biểu phí, gồm cả các mức kế toán vừa nhập |
+| `POST /contracts/versions/{id}/void` | `edit_settings` | `{reason}` | Hủy một mức phí nhập sai, vẫn giữ trong lịch sử |
 
-Không có API sửa hay xóa: đổi phí là thêm phiên bản mới, đơn cũ giữ mức phí của ngày phát sinh. Phí tính bằng điểm cơ bản, `150` là 1,5%.
+Kế toán nhập thì chờ chủ shop xác nhận; chủ shop nhập thì coi như đã xác nhận. **Kết quả các đơn chỉ đổi sau lần đối soát lại tiếp theo.** Không có API sửa hay xóa: đổi phí là thêm dòng mới, đơn cũ giữ mức phí của ngày phát sinh. Phí tính bằng điểm cơ bản, `150` là 1,5%.
 
-Lỗi trùng kỳ:
+Hai mức cùng ngày bắt đầu thì trả `409 fee_period_overlap` kèm `conflicts_with`. Mức mới bắt đầu sau một mức chưa có ngày kết thúc thì nối tiếp mức đó, không tính là trùng.
 
-```json
-{
-  "type": "urn:fullmoonsquad:problem:fee_period_overlap",
-  "title": "Xung đột trạng thái",
-  "status": 409,
-  "detail": "MoMo đã có mức phí 1,6% từ 01/12/2026 đến 31/12/2026.",
-  "code": "fee_period_overlap",
-  "conflicts_with": { "version_id": "FEE-0003", "effective_from": "2026-12-01", "effective_to": "2026-12-31" }
-}
-```
+### 5.4 Tổng quan, kênh bán và cài đặt
 
-### 5.4 Tổng quan và kênh bán
-
-| Method, path | Ai được gọi | Input | Output |
+| Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `GET /overview` | chủ shop, kế toán | `date_from?`, `date_to?`, `channel?` | Tổng đơn theo trạng thái, và theo từng kênh: `orders, matched_orders, match_rate_pct, gmv_vnd, fee_vnd, fee_rate_pct, avg_business_days_to_cash, receivable_vnd, in_transit_vnd`. Thiếu dữ liệu thì trả `null` kèm `missing_reason` |
-| `GET /channels` | chủ shop, kế toán | – | Kênh đang dùng và nguồn dữ liệu của từng kênh |
-| `POST /channels` | chủ shop | `{channel, data_source}` | `201` kênh mới. Đã có thì `409 channel_exists` |
+| `GET /overview` | `view_aggregate` | `channel?`, `provider?`, `date_from?`, `date_to?` | `orders, matched, waiting, need_action, match_rate, gmv_vnd, received_vnd, in_transit_vnd, missing_vnd, overdue_orders, overdue_vnd, by_channel[], online_only` |
+| `GET /findings` | `view_orders` | thêm `channel`, `provider`, `date_from`, `date_to` | Danh sách đơn theo bộ lọc. `detail=true` có thêm `fee_check`: phí theo hợp đồng, phí đối tác đã trừ, phí đã ghi sổ |
+| `GET /settings` | `view_settings` | – | Hạn mức duyệt, kênh đã thêm, nhân viên đã mời, nguồn dữ liệu, tình trạng thiết lập |
+| `PUT /settings/approval` | `edit_settings` | `{single_approver_limit_vnd (1 đến 1.000.000), second_approver_invite_id?}` | Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ giữ số người duyệt cũ |
+| `PUT /settings/setup` | `edit_settings` | – | Đánh dấu đã thiết lập xong |
+| `POST /channels` | `operate` | `{channel, data_source: oms / marketplace / file}` | `201`. Đã có thì `409 channel_exists` |
+| `POST /staff/invitations` | `edit_settings` | `{name, contact, role: accountant / approver2 / viewer}` | `201`. Liên hệ chỉ lưu bản che và mã thay thế. Bản demo không gửi tin mời |
 
-Số tổng hiện lấy từ `POST /reconcile/merchant`. `GET /overview` đọc từ view `v_channel_overview` nên nhẹ hơn và dùng được bộ lọc.
+Bản demo chỉ tính đơn kết nối sàn và bán web (`online_only: true`). Đơn tại quầy và tiền mặt vẫn còn trong dữ liệu, bật lại bằng biến `ONLINE_ONLY=0`.
 
-### 5.5 Cài đặt shop và liên hệ đối tác
+### 5.5 Kế toán chấm câu trả lời của AI
 
-| Method, path | Ai được gọi | Input | Output |
+| Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `GET /settings/approval` | chủ shop, kế toán | – | `{single_approver_limit_vnd, second_approver_id, updated_by, updated_at}` |
-| `PUT /settings/approval` | chủ shop | `{single_approver_limit_vnd (tối đa 1.000.000), second_approver_id?}` | Cài đặt mới. Chỉ áp dụng cho đề xuất lập sau đó |
-| `GET /staff` | chủ shop | – | Nhân viên và lời mời còn hạn |
-| `POST /staff/invitations` | chủ shop | `{contact, role: accountant / approver2 / viewer}` | `201` lời mời, liên hệ trả về đã che |
-| `GET /partner-contacts` | chủ shop, kế toán | `provider`, `purpose` | Đầu mối đã xác minh. Không có thì trả danh sách rỗng, không gợi ý địa chỉ tự đoán |
+| `POST /ai/reviews` | `review_ai` (chủ shop, kế toán) | `{subject_type: chat / draft, subject_id, amounts_ok, cause_ok, evidence_ok, action_ok, note?}` | Lần chấm. Chấm lại thì thay lần trước của chính người đó |
+| `GET /ai/reviews` | `review_ai` | – | Bốn câu hỏi, số câu đạt, các câu chưa đạt |
 
-Khi duyệt đề xuất có gửi cho đối tác, `POST /actions/{id}/approve` nhận thêm `contact_id`. Thiếu thì trả `422 recipient_not_confirmed`.
+### 5.6 Nhật ký
 
-### 5.6 Sự kiện nhật ký thêm
-
-`SOURCE_CONNECTED, SOURCE_STATUS_CHANGED, IMPORT_CONFIRMED, FEE_VERSION_ADDED, FEE_VERSION_VERIFIED, FEE_VERSION_VOIDED, RUN_STARTED, RUN_FINISHED, APPROVAL_SETTING_CHANGED, STAFF_INVITED, CHANNEL_ADDED`. Mỗi dòng có người thao tác, thời điểm, giá trị trước và sau, căn cứ. Thao tác chỉ xem không ghi.
+Sự kiện thêm: `DATA_IMPORTED, SOURCE_SYNCED, SOURCE_CHANGED, FEE_VERSION_ADDED, FEE_SCHEDULE_CONFIRMED, FEE_VERSION_VOIDED, RUN_FINISHED, APPROVAL_SETTING_CHANGED, STAFF_INVITED, CHANNEL_ADDED, SETUP_COMPLETED, AI_REVIEWED`. Mỗi dòng có người thao tác, thời điểm, nội dung đổi và căn cứ. Thao tác chỉ xem không ghi.
 
 ### 5.7 Đối chiếu với tên trong bản góp ý
 
 | Bản góp ý | API của đội | Trạng thái |
 |---|---|---|
-| `GET /sources`, `POST /sources/{id}/uploads`, `POST /sources/{id}/sync` | giữ tên | Đề xuất |
-| `POST /runs`, `GET /runs/{id}` | giữ tên | Đề xuất |
-| `GET /overview` | giữ tên. Hiện dùng `POST /reconcile/merchant` | Đề xuất |
-| `GET /findings`, `GET /findings/{id}` | giữ tên | Đang chạy, chưa lọc theo kênh và kỳ |
-| `GET /contracts`, `POST /contracts` | giữ tên | Đề xuất |
+| `GET /sources`, `POST /sources/{id}/uploads`, `POST /sources/{id}/sync` | giữ tên, `{id}` là loại nguồn | Đang chạy, đồng bộ mô phỏng |
+| `POST /runs`, `GET /runs/{id}` | giữ tên | Đang chạy |
+| `GET /overview`, `GET /findings` (có lọc), `GET /findings/{id}` | giữ tên | Đang chạy |
+| `GET /contracts`, `POST /contracts` | giữ tên | Đang chạy |
 | `POST /findings/{id}/questions` | giữ tên | Đang chạy, có lượt còn lại và giờ mở lại |
 | `POST /findings/{id}/proposals` | `POST /findings/{id}/draft` | Đang chạy |
 | `POST /proposals/{id}/decisions` | `POST /actions/{id}/approve` | Đang chạy |
 
+### 5.8 Tốc độ đo được
+
+Đo bằng `scripts/do_tai.py` trên **một máy phát triển**: một tiến trình, Postgres trong Docker, không gọi AI. Đây không phải số của web thật, vì web còn thêm đường mạng tới Vercel và Supabase.
+
+| Request | Request/giây | Trễ p95, 1 người dùng | Trễ p95, 10 người dùng | Trễ p95, 50 người dùng | Lỗi |
+|---|---:|---:|---:|---:|---:|
+| Tổng quan | 90 đến 96 | 18 ms | 143 ms | 700 ms | 0 |
+| Danh sách đơn | 71 đến 77 | 21 ms | 193 ms | 825 ms | 0 |
+| Chi tiết một đơn | 39 đến 43 | 37 ms | 331 ms | 2,3 giây | 0 |
+| Xem trước file nhập | 7 đến 8 | 168 ms | 1,6 giây | 10,1 giây | 0 |
+| Đối soát lại (có ghi) | 8 đến 11 | 170 ms | 1,2 giây | 9,0 giây | 0 |
+
+Giới hạn theo người dùng: AI 20 lượt mỗi phút; hỏi đáp 30 lượt mỗi ngày, hết lượt thì `429` kèm giờ mở lại.
+
 ## 6. Cần mentor góp ý
 
 1. **Tên API:** nên đổi `draft` thành `proposals` và `approve` thành `decisions` cho giống bản góp ý, hay giữ tên đang chạy?
-2. **Shop trong đường dẫn:** đội lấy shop từ phiên đăng nhập, không đặt trong đường dẫn, để không gọi nhầm sang shop khác. Có cần thêm `/merchants/{id}` cho RM và kế toán làm nhiều shop không?
-3. **Đổi phí:** tách thành nhập rồi xác nhận (2 bước), phí chỉ dùng để tính sau khi xác nhận. Với shop nhỏ có rườm rà không?
-4. **Đối soát lại:** một shop trong bộ dữ liệu chỉ khoảng 60 đơn, chạy rất nhanh. Có cần chạy nền và báo tiến độ ngay từ bản này, hay trả kết quả luôn?
-5. **Khoảng ngày đối soát:** nên giới hạn tối đa bao lâu cho một lần chạy? Đề xuất 92 ngày.
-6. **Lịch đồng bộ:** đề xuất tự đồng bộ một lần mỗi đêm và có nút đồng bộ ngay. Như vậy có đủ với shop bán nhiều kênh không?
-7. **Người duyệt:** kế toán luôn duyệt trước; shop không có kế toán thì chủ shop duyệt trước, người được chỉ định duyệt sau. Nhờ xác nhận lại quy tắc này.
+2. **Shop trong đường dẫn:** đội lấy shop từ phiên đăng nhập để không gọi nhầm sang shop khác. Có cần thêm `/merchants/{id}` cho RM và kế toán làm nhiều shop không?
+3. **Đổi phí:** kế toán nhập, chủ shop xác nhận, rồi đối soát lại mới đổi kết quả. Với shop nhỏ có rườm rà không?
+4. **Khoảng ngày đối soát:** đang giới hạn 100 ngày một lần chạy, đủ phủ dữ liệu từ 01/09 đến 02/12. Có hợp lý không?
+5. **Lịch đồng bộ:** khi có kết nối thật, đề xuất tự đồng bộ mỗi đêm và có nút đồng bộ ngay. Như vậy có đủ với shop bán nhiều kênh không?
+6. **Người duyệt:** kế toán luôn duyệt trước; shop không có kế toán thì chủ shop duyệt trước, người được chỉ định duyệt sau. Nhờ xác nhận lại quy tắc này.

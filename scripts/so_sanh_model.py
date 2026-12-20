@@ -110,7 +110,7 @@ def main() -> int:
         subprocess.run([sys.executable, __file__, "--one", m, "--questions", str(a.questions)], env=env, check=True, stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
     sums = [summary(m, json.loads((OUT / f"so-sanh-{m}.json").read_text(encoding="utf-8"))) for m in a.models]
     head = [("Model", "model"), ("Số câu", "questions"), ("Đúng ngay, trước bộ lọc", "first_try_ok"), ("Bị bộ lọc chặn ít nhất một lần", "caught"),
-            ("Sai lọt ra màn hình", "leaked"), ("Câu trả lời đạt", "good"), ("Chỉ hiện số của hệ thống", "system_only"), ("Token vào", "input_tokens"),
+            ("Đã hiện nhưng thiếu ý hoặc sai so với đáp án", "leaked"), ("Câu trả lời đạt", "good"), ("Chỉ hiện số của hệ thống", "system_only"), ("Token vào", "input_tokens"),
             ("Token ra", "output_tokens"), ("Tổng tiền (USD)", "usd"), ("Tiền mỗi câu đạt (USD)", "usd_per_good"), ("Trễ trung vị (ms)", "median_ms"),
             ("Trễ p95 (ms)", "p95_ms")]
     md = "\n".join(["| Chỉ số | " + " | ".join(s["model"] for s in sums) + " |", "|---|" + "---:|" * len(sums)]

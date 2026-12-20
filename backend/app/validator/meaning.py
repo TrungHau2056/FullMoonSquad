@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 AMOUNT = r"(?<![\w/.-])(\d{1,3}(?:[.,]\d{3})+|\d{4,})"
 SENTENCE_RE = re.compile(r"(?<=[.!?;])\s+|\n+")
-CLAUSE_RE = re.compile(r"[,;:()\n]|\bvà\b|\bnhưng\b|\bcòn\b|\bnên\b(?!\s+(?:đòi|hoàn|thu))")
+CLAUSE_RE = re.compile(r"[,;:()\n]|\bvà\b|\bnhưng\b|\bcòn\b|(?<!chưa )(?<!không )(?<!đừng )\bnên\b(?!\s+(?:đòi|hoàn|thu))", re.I)  # "chưa nên đòi" là một ý phủ định
 ORDER_RE = re.compile(r"\bORD-[A-Z0-9]{4,6}\b")
 NOT_RE = re.compile(r"\b(?:không|chưa|đừng|chẳng|tránh|khỏi)\b", re.I)
 IF_RE = re.compile(r"\b(?:nếu|sau\s+ngày|sau\s+khi|từ\s+ngày|khi\s+nào|mới|chỉ\s+(?:tính|coi|khi))\b", re.I)

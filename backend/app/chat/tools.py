@@ -117,6 +117,10 @@ def _not_found(order_id: str) -> dict:
     return dict(found=False, order_id=order_id, message="Không có đơn này trong dữ liệu của shop.")
 
 
+def _approvers(needed: int) -> str:
+    return "kế toán duyệt trước, chủ shop duyệt sau" if needed > 1 else "kế toán"
+
+
 def brief(f: dict, causes: dict) -> dict:
     c = causes.get(f["root_cause_code"]) or {}
     return dict(order_id=f["order_id"], status=finding_status(f), status_label=STATUS[finding_status(f)],
@@ -150,7 +154,7 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
         wrong_links=[dict(payment_id=pid, shop_recorded_it_for_order=claimed, money_really_belongs_to_order=actual)
                      for pid, claimed, actual in ex.get("mapping", [])],
         proposals=[dict(action_type=r["action_type"], label=_label(r["label"], f), amount_vnd=r["amount_vnd"],
-                        approvals_needed=r["required_approvals"]) for r in ctx.approvals.recommendations(f)])
+                        approvals_needed=r["required_approvals"], who_approves=_approvers(r["required_approvals"])) for r in ctx.approvals.recommendations(f)])
 
 
 @tool("orders", "Lọc và xếp hạng đơn của shop, kèm số đơn và tổng tiền đã cộng sẵn theo đối tác và theo nguyên nhân. "
@@ -271,7 +275,7 @@ def list_actions(ctx: ToolContext, a: dict) -> dict:
         dict(action_id=x["action_id"], order_id=x["order_id"], action_type=x["action_type"],
              label=_label(x["label"], ctx.finding(x["order_id"])),
              amount_vnd=x["amount_vnd"], action_status=x["status"], status_label=ACTION_STATUS[x["status"]],
-             approvals_needed=x["required_approvals"]) for x in acts[:MAX_ROWS]],
+             approvals_needed=x["required_approvals"], who_approves=_approvers(x["required_approvals"])) for x in acts[:MAX_ROWS]],
         note="Chưa có việc nào được lập thì xem đề xuất trong get_order." if not acts else None)
 
 
@@ -296,7 +300,7 @@ def prepare_task(ctx: ToolContext, a: dict) -> dict:
                     reason="Việc cho đơn này đã được lập." if have else "Hệ thống chưa có việc đề xuất cho đơn này, cần người xem chứng từ.")
     r = todo[0]
     return dict(ready=True, order_id=oid, action_type=r["action_type"], label=_label(r["label"], f), amount_vnd=r["amount_vnd"],
-                partner=PARTNERS.get(f["provider"], f["provider"]), approvals_needed=r["required_approvals"],
+                partner=PARTNERS.get(f["provider"], f["provider"]), approvals_needed=r["required_approvals"], who_approves=_approvers(r["required_approvals"]),
                 note="Chưa tạo. Người dùng bấm nút Tạo việc dưới câu trả lời thì việc mới được lưu và chờ duyệt.")
 
 
