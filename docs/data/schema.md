@@ -1,5 +1,12 @@
 # Schema dữ liệu
 
+| Phần | Số bảng | Trạng thái | File |
+|---|---|---|---|
+| Đơn hàng, chứng từ, đối soát, duyệt, nhật ký (mục 1 đến 8) | 34 | Đang chạy trên Supabase | [schema.sql](../../backend/app/adapters/schema.sql) |
+| Nhập dữ liệu, biểu phí, đối soát lại, phân quyền, liên hệ đối tác (mục 9) | thêm 11 và 1 view | **Đề xuất**, đã chạy thử với dữ liệu BTC, chưa áp dụng | [schema_v2_de_xuat.sql](schema_v2_de_xuat.sql) |
+
+Các câu hỏi cần góp ý nằm ở mục 10.
+
 File tạo bảng: [schema.sql](../../backend/app/adapters/schema.sql) (Postgres 15 trở lên, dùng cho Supabase). Gồm 34 bảng và 42 khóa ngoại.
 
 Đặt `DATABASE_URL` thì ứng dụng tự tạo schema này trong lần chạy đầu và dùng nó. Để trống thì chạy trên SQLite với cùng định nghĩa bảng trạng thái, không có khóa ngoại.
@@ -306,3 +313,194 @@ Chạy trên Postgres 17 thật: dữ liệu BTC nạp đủ, từng ô bằng b
 docker run -d --rm -e POSTGRES_PASSWORD=x -p 127.0.0.1:55432:5432 postgres:17-alpine
 TEST_DATABASE_URL=postgresql://postgres:x@127.0.0.1:55432/postgres python -m pytest
 ```
+
+## 9. Đề xuất bổ sung
+
+Các màn nhập file, kết nối, sửa phí, thêm kênh và phân quyền hiện chỉ lưu trong trình duyệt. Phần này thêm chỗ lưu cho chúng. Script chỉ thêm bảng và cột, không xóa hay sửa dữ liệu đang có.
+
+| Nhu cầu | Bảng | Giải quyết việc gì |
+|---|---|---|
+| Nhập lần sau chỉ lấy phần mới | `source_connections` | Nhớ mốc đồng bộ thành công gần nhất của từng nguồn (`sync_cursor`) |
+| Xem trước, sửa cột, báo dòng lỗi và trùng | `import_batches`, `import_rows` | Giữ cách ghép cột và kết quả từng dòng, chỉ ghi vào bảng chính sau khi xác nhận |
+| Đổi phí, giữ phí đơn cũ | `fee_versions` | Mỗi lần đổi là một dòng mới có thời hạn, nguồn và người xác nhận |
+| Đối soát lại theo khoảng ngày | `reconciliation_runs`, `reconciliation_run_items` | Tiến độ một lần chạy, và từng đơn đổi từ trạng thái nào sang trạng thái nào |
+| Thêm kênh bán | `merchant_channels` | Thay cho chuỗi `merchants.channels` |
+| Hạn mức và người duyệt thay khi không có kế toán | `approval_settings` | Hạn mức riêng của shop, tối đa 1.000.000 ₫ |
+| Mời nhân viên, vai trò chỉ xem | `staff_invitations`, thêm vai trò `viewer` vào `users` | Lời mời có hạn dùng, liên hệ lưu bằng mã thay thế |
+| Tìm liên hệ khi soạn tin | `partner_contacts`, thêm 3 cột vào `actions` | Chỉ gợi ý đầu mối đã xác minh, ghi lại ai xác nhận người nhận |
+| Ngày lễ | `business_holidays` | Hiện ngày lễ nằm trong code |
+| Tổng quan theo kênh | view `v_channel_overview` | Tỷ lệ khớp, phí, số ngày tiền về, công nợ |
+
+```mermaid
+erDiagram
+  merchants ||--o{ source_connections : merchant_id
+  source_connections ||--o{ import_batches : connection_id
+  import_batches ||--o{ import_rows : batch_id
+  merchant_provider_contracts ||--o{ fee_versions : base_contract_id
+  import_batches |o--o{ reconciliation_runs : import_batch_id
+  fee_versions |o--o{ reconciliation_runs : fee_version_id
+  reconciliation_runs ||--o{ reconciliation_run_items : run_id
+  sales_orders ||--o{ reconciliation_run_items : order_id
+  source_connections {
+    text connection_id PK
+    text merchant_id FK
+    text source_type
+    text mode
+    text sync_cursor
+    timestamptz last_success_at
+  }
+  import_batches {
+    text batch_id PK
+    text connection_id FK
+    text status
+    text file_sha256
+    jsonb column_map
+    integer rows_valid
+    integer rows_error
+    integer rows_duplicate
+  }
+  import_rows {
+    text batch_id PK,FK
+    integer row_no PK
+    text result
+    text natural_key
+    text error_code
+  }
+  fee_versions {
+    text fee_version_id PK
+    text base_contract_id FK
+    integer percent_bps
+    bigint fixed_fee_vnd
+    date effective_from
+    date effective_to
+    text source
+    text verified_by FK
+  }
+  reconciliation_runs {
+    text run_id PK
+    text trigger
+    text scope
+    date date_from
+    date date_to
+    text status
+    integer orders_processed
+    integer orders_skipped
+  }
+  reconciliation_run_items {
+    text run_id PK,FK
+    text order_id PK,FK
+    text status_before
+    text status_after
+    bigint exposure_after_vnd
+  }
+  merchants {
+    text merchant_id PK
+  }
+  merchant_provider_contracts {
+    text contract_id PK
+  }
+  sales_orders {
+    text order_id PK
+  }
+```
+
+```mermaid
+erDiagram
+  merchants ||--o{ merchant_channels : merchant_id
+  merchants ||--o| approval_settings : merchant_id
+  users |o--o{ approval_settings : second_approver_id
+  merchants ||--o{ staff_invitations : merchant_id
+  users ||--o{ staff_invitations : invited_by
+  providers ||--o{ partner_contacts : provider
+  partner_contacts |o--o{ actions : contact_id
+  merchants {
+    text merchant_id PK
+  }
+  users {
+    text user_id PK
+    text role
+  }
+  providers {
+    text provider PK
+  }
+  merchant_channels {
+    text merchant_id PK,FK
+    text channel PK
+    text data_source
+    boolean active
+  }
+  approval_settings {
+    text merchant_id PK,FK
+    bigint single_approver_limit_vnd
+    text second_approver_id FK
+  }
+  staff_invitations {
+    text invitation_id PK
+    text contact_token
+    text role
+    timestamptz expires_at
+  }
+  partner_contacts {
+    text contact_id PK
+    text provider FK
+    text purpose
+    text address
+    timestamptz verified_at
+  }
+  actions {
+    text action_id PK
+    text contact_id FK
+    text contact_confirmed_by FK
+  }
+```
+
+### 9.1 Chọn mức phí cho một đơn
+
+1. Tìm `fee_versions` đã xác nhận, chưa hủy, còn hiệu lực vào ngày của đơn.
+2. Không có thì dùng hợp đồng gốc `merchant_provider_contracts` còn hiệu lực vào ngày đó.
+3. Vẫn không có thì đơn là `DATA_MISSING`, không đoán phí.
+
+Ví dụ MoMo của MCH-018: 1,1% đến hết 14/10/2026 (`CTR-0202`), 1,5% từ 15/10/2026 (`CTR-0203`). Đơn ngày 10/10 vẫn tính 1,1% dù đối soát lại vào tháng 12. Database không cho hai mức phí shop nhập trùng kỳ, kể cả trùng một ngày; API trả 409.
+
+### 9.2 Database chặn thêm những gì
+
+| Trường hợp | Cách chặn |
+|---|---|
+| Hai mức phí trùng kỳ cho cùng đối tác, cách trả, loại thẻ | `EXCLUDE` theo khoảng ngày trên `fee_versions` |
+| Xác nhận cùng một file hai lần | `ux_batch_file` theo mã băm của file |
+| Hai lần đối soát của một shop chạy cùng lúc | `ux_run_live` |
+| Shop đặt hạn mức kế toán tự duyệt trên 1.000.000 ₫ | `CHECK` trên `approval_settings` |
+| Nhập dữ liệu vào nguồn của shop khác | Khóa ngoại gồm cả `merchant_id` |
+
+### 9.3 Kết quả chạy thử
+
+Postgres 17 trên máy phát triển, đủ 2.400 đơn của BTC. Sau khi thêm: 45 bảng, 71 khóa ngoại.
+
+| Đo | Kết quả |
+|---|---|
+| View Tổng quan của một shop (59 đơn) | 2 đến 5 ms |
+| View Tổng quan của cả 40 shop (2.400 đơn) | 60 đến 100 ms |
+
+So view với màn Tổng quan của MCH-018:
+
+| Kênh | Đơn khớp | Công nợ chưa thu | Phí | Số ngày làm việc tiền về |
+|---|---|---|---|---|
+| Tại quầy | 23/27, giống | 0, giống | 42.506 ₫, giống | 1,50, giống |
+| Website | 22/32, giống | 1.853.890 ₫, giống | 211.095 ₫, giống | 3,19 trên 26 đơn. Màn hình 3,28, khớp với phép tính trên 25 đơn |
+
+Chạy lại bằng `test_proposed_schema_v2_runs_on_current_data` trong `backend/tests/test_postgres.py`.
+
+### 9.4 Cách áp dụng
+
+1. Sao lưu database, chạy `schema_v2_de_xuat.sql` trong một giao dịch. Lỗi giữa chừng thì database trở về như cũ.
+2. Ứng dụng đang từ chối chạy khi `schema.sql` khác với database, nên phải cập nhật dấu phiên bản trong `once_marks` cùng lúc.
+3. Đưa rule đọc hợp đồng sang cách chọn phí ở mục 9.1, rồi chạy lại 50 đơn mẫu của BTC. Kết quả phải giữ nguyên khi chưa có mức phí nào do shop nhập.
+
+## 10. Cần mentor góp ý
+
+1. **Biểu phí:** shop nhập mức phí vào bảng riêng `fee_versions`, hợp đồng gốc giữ nguyên. Cách này có ổn hơn việc gộp chung một bảng không?
+2. **Xác nhận phí:** chủ shop tự xác nhận là đủ, hay phải có chứng từ từ đối tác thì mới dùng để tính?
+3. **Dữ liệu nhập:** nên giữ từng dòng của file (`import_rows`) bao lâu? Đề xuất 90 ngày, sau đó chỉ giữ số tổng của lần nhập.
+4. **Lịch sử đối soát:** lưu trạng thái trước và sau của từng đơn ở mỗi lần chạy có đủ để kiểm tra lại không, hay cần giữ toàn bộ kết quả từng lần?
+5. **Hai nơi đọc:** web đọc dữ liệu nguồn từ SQLite cạnh máy chủ cho nhanh, còn duyệt và nhật ký ở Supabase. Khi shop nhập file thật, nên chuyển hẳn sang đọc từ Supabase ngay hay vẫn giữ bản đọc?
+6. **Nhiều shop:** hiện một tài khoản thuộc một shop (`users.merchant_id`). Có cần hỗ trợ kế toán dịch vụ làm cho nhiều shop trong giai đoạn này không?

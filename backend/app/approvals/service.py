@@ -56,8 +56,14 @@ def _stamp(actor: Actor, comment: str = "") -> dict:
 
 
 class ApprovalService:
-    def __init__(self, conn, bus: ev.EventBus, runner=None):
-        self.conn, self.bus, self.runner = conn, bus, runner
+    def __init__(self, conn, bus: ev.EventBus, runner=None, staff: dict[str, dict] | None = None):
+        """staff: mã người dùng → role, merchant_id. Không truyền thì coi như shop nào cũng có kế toán."""
+        self.conn, self.bus, self.runner, self.staff = conn, bus, runner, staff
+
+    def _accountant_available(self, a: dict) -> bool:
+        return self.staff is None or any(
+            u["role"] == "accountant" and u["merchant_id"] == a["merchant_id"] and uid != a["maker"]
+            for uid, u in self.staff.items())
 
     # ------------------------------------------------------------ đọc
     def get(self, merchant_id: str, action_id: str) -> dict:
@@ -67,7 +73,7 @@ class ApprovalService:
         return a
 
     def view(self, a: dict, actor: Actor) -> dict:
-        return a | dict(allowed_decisions=fsm.allowed_decisions(a, actor),
+        return a | dict(allowed_decisions=fsm.allowed_decisions(a, actor, self._accountant_available(a)),
                         allowed_outcomes=fsm.allowed_outcomes(a, actor))
 
     def _finding(self, merchant_id: str, finding_id: str) -> dict:
@@ -228,7 +234,7 @@ class ApprovalService:
         with db.transaction(self.conn):
             a = self.get(merchant_id, action_id)
             try:
-                lv = fsm.guard_decision(a, actor, decision)
+                lv = fsm.guard_decision(a, actor, decision, self._accountant_available(a))
             except DomainError as e:
                 denied = e
             else:

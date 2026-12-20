@@ -81,11 +81,11 @@ def build(reset: bool = True) -> Container:
 
     root_codes = {r["code"] for r in db.reference(conn, "root_causes")}
     runner = AgentRunner(conn, bus, gateway_for, root_codes)
-    approvals = ApprovalService(conn, bus, runner)
+    from .api.security import USERS
+    approvals = ApprovalService(conn, bus, runner, USERS)
     c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
                   root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals))
     reconcile_all(conn, bus)
     if hasattr(conn, "state"):
-        from .api.security import USERS
         telemetry.log("mirror", rows=sum(conn.mirror(USERS).values()))
     return c

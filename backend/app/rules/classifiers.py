@@ -376,7 +376,7 @@ class FeeOvercharge(Classifier):
             steps = [f"Phí đã thu {vnd(c.line_fee)} lớn hơn phí hợp đồng {vnd(c.fee_total)}."]
             extra = {"overcharge_vnd": c.line_fee - c.fee_total}
             if c.rail_assumed:
-                steps.append("Phí đã thu không khớp biểu rail nào; giả định rail nội địa để tính phần vượt.")
+                steps.append("Giả định thẻ nội địa: phí thực trừ không khớp thẻ nội địa lẫn quốc tế, phần vượt tính theo phí nội địa.")
                 extra["assumption"] = "card_rail_domestic"
             return Verdict(self.code, c.entitled - c.received, steps=steps, extra=extra)
 

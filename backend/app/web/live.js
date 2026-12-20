@@ -11,6 +11,15 @@
   window.askBox = () => ""; // trang đơn dùng chung trợ lý AI ở góc màn hình
   window.botPanel = () => { if (!document.getElementById("bot")) { const el = document.createElement("div"); el.id = "bot"; el.hidden = true; document.body.appendChild(el); } const el = document.getElementById("bot"); el.hidden = true; el.innerHTML = ""; };
 
+  /* Không có đơn hàng hoặc sao kê thì không đối soát được đơn nào, mọi số về 0. Lần đầu thiếu nguồn nào thì dùng bản mẫu của nguồn đó. */
+  const first0 = CMD.first;
+  CMD.first = () => {
+    const miss = ["oms", "bank"].filter(k => used().includes(k) && !S.on[k]);
+    miss.forEach(k => { S.on[k] = true; });
+    first0();
+    if (miss.length) toast(`Chưa có ${miss.map(k => (k === "oms" ? "đơn hàng" : "sao kê ngân hàng")).join(" và ")}: đang dùng dữ liệu mẫu.`);
+  };
+
   /* Chưa có database chung thì mỗi lượt gọi có thể rơi vào một máy chủ khác, việc vừa duyệt sẽ biến mất.
      Khi đó để app.js tự xử lý trong trình duyệt như bản mẫu và báo cho người dùng biết. */
   if (bridge.system && bridge.system.state_shared === false) {

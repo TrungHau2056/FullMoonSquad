@@ -94,7 +94,7 @@ def test_recheck_cancels_when_money_already_arrived(client, login):
     r = client.post("/api/v1/findings/ORD-F1107/draft", json={}, headers=acct)
     assert r.status_code == 409 and r.json()["code"] == "duplicate_action"
     _receipt(client, acct, "ORD-F1107", "bank_credit", a["amount_vnd"])
-    r = _decide(client, owner, a["action_id"], "u-011-owner")
+    r = _decide(client, acct, a["action_id"], "u-011-acct")
     assert r.json()["status"] == "CANCELLED" and r.json()["cancel_reason"]["code"] == "money_arrived"
 
 

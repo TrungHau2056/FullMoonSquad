@@ -68,11 +68,12 @@ def test_two_approvers_for_ledger_fix(client, login):
     aid = r.json()["action"]["action_id"]
     assert aid == "ACT-ORD-00373-2" and r.json()["action"]["required_approvals"] == 2
     r = _decide(client, owner, aid, "u-011-owner")
+    assert r.status_code == 403 and r.json()["code"] == "accountant_first"
+    assert client.get(f"/api/v1/actions/{aid}", headers=owner).json()["allowed_decisions"] == ["reject", "request_info"]
+    r = _decide(client, acct, aid, "u-011-acct")
     assert r.json()["status"] == "REVIEWED"
     r = client.post(f"/api/v1/actions/{aid}/outcome", json={"kind": "executed", "external_ref": "BT-1"}, headers=owner)
     assert r.status_code == 409
-    r = _decide(client, owner, aid, "u-011-owner")
-    assert r.status_code == 403 and r.json()["code"] == "self_approval"  # lượt 2 phải là người khác
     r = _decide(client, acct, aid, "u-011-acct")
     assert r.status_code == 403 and r.json()["code"] == "role_forbidden"  # kế toán không ký lượt 2
     r = _decide(client, appr2, aid, "u-011-appr2")

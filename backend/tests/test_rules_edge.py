@@ -121,6 +121,7 @@ def test_rail_by_fee_actually_charged_else_domestic():
     d["settlements"], d["bank_statement"] = [st], [bk]
     f = _by_order(d)["ORD-A"]
     assert f["contract_id"] == "CTR-D"  # 7.000 ₫ không khớp rail nào → nội địa
+    assert any("giả định thẻ nội địa" in x for x in f["reasoning"])
 
 
 def test_marketplace_payment_fee_bps():

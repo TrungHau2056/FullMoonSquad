@@ -100,8 +100,8 @@ def test_approve_and_reject_at_once_only_one_wins(path, _):
     s = _service(path)
     aid = _manual(s, 100_000)["action_id"]
     other = Actor("u-k2", "accountant", "Kế toán 2")
-    got = _race(path, [lambda x: x.decide("MCH-001", aid, OWNER, "approve"),
-                       lambda x: x.decide("MCH-001", aid, other, "reject", "sai số")])
+    got = _race(path, [lambda x: x.decide("MCH-001", aid, other, "approve"),
+                       lambda x: x.decide("MCH-001", aid, OWNER, "reject", "sai số")])
     assert got.count("wrong_state") == 1
     a = repo.action(s.conn, "MCH-001", aid)
     assert (a["status"] == fsm.APPROVED and a["rejection"] is None) or (a["status"] == fsm.REJECTED and a["approval_1"] is None)
@@ -131,7 +131,7 @@ def test_refund_never_exceeds_what_the_customer_paid(path):
     s.conn.commit()
     assert _error(s, 70_001) and repo.actions(s.conn, "MCH-001") == []
     a = _manual(s, 70_000)
-    s.decide("MCH-001", a["action_id"], OWNER, "approve")
+    s.decide("MCH-001", a["action_id"], Actor("u-k2", "accountant", "Kế toán 2"), "approve")
     s.outcome("MCH-001", a["action_id"], ACCT, "executed", external_ref="REF-1")
     s.add_receipt("MCH-001", "ORD-1", "refund", 70_000, ACCT)
     assert repo.action(s.conn, "MCH-001", a["action_id"])["status"] == fsm.CLOSED

@@ -2,9 +2,69 @@
 
 Tài liệu mô tả API của backend, đi theo luồng nghiệp vụ trong `docs/tech/Sequence_Diagram.md`.
 
-- Base URL khi chạy local: `http://127.0.0.1:8000/api/v1`
-- Swagger: `/api/v1/docs`, file OpenAPI: `/api/v1/openapi.json`
+| Phần | Nội dung | Trạng thái |
+|---|---|---|
+| Mục 1 đến 4 | Quy ước, API đăng nhập, đối soát, duyệt, hỏi đáp, nhật ký, mã lỗi | Đang chạy |
+| Mục 5 | API nhập dữ liệu, biểu phí, đối soát lại, tổng quan, cài đặt shop | **Đề xuất**, chưa có trên Swagger |
+| Mục 6 | Câu hỏi cần góp ý | |
+
+- Base URL: `https://full-moon-squad-mvp.vercel.app/api/v1`, chạy local là `http://127.0.0.1:8000/api/v1`
+- Swagger: [/api/v1/docs](https://full-moon-squad-mvp.vercel.app/api/v1/docs), file OpenAPI: `/api/v1/openapi.json`
 - Code liên quan: `backend/app/api/` (route, quy ước HTTP, phân quyền) và `backend/app/approvals/` (duyệt hành động, consent)
+
+### Ba nhóm API theo cách vào
+
+| Nhóm | Cách xác thực | API |
+|---|---|---|
+| Công khai | Không cần | `/health`, `/system`, `/auth/users`, `/auth/login`, `/dataset/root-causes`, trang Swagger |
+| Cần đăng nhập | `Authorization: Bearer`, kiểm thêm vai trò và shop | Tất cả API còn lại |
+| Webhook của đối tác | Kiểm nguồn gửi bằng chữ ký hoặc mã bí mật, mục 2.8 | `/webhooks/sepay`, `/webhooks/vnpay`, `/webhooks/ghn`. Bản mô phỏng, không bật trên web |
+
+### Ví dụ: đòi J&T 418.460 ₫ cho đơn ORD-00047
+
+| Bước | Gọi | Kết quả |
+|---|---|---|
+| 1. Kế toán đăng nhập | `POST /auth/login` `{"user_id": "u-018-acct"}` | `access_token` |
+| 2. Xem đơn | `GET /findings/ORD-00047` | Phải nhận 418.460, đã nhận 0, hạn 14/09/2026, trễ 79 ngày |
+| 3. Lập đề xuất | `POST /findings/ORD-00047/draft` `{"action_type": "CLAIM_CARRIER", "rule_text": "Đề nghị J&T đối soát vận đơn SHP-000003."}` | `201`, `ACT-ORD-00047-1` ở `PROPOSED`, cần 1 người duyệt |
+| 4. Duyệt | `POST /actions/ACT-ORD-00047-1/approve` `{"approver_id": "u-018-acct", "decision": "approve"}` | `APPROVED`. Chủ shop gọi trước kế toán thì nhận `403 accountant_first` |
+| 5. Ghi việc đã làm | `POST /actions/ACT-ORD-00047-1/outcome` `{"kind": "executed", "external_ref": "JNT-2026-001"}` | `COMPLETED_EXTERNALLY`, chờ tiền về. Thấy đủ tiền trong sao kê mới thành `CLOSED` |
+
+Bước 3, 4, 5 cần thêm header `Idempotency-Key`. Response của bước 2 (rút gọn):
+
+```json
+{
+  "finding_id": "FND-ORD-00047",
+  "order_id": "ORD-00047",
+  "provider": "JNT",
+  "status": "OPEN",
+  "root_cause_code": "COD_NOT_REMITTED",
+  "net_breakdown": { "customer_paid": 436000, "processing_fee": 17540, "contractual_net": 418460 },
+  "received_vnd": 0,
+  "open_exposure_vnd": 418460,
+  "expected_payout_date": "2026-09-14",
+  "grace_end_date": "2026-09-15",
+  "days_overdue": 79,
+  "evidence_refs": ["ORD-00047", "PAY-000045", "TXN-000045", "SHP-000003", "CTR-0211", "JNL-00047"],
+  "recommended_actions": [
+    { "action_type": "CLAIM_CARRIER", "amount_vnd": 418460, "recipient": "JNT (hãng vận chuyển)", "required_approvals": 1 }
+  ]
+}
+```
+
+Response lỗi khi chủ shop duyệt trước kế toán:
+
+```json
+{
+  "type": "urn:fullmoonsquad:problem:accountant_first",
+  "title": "Không có quyền",
+  "status": 403,
+  "detail": "Kế toán duyệt trước, chủ shop duyệt sau.",
+  "instance": "/api/v1/actions/ACT-ORD-00047-1/approve",
+  "code": "accountant_first",
+  "request_id": "f84b653294574e5fbb99db5e23f42221"
+}
+```
 
 ## 1. Quy ước chung
 
@@ -65,7 +125,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | `GET /auth/users` | không | – | `[ {user_id, name, role, role_label, merchant_id} ]` (chỉ cho prototype) |
 | `POST /auth/login` | không | `{user_id}` | `{access_token, token_type:"Bearer", user_id, name, role, role_label, merchant_id}` |
 | `GET /me` | có | – | `{user_id, name, role, role_label, merchant_id}` |
-| `GET /system` | không | – | `{api_version, rule_version, demo_mode, state_store (postgres / sqlite / sqlite-fallback), data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
+| `GET /system` | không | – | `{api_version, rule_version, demo_mode, state_store (postgres / sqlite / sqlite-fallback), state_shared (các máy chủ có dùng chung database không), data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
 | `GET /rm/merchants` | RM | – | `[ {merchant_id, trade_name, business_type, shared} ]` |
 
 ### 2.2 Nạp dữ liệu và đối soát (Sequence Diagram, sơ đồ 2)
@@ -110,7 +170,7 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | Quy tắc | Chi tiết |
 |---|---|
 | Người lập (`maker`) | `agent:advisor` khi AI viết, user khi lập tay, `system:rule-engine` cho bút toán ghi nhận tiền về |
-| Lượt 1 | kế toán hoặc chủ shop, khác người lập |
+| Lượt 1 | kế toán, khác người lập. Chủ shop chỉ ký lượt 1 khi shop không còn kế toán nào khác người lập (`accountant_first`), nhưng vẫn được từ chối hoặc yêu cầu bổ sung |
 | Lượt 2 | chủ shop hoặc người duyệt thứ hai, khác người lập và người duyệt lượt 1 |
 | Ghi lỗ (`WRITE_OFF`) | lượt 1 chỉ kế toán, kể cả khi kế toán là người lập; lượt 2 chỉ chủ shop |
 | Cần 2 người | `amount_vnd > 1.000.000` (từng hành động, BRD) hoặc thay đổi sổ (`LEDGER_FIX`, `LINK_CORRECTION`, `WRITE_OFF`, `RECEIPT_ENTRY`) |
@@ -119,12 +179,11 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | Tiền về | mỗi lần thấy báo có, hệ thống soạn `RECEIPT_ENTRY` (Nợ 112 / Có 131) chờ kế toán và chủ shop duyệt |
 | App không làm | chuyển tiền, ghi sổ, gửi cho đối tác. Duyệt chỉ đổi trạng thái. |
 
-### 2.5 AI riêng lẻ
+### 2.5 AI và hỏi đáp
 
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `POST /ai/{agent}/run`, `agent` là `investigator` hoặc `advisor` | `run_ai` | `{order_id, action_id?, simulate?}` | Lượt chạy `{run_id, agent, kind, prompt_version, provider, model, fields_sent[], attempts[{validation}], output (null nếu trượt), status: VALID / NEEDS_REVIEW / BLOCKED}`. Không tạo hành động. |
-
 | `GET /questions` | `view_orders` | – | `{usage: {limit, used, remaining, resets_at}, reads[{key, label, includes}]}`: lượt hỏi còn lại và nhóm dữ liệu chatbot được đọc |
 | `POST /findings/{id}/questions` | `run_ai` | `{question (2–500 ký tự), conversation_id?}` | Hỏi về một đơn: `{turn_id, conversation_id, status, answer, order_ids[], looked_up[], model, duration_ms, usage}` |
 | `POST /questions` | `run_ai` | như trên | Hỏi về cả shop, output như trên |
@@ -160,6 +219,20 @@ Consent: `{consent_id, merchant_id, purpose, scope, granted_by, granted_at, expi
 
 Sự kiện audit: `FINDING_GENERATED, AI_DRAFT, AI_VALIDATION_FAILED, APPROVAL_REQUESTED, APPROVAL_COMPLETED, CONSENT_RECORDED, ACTION_STATUS_CHANGED, ACCESS_DENIED, REQUEST_REJECTED, DEMO_RESET`. `ACTION_STATUS_CHANGED` kèm loại, số tiền và mã tham chiếu, nên đọc được cả khi đề xuất đã bị xóa.
 
+### 2.8 Webhook của đối tác (mô phỏng)
+
+Chỉ có khi chạy với `PARTNER_SIM=1`, không bật trên web. Định dạng theo tài liệu của từng bên, chi tiết ở `docs/data/partner-apis.md`.
+
+| Method, path | Ai gửi | Kiểm nguồn | Xử lý |
+|---|---|---|---|
+| `POST /webhooks/sepay` | Ngân hàng báo tiền vào, qua SePay | HMAC-SHA256, header `X-SePay-Signature` | Khớp mã đơn trong nội dung chuyển khoản, cập nhật tiền đã về |
+| `GET /webhooks/vnpay` | Cổng thanh toán báo kết quả | HMAC-SHA512, tham số `vnp_SecureHash` | Ghi nhận trạng thái giao dịch. Luôn trả HTTP 200 kèm `RspCode` theo quy ước của VNPAY |
+| `POST /webhooks/ghn` | Hãng giao báo trạng thái và COD | Mã bí mật trong header | Ghi nhận lời báo. Chưa thấy tiền trong ngân hàng thì ca chưa đóng |
+
+Đối tác gửi lại cùng một tin thì chỉ tin đầu có tác dụng, nhờ bảng `partner_events`.
+
+Hai API để tự thử, cần đăng nhập: `POST /demo/partners/send` `{event, order_id, amount_vnd?, tamper?, times?}` đóng vai đối tác gửi tin, `GET /demo/partners/events` xem các tin đã nhận.
+
 ## 3. Đối tượng
 
 ### 3.1 Finding (`rules/evaluate.to_finding`)
@@ -185,6 +258,7 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | 403 | `consent_missing` | RM xem merchant chưa có consent `RM_VIEW` |
 | 403 | `approver_mismatch` | `approver_id` khác user đang đăng nhập |
 | 403 | `agent_cannot_approve` | Agent hoặc hệ thống duyệt, ghi kết quả |
+| 403 | `accountant_first` | Chủ shop duyệt trước khi kế toán duyệt |
 | 403 | `self_approval` | Người duyệt trùng người lập hoặc người duyệt lượt 1 |
 | 404 | `not_found` | Không có đơn, finding, hành động, consent |
 | 409 | `wrong_state` | Thao tác không hợp lệ với trạng thái hiện tại |
@@ -218,3 +292,133 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | Thiếu người duyệt | Hành động đứng ở `PROPOSED` hoặc `REVIEWED` |
 | AI quá thời gian hoặc không qua kiểm tra | Vẫn dùng kết quả của rule, trạng thái và mức ưu tiên không đổi |
 | Thiếu consent | Không chia sẻ gì với VPBank |
+
+## 5. API đề xuất
+
+Chưa có trên Swagger. Thiết kế theo góp ý mentor buổi 3 và các bảng trong `docs/data/schema.md`, mục 9. Quy ước giữ như mục 1: shop lấy từ phiên đăng nhập nên đường dẫn không có `/merchants/{id}`, lỗi theo RFC 9457, thao tác ghi cần `Idempotency-Key`.
+
+### 5.1 Nguồn dữ liệu và nhập file
+
+| Method, path | Ai được gọi | Input | Output |
+|---|---|---|---|
+| `GET /sources` | chủ shop, kế toán | – | `{data[{connection_id, source_type, mode, partner_name, status, last_success_at, last_error}]}` |
+| `POST /sources` | chủ shop | `{source_type, mode: api / file, partner_name}` | `201` nguồn mới. Với API, trả thêm `authorize_url` để cấp quyền ở trang của đối tác |
+| `PATCH /sources/{id}` | chủ shop | `{status: ACTIVE / PAUSED / DISCONNECTED}` | Nguồn sau khi đổi |
+| `GET /sources/{id}/template` | chủ shop, kế toán | – | File CSV mẫu |
+| `POST /sources/{id}/uploads` | chủ shop, kế toán | `multipart/form-data`, CSV hoặc XLSX, tối đa 20 MB | `201` lần nhập ở `PREVIEW`: cách ghép cột gợi ý, số dòng hợp lệ, lỗi, trùng, 20 dòng xem trước |
+| `GET /import-batches/{id}` | chủ shop, kế toán | `result?`, `limit`, `cursor` | Lần nhập và các dòng theo kết quả |
+| `PATCH /import-batches/{id}` | chủ shop, kế toán | `{column_map}` | Kiểm lại file theo cách ghép cột mới |
+| `POST /import-batches/{id}/confirm` | chủ shop, kế toán | – | `CONFIRMED`, ghi các dòng hợp lệ và tạo một lần đối soát (`run_id`) |
+| `POST /sources/{id}/sync` | chủ shop, kế toán | – | `202` `{batch_id}`. Chỉ lấy thay đổi từ lần đồng bộ thành công gần nhất |
+
+Response của `POST /sources/{id}/uploads`:
+
+```json
+{
+  "batch_id": "IMP-0007",
+  "status": "PREVIEW",
+  "file_name": "sao-ke-thang-11.csv",
+  "period_from": "2026-11-01",
+  "period_to": "2026-11-30",
+  "column_map": { "Ngày GD": "booking_date", "Ghi có": "amount_vnd", "Nội dung": "description", "Số bút toán": "bank_ref" },
+  "unmapped_columns": ["Chi nhánh"],
+  "rows_total": 65, "rows_valid": 62, "rows_error": 1, "rows_duplicate": 2,
+  "errors": [{ "row_no": 14, "field": "amount_vnd", "code": "invalid_amount", "value": "1.845.6l4" }]
+}
+```
+
+Lỗi: `413 file_too_large`, `415 file_type_unsupported`, `409 file_already_imported` (đúng file này đã xác nhận), `422 column_map_incomplete`, `409 source_paused`.
+
+API `POST /imports` hiện có chỉ báo số dòng của bộ dữ liệu. Khi có `GET /sources` thì bỏ.
+
+### 5.2 Đối soát lại
+
+| Method, path | Ai được gọi | Input | Output |
+|---|---|---|---|
+| `POST /runs` | chủ shop, kế toán | `{date_from, date_to, scope: CHANGED / ALL, dry_run}` | `dry_run: true`: `200` số đơn sẽ chạy và bỏ qua, không ghi gì. `false`: `202` kèm `run_id` và header `Location` |
+| `GET /runs/{id}` | chủ shop, kế toán | – | Tiến độ: `{run_id, status, orders_total, orders_processed, orders_skipped, orders_changed, started_at, finished_at}` |
+| `GET /runs/{id}/items` | chủ shop, kế toán | `limit`, `cursor` | Đơn có thay đổi: trạng thái và số tiền trước, sau, lý do |
+| `GET /runs` | chủ shop, kế toán | `limit`, `cursor` | Các lần chạy, mới nhất trước |
+
+`CHANGED` chỉ lấy đơn mới, đơn chưa khớp và đơn đã khớp có thay đổi liên quan (phí, hoàn tiền, chứng từ mới). Ví dụ xem trước:
+
+```json
+{ "dry_run": true, "orders_total": 59, "to_process": 14, "to_skip": 45, "by_reason": { "UNMATCHED": 14 } }
+```
+
+Đơn đang có đề xuất chờ duyệt mà tiền đã về đủ sau khi chạy lại thì đề xuất tự chuyển sang `CANCELLED` và ghi nhật ký, giống bước kiểm lại khi duyệt hiện nay.
+
+Lỗi: `409 run_in_progress` (kèm `run_id` đang chạy), `422 date_range_invalid`.
+
+### 5.3 Biểu phí
+
+| Method, path | Ai được gọi | Input | Output |
+|---|---|---|---|
+| `GET /contracts` | chủ shop, kế toán | `provider?`, `on_date?` | `{data[{provider, method, rail, current, versions[]}]}`, mỗi phiên bản có mức phí, `effective_from`, `effective_to`, nguồn, người nhập |
+| `POST /contracts` | chủ shop | `{base_contract_id, percent_bps, fixed_fee_vnd, commission_bps?, effective_from, effective_to?, source, source_ref?, dry_run}` | `dry_run: true`: số đơn bị ảnh hưởng. `false`: `201` phiên bản mới, chưa dùng để tính |
+| `POST /contracts/{version_id}/verify` | chủ shop | – | Bắt đầu dùng để tính, tạo một lần đối soát cho các đơn bị ảnh hưởng |
+| `POST /contracts/{version_id}/void` | chủ shop | `{reason}` | Hủy phiên bản nhập sai, giữ lại trong lịch sử |
+
+Không có API sửa hay xóa: đổi phí là thêm phiên bản mới, đơn cũ giữ mức phí của ngày phát sinh. Phí tính bằng điểm cơ bản, `150` là 1,5%.
+
+Lỗi trùng kỳ:
+
+```json
+{
+  "type": "urn:fullmoonsquad:problem:fee_period_overlap",
+  "title": "Xung đột trạng thái",
+  "status": 409,
+  "detail": "MoMo đã có mức phí 1,6% từ 01/12/2026 đến 31/12/2026.",
+  "code": "fee_period_overlap",
+  "conflicts_with": { "version_id": "FEE-0003", "effective_from": "2026-12-01", "effective_to": "2026-12-31" }
+}
+```
+
+### 5.4 Tổng quan và kênh bán
+
+| Method, path | Ai được gọi | Input | Output |
+|---|---|---|---|
+| `GET /overview` | chủ shop, kế toán | `date_from?`, `date_to?`, `channel?` | Tổng đơn theo trạng thái, và theo từng kênh: `orders, matched_orders, match_rate_pct, gmv_vnd, fee_vnd, fee_rate_pct, avg_business_days_to_cash, receivable_vnd, in_transit_vnd`. Thiếu dữ liệu thì trả `null` kèm `missing_reason` |
+| `GET /channels` | chủ shop, kế toán | – | Kênh đang dùng và nguồn dữ liệu của từng kênh |
+| `POST /channels` | chủ shop | `{channel, data_source}` | `201` kênh mới. Đã có thì `409 channel_exists` |
+
+Số tổng hiện lấy từ `POST /reconcile/merchant`. `GET /overview` đọc từ view `v_channel_overview` nên nhẹ hơn và dùng được bộ lọc.
+
+### 5.5 Cài đặt shop và liên hệ đối tác
+
+| Method, path | Ai được gọi | Input | Output |
+|---|---|---|---|
+| `GET /settings/approval` | chủ shop, kế toán | – | `{single_approver_limit_vnd, second_approver_id, updated_by, updated_at}` |
+| `PUT /settings/approval` | chủ shop | `{single_approver_limit_vnd (tối đa 1.000.000), second_approver_id?}` | Cài đặt mới. Chỉ áp dụng cho đề xuất lập sau đó |
+| `GET /staff` | chủ shop | – | Nhân viên và lời mời còn hạn |
+| `POST /staff/invitations` | chủ shop | `{contact, role: accountant / approver2 / viewer}` | `201` lời mời, liên hệ trả về đã che |
+| `GET /partner-contacts` | chủ shop, kế toán | `provider`, `purpose` | Đầu mối đã xác minh. Không có thì trả danh sách rỗng, không gợi ý địa chỉ tự đoán |
+
+Khi duyệt đề xuất có gửi cho đối tác, `POST /actions/{id}/approve` nhận thêm `contact_id`. Thiếu thì trả `422 recipient_not_confirmed`.
+
+### 5.6 Sự kiện nhật ký thêm
+
+`SOURCE_CONNECTED, SOURCE_STATUS_CHANGED, IMPORT_CONFIRMED, FEE_VERSION_ADDED, FEE_VERSION_VERIFIED, FEE_VERSION_VOIDED, RUN_STARTED, RUN_FINISHED, APPROVAL_SETTING_CHANGED, STAFF_INVITED, CHANNEL_ADDED`. Mỗi dòng có người thao tác, thời điểm, giá trị trước và sau, căn cứ. Thao tác chỉ xem không ghi.
+
+### 5.7 Đối chiếu với tên trong bản góp ý
+
+| Bản góp ý | API của đội | Trạng thái |
+|---|---|---|
+| `GET /sources`, `POST /sources/{id}/uploads`, `POST /sources/{id}/sync` | giữ tên | Đề xuất |
+| `POST /runs`, `GET /runs/{id}` | giữ tên | Đề xuất |
+| `GET /overview` | giữ tên. Hiện dùng `POST /reconcile/merchant` | Đề xuất |
+| `GET /findings`, `GET /findings/{id}` | giữ tên | Đang chạy, chưa lọc theo kênh và kỳ |
+| `GET /contracts`, `POST /contracts` | giữ tên | Đề xuất |
+| `POST /findings/{id}/questions` | giữ tên | Đang chạy, có lượt còn lại và giờ mở lại |
+| `POST /findings/{id}/proposals` | `POST /findings/{id}/draft` | Đang chạy |
+| `POST /proposals/{id}/decisions` | `POST /actions/{id}/approve` | Đang chạy |
+
+## 6. Cần mentor góp ý
+
+1. **Tên API:** nên đổi `draft` thành `proposals` và `approve` thành `decisions` cho giống bản góp ý, hay giữ tên đang chạy?
+2. **Shop trong đường dẫn:** đội lấy shop từ phiên đăng nhập, không đặt trong đường dẫn, để không gọi nhầm sang shop khác. Có cần thêm `/merchants/{id}` cho RM và kế toán làm nhiều shop không?
+3. **Đổi phí:** tách thành nhập rồi xác nhận (2 bước), phí chỉ dùng để tính sau khi xác nhận. Với shop nhỏ có rườm rà không?
+4. **Đối soát lại:** một shop trong bộ dữ liệu chỉ khoảng 60 đơn, chạy rất nhanh. Có cần chạy nền và báo tiến độ ngay từ bản này, hay trả kết quả luôn?
+5. **Khoảng ngày đối soát:** nên giới hạn tối đa bao lâu cho một lần chạy? Đề xuất 92 ngày.
+6. **Lịch đồng bộ:** đề xuất tự đồng bộ một lần mỗi đêm và có nút đồng bộ ngay. Như vậy có đủ với shop bán nhiều kênh không?
+7. **Người duyệt:** kế toán luôn duyệt trước; shop không có kế toán thì chủ shop duyệt trước, người được chỉ định duyệt sau. Nhờ xác nhận lại quy tắc này.

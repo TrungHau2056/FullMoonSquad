@@ -9,7 +9,9 @@
   Không thu hồi được: lập hành động WRITE_OFF (kế toán duyệt, rồi chủ shop duyệt); duyệt xong thì cả hai CLOSED.
 
 Chính sách duyệt (đề 6.4, phỏng vấn merchant 18/12):
-- Lượt 1: kế toán hoặc chủ shop. Lượt 2: chủ shop hoặc người duyệt thứ hai.
+- Lượt 1: kế toán. Chủ shop chỉ ký lượt 1 khi shop không còn kế toán nào khác người lập; khi đó người duyệt thứ hai ký lượt 2.
+- Lượt 2: chủ shop hoặc người duyệt thứ hai.
+- Chủ shop vẫn được từ chối hoặc yêu cầu bổ sung ngay ở lượt 1.
 - Mỗi lượt là một người có tên, khác người lập và khác người duyệt lượt trước.
 - Ghi lỗ (WRITE_OFF): kế toán ký lượt 1, chủ shop ký lượt 2, không ai thay được. Hai vai khác nhau nên luôn đủ hai người,
   vì vậy kế toán được ký lượt 1 cho đề xuất ghi lỗ do chính mình lập.
@@ -62,8 +64,10 @@ def level(a: dict) -> int:
     raise DomainError("wrong_state", f"Hành động đang ở trạng thái {a['status']}, không chờ duyệt.")
 
 
-def guard_decision(a: dict, actor: Actor, decision: str) -> int:
-    """Kiểm người này có được ra quyết định ở lượt hiện tại không. Trả về lượt (1 hoặc 2)."""
+def guard_decision(a: dict, actor: Actor, decision: str, accountant_available: bool = True) -> int:
+    """Kiểm người này có được ra quyết định ở lượt hiện tại không. Trả về lượt (1 hoặc 2).
+
+    accountant_available: shop có kế toán nào khác người lập để ký lượt 1 không."""
     _human(actor)
     if decision not in DECISIONS:
         raise DomainError("bad_request", f"Quyết định không hợp lệ: {decision}.", 422)
@@ -78,6 +82,8 @@ def guard_decision(a: dict, actor: Actor, decision: str) -> int:
             raise DomainError("role_forbidden", "Lượt duyệt 1 do kế toán hoặc chủ shop thực hiện.", 403)
         if actor.user_id == a.get("maker"):
             raise DomainError("self_approval", "Người duyệt phải khác người lập đề xuất.", 403)
+        if decision == "approve" and actor.role == "owner" and accountant_available:
+            raise DomainError("accountant_first", "Kế toán duyệt trước, chủ shop duyệt sau.", 403)
     else:
         if actor.role not in L2_ROLES:
             raise DomainError("role_forbidden", "Lượt duyệt 2 do chủ shop hoặc người duyệt thứ hai thực hiện.", 403)
@@ -105,15 +111,18 @@ def guard_outcome(a: dict, actor: Actor, kind: str) -> None:
         raise DomainError("wrong_state", f"Chỉ ghi phản hồi hoặc đề xuất xóa nợ khi đang theo dõi (đang là {a['status']}).")
 
 
-def allowed_decisions(a: dict, actor: Actor) -> list[str]:
+def allowed_decisions(a: dict, actor: Actor, accountant_available: bool = True) -> list[str]:
     """Các quyết định người này bấm được trên hành động (UI dùng để bật/tắt nút)."""
     if a["status"] not in PENDING_APPROVAL:
         return []
-    try:
-        guard_decision(a, actor, "approve")
-    except DomainError:
-        return []
-    return list(DECISIONS)
+    out = []
+    for decision in DECISIONS:
+        try:
+            guard_decision(a, actor, decision, accountant_available)
+            out.append(decision)
+        except DomainError:
+            pass
+    return out
 
 
 def allowed_outcomes(a: dict, actor: Actor) -> list[str]:

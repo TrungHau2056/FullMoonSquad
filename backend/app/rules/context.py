@@ -233,7 +233,8 @@ def pick_contract(book: MerchantBook, o: dict, d: date, line_fee: int | None):
     if c is None:
         # Nhiều hợp đồng cùng hiệu lực, không có rail nội địa để mặc định: không đoán.
         return None, None, None, "unsupported_card_rail"
-    return c, _net_for(o, c), "rail domestic, phí đã thu không khớp rail nào nên dùng nội địa", None
+    why = "chưa có phí thực trừ" if line_fee is None else "phí thực trừ không khớp thẻ nội địa lẫn quốc tế"
+    return c, _net_for(o, c), f"giả định thẻ nội địa, {why}", None
 
 
 @dataclass

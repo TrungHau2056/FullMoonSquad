@@ -199,3 +199,40 @@ def test_approvals_become_rows_and_the_database_refuses_bad_ones(official):
         with pytest.raises(pg.psycopg.errors.IntegrityError):
             c.conn.state.execute(sql)
             pytest.fail("database không chặn: " + why)
+
+
+@needs_pg
+def test_proposed_schema_v2_runs_on_current_data(official):
+    """docs/data/schema_v2_de_xuat.sql: chạy được trên dữ liệu BTC và chặn đúng những gì tài liệu nói. Xong thì hủy hết."""
+    sql = (config.ROOT / "docs" / "data" / "schema_v2_de_xuat.sql").read_text(encoding="utf-8")
+    sql = sql.replace("\nBEGIN;\n", "\n").replace("\nCOMMIT;\n", "\n")
+    with pg.psycopg.connect(pg.psycopg.conninfo.make_conninfo(URL, dbname="fms_official")) as c:
+        def blocked(error, query):
+            with pytest.raises(error), c.transaction():
+                c.execute(query)
+        c.execute(sql)
+        row = c.execute("SELECT orders, matched_orders, receivable_vnd, fee_vnd FROM v_channel_overview "
+                        "WHERE merchant_id = 'MCH-018' AND channel = 'WEB'").fetchone()
+        assert row == (32, 22, 1_853_890, 211_095)  # bằng số trên màn Tổng quan
+        E = pg.psycopg.errors
+        fee = ("INSERT INTO fee_versions (fee_version_id, merchant_id, base_contract_id, fee_scope, percent_bps, effective_from, "
+               "effective_to, source, created_by, created_at) VALUES ('{}', 'MCH-018', 'CTR-0203', 'MOMO|EWALLET|', {}, '{}', {}, "
+               "'MANUAL', 'u-018-owner', now())")
+        c.execute(fee.format("F1", 160, "2026-12-01", "'2026-12-31'"))
+        blocked(E.ExclusionViolation, fee.format("F2", 170, "2026-12-31", "NULL"))  # trùng kỳ, kể cả chỉ một ngày
+        c.execute(fee.format("F3", 170, "2027-01-01", "NULL"))
+        blocked(E.CheckViolation, fee.format("F4", -1, "2025-01-01", "'2025-02-01'"))
+        run = ("INSERT INTO reconciliation_runs (run_id, merchant_id, trigger, scope, date_from, date_to, status, rule_version, "
+               "requested_by, started_at) VALUES ('{}', 'MCH-018', 'MANUAL', 'CHANGED', '2026-09-01', '2026-12-02', 'RUNNING', "
+               "'r', 'u-018-acct', now())")
+        c.execute(run.format("R1"))
+        blocked(E.UniqueViolation, run.format("R2"))  # shop đang có một lần chạy
+        blocked(E.CheckViolation, "INSERT INTO approval_settings VALUES ('MCH-018', 1000001, NULL, 'u-018-owner', now())")
+        c.execute("INSERT INTO source_connections (connection_id, merchant_id, source_type, mode, partner_name, status, "
+                  "created_by, created_at) VALUES ('K1', 'MCH-018', 'bank', 'file', 'TPBank', 'ACTIVE', 'u-018-owner', now())")
+        batch = ("INSERT INTO import_batches (batch_id, merchant_id, connection_id, status, file_sha256, created_by, created_at, "
+                 "confirmed_at) VALUES ('{}', '{}', 'K1', 'CONFIRMED', 'abc', 'u-018-owner', now(), now())")
+        c.execute(batch.format("B1", "MCH-018"))
+        blocked(E.UniqueViolation, batch.format("B2", "MCH-018"))  # cùng một file
+        blocked(E.ForeignKeyViolation, batch.format("B3", "MCH-011").replace("abc", "xyz"))  # nguồn của shop khác
+        c.rollback()

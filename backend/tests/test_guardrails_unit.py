@@ -161,6 +161,18 @@ def test_maker_cannot_decide_own_proposal():
     assert guard_decision(_action(), ACCT, "approve") == 1  # bản nháp của AI: kế toán duyệt lượt 1
 
 
+def test_accountant_approves_before_owner():
+    a = _action(required_approvals=2)
+    assert _err(lambda: guard_decision(a, OWNER, "approve")) == "accountant_first"
+    assert allowed_decisions(a, OWNER) == ["reject", "request_info"]
+    assert allowed_decisions(a, ACCT) == ["approve", "reject", "request_info"]
+    # Shop không có kế toán: chủ shop ký lượt 1, lượt 2 phải là người khác.
+    assert guard_decision(a, OWNER, "approve", accountant_available=False) == 1
+    a |= dict(status="REVIEWED", approval_1=dict(user_id="o"))
+    assert _err(lambda: guard_decision(a, OWNER, "approve", accountant_available=False)) == "self_approval"
+    assert guard_decision(a, APPR2, "approve", accountant_available=False) == 2
+
+
 def test_second_level_needs_a_third_person():
     a = _action(status="REVIEWED", maker="agent:advisor", approval_1=dict(user_id="o"), required_approvals=2)
     assert _err(lambda: guard_decision(a, OWNER, "approve")) == "self_approval"  # người duyệt lượt 1

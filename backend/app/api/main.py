@@ -579,7 +579,7 @@ async def get_action(action_id: ActionId, request: Request, authorization=Depend
 
 
 @r.post("/actions/{action_id}/approve", **doc(APPROVAL, "Duyệt, từ chối hoặc yêu cầu bổ sung", {
-    403: "Không được duyệt: `role_forbidden`, `self_approval`, `approver_mismatch`, `agent_cannot_approve`, `cross_merchant`",
+    403: "Không được duyệt: `role_forbidden`, `accountant_first`, `self_approval`, `approver_mismatch`, `agent_cannot_approve`, `cross_merchant`",
     404: NOT_FOUND, 409: "Đề xuất không ở trạng thái chờ duyệt (`wrong_state`)",
     422: "Sai định dạng (`invalid_input`), thiếu lý do (`reason_required`), dùng lại khóa (`idempotency_key_reused`)"},
     idempotency=True))

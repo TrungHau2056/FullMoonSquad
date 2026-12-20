@@ -15,7 +15,7 @@ V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added 
 | Participant | What it does |
 |---|---|
 | Accountant | Reviews cases, gives the first approval, carries out the action outside the app |
-| Owner | Gives the second approval and the consent. The code also lets the owner give the first approval |
+| Owner | Gives the second approval and the consent. Gives the first approval only when the shop has no accountant other than the person who wrote the proposal |
 | Second approver | Optional role (`approver2`) that only sees and approves cases needing two people |
 | Web UI | Shows the queue, the case, the approval box and the merchant view |
 | Backend API | Gateway: sign-in token, input check, role, merchant isolation, AI rate limit, `Idempotency-Key`. Then routes the request |
@@ -23,7 +23,7 @@ V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added 
 | Rules engine | Calculates amounts, dates, matches, exposure and priority. Same data gives the same result |
 | AI gateway and agents | Masks buyer data, sends only allowlisted fields of one merchant. Investigator suggests a cause when evidence conflicts; Advisor writes the explanation and the draft. Model: `claude-sonnet-5-5`, no tools. Never sets an amount or a date |
 | Validator | Checks every AI output against the rule result (numbers, source IDs, PII, codes). Retries once, then blocks |
-| Database | SQLite `store.db`: source records, contracts with their history, sync state per source, uploads, runs, findings and actions. Buyer data tokenised in a separate vault |
+| Database | Supabase Postgres (Mumbai) keeps actions, approvals, the audit log and chat turns, plus a copy of the source data. SQLite `store.db` beside the server is the read copy of source records and findings, rebuilt at start-up. Contract history entered by the shop, sync state, uploads and runs are designed but not built yet (`docs/data/schema.md`, section 9). Buyer data tokenised in a separate vault |
 | Audit log | Append-only record of every finding, AI draft and decision, chained with SHA-256 so a change is detected |
 | Accounting software | The shop's own software (MISA, Fast, Excel). A person enters book entries there; the app never posts |
 | Partner (mocked) | Carrier, payment gateway or bank |
@@ -113,7 +113,7 @@ sequenceDiagram
     participant API as Backend API
     participant ORC as Orchestrator
     participant RUL as Rules engine
-    participant DB as Database (store.db)
+    participant DB as Database<br/>(Supabase, SQLite read copy)
     participant AUD as Audit log
 
     alt Source linked by API
@@ -514,7 +514,7 @@ Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus tw
 
 | # | What differs or is assumed | Confirm with |
 |---|---|---|
-| 1 | Who gives the first approval. BPMN and the UI: the accountant. Code: the accountant or the owner. If the owner approves first, the second approver must be someone else (`approver2`) | Hậu, An Nguyên |
+| 1 | Who gives the first approval. The accountant, in the BPMN, the UI and the code (20/12). The owner approves first only when no other accountant can; the second approver must then be someone else (`approver2`) | Hậu, An Nguyên |
 | 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Quản lý). The code calls this role `approver2` | Hậu |
 | 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
 | 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |
