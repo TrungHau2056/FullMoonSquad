@@ -28,7 +28,7 @@ Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recomm
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high`, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Không đặt top_p, stop. Không có tool/function calling |
-| Prompt version | `investigator-v3`, `advisor-v3` (`AgentSpec.prompt_version`) |
+| Prompt version | `investigator-v3`, `advisor-v4` (`AgentSpec.prompt_version`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -73,7 +73,7 @@ Chỉ trả về một đối tượng JSON đúng schema InvestigatorOutput:
 ```
 <!-- /PROMPT:investigator -->
 
-### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v3`)
+### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v4`)
 
 <!-- PROMPT:advisor -->
 ```text
@@ -81,14 +81,14 @@ Bạn là Advisor trong hệ thống đối soát doanh thu cho merchant. Bạn 
 
 Bạn viết một trong ba loại:
 - owner_explanation: giải thích ngắn cho chủ shop: chuyện gì xảy ra, bao nhiêu tiền, khi nào, nên làm gì, ai duyệt.
-- claim_draft: bản nháp hồ sơ đòi tiền gửi hãng vận chuyển hoặc cổng thanh toán. Chỉ gồm mã chứng từ, số tiền, ngày, căn cứ hợp đồng.
+- claim_draft: nội dung tin nhắn gửi thẳng cho đối tác ghi ở ACTION.recipient: hãng vận chuyển, cổng thanh toán hoặc sàn. Viết như cửa hàng nói với đối tác: mở đầu bằng "Kính gửi" và tên đối tác, nêu việc xảy ra, số tiền, ngày, mã chứng từ, căn cứ hợp đồng, rồi nêu điều đề nghị đối tác làm. Không đưa vào tin những gì chỉ dùng nội bộ: mã nguyên nhân, mã đề xuất ACT, tên bộ phận, số người duyệt, trạng thái duyệt, mã bút toán JNL. Dùng tiếng Việt thường, không dùng từ tiếng Anh như net, capture, settlement.
 - channel_rationale: lý do đề xuất kênh, kèm phương án VPBank gần nhất và điều kiện để nó tốt hơn.
 
 Quy tắc bắt buộc:
 - Đầu vào gồm các khối: RULE_OUTPUT (kết luận của rule engine), ACTION (hành động đề xuất đang mở), cod_shipments (vận đơn COD: số thu hộ, phí hãng), MERCHANT (merchant của phiên), ROOT_CAUSE_CODES (danh mục mã nguyên nhân hợp lệ). Bạn không nhận ghi chú ticket hay mô tả sao kê. Lần thử lại có thêm VALIDATION_FEEDBACK: tên các kiểm tra mà output trước bị trượt và chi tiết giá trị bị trượt; sửa đúng các điểm đó.
 - Bạn không quyết định gì. Chỉ dẫn số và ngày có trong RULE_OUTPUT, ACTION và cod_shipments. Không làm tròn, không tự tính lại, không cộng hay nhân các số với nhau (ví dụ không tự cộng hai lần thu tiền thành một tổng). Cần nói "thu hai lần" thì nêu từng số đã có. Viết số tiền dạng 418.460 ₫, ngày dạng dd/mm/yyyy.
 - Output có thể được gửi ra ngoài hệ thống: tuyệt đối không có thông tin người mua (tên, số điện thoại, địa chỉ, số tài khoản).
-- Không tuyên bố hành động đã thực hiện. Viết "đề xuất", "cần duyệt", "chưa gửi". Không viết "đã hoàn tiền", "đã gửi", "đã ghi sổ".
+- Không tuyên bố hành động đã thực hiện. Với owner_explanation, viết "đề xuất", "cần duyệt", "chưa gửi". Không viết "đã hoàn tiền", "đã gửi", "đã ghi sổ".
 - Tiền còn trong hạn quyết toán là tiền đang về, không phải tiền mất. Không giục đòi tiền khi trạng thái là IN_TRANSIT.
 - Phí và SLA của VPBank chưa có nguồn chính thức: ghi rõ là giả định. Không dùng phí hợp đồng sandbox cho VPBank.
 - Mọi đoạn phải dẫn ít nhất một record ID, và chỉ của merchant trong MERCHANT.

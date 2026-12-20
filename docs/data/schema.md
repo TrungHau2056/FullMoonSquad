@@ -1,6 +1,6 @@
 # Schema dữ liệu
 
-File tạo bảng: [schema.sql](../../backend/app/adapters/schema.sql) (Postgres 15 trở lên, dùng cho Supabase). Gồm 33 bảng và 42 khóa ngoại.
+File tạo bảng: [schema.sql](../../backend/app/adapters/schema.sql) (Postgres 15 trở lên, dùng cho Supabase). Gồm 34 bảng và 42 khóa ngoại.
 
 Đặt `DATABASE_URL` thì ứng dụng tự tạo schema này trong lần chạy đầu và dùng nó. Để trống thì chạy trên SQLite với cùng định nghĩa bảng trạng thái, không có khóa ngoại.
 
@@ -262,7 +262,7 @@ erDiagram
   }
 ```
 
-Sáu bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner_events` (tin từ đối tác), `ingest_issues` (dòng nguồn bị lỗi) không có khóa ngoại vì phải ghi được cả mã không tồn tại. `analysis` (số tổng hợp của shop), `demo_receipts` (giả lập cho demo) chỉ nối tới shop hoặc đơn. `once_marks` ghi những việc chỉ làm một lần, như nạp dữ liệu nguồn.
+Bảy bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner_events` (tin từ đối tác), `ingest_issues` (dòng nguồn bị lỗi) không có khóa ngoại vì phải ghi được cả mã không tồn tại. `analysis` (số tổng hợp của shop), `demo_receipts` (giả lập cho demo) chỉ nối tới shop hoặc đơn. `once_marks` ghi những việc chỉ làm một lần, như nạp dữ liệu nguồn. `feedback` là góp ý của người dùng thử, gửi được khi chưa đăng nhập.
 
 ## 5. Database tự chặn những gì
 

@@ -5,8 +5,11 @@ trượt validator thì → NEEDS_REVIEW (người xem thủ công). Không có 
 """
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import datetime
+from functools import partial
+from typing import Callable, Generator
 
 from .. import db
 from .. import events as ev
@@ -109,13 +112,49 @@ def allowed_numbers(pack: dict) -> tuple[set[int], set[str]]:
     return {a for a in amounts if a is not None}, dates
 
 
+Steps = Generator[Callable[[], object], object, dict]
+
+
+def drive(steps: Steps) -> dict:
+    """Chạy một quy trình có lời gọi AI, gọi AI ngay tại chỗ (script, test)."""
+    try:
+        call = next(steps)
+        while True:
+            try:
+                res = call()
+            except Exception as e:  # noqa: BLE001 - trả lỗi về đúng chỗ đang chờ để quy trình tự xử lý
+                call = steps.throw(e)
+            else:
+                call = steps.send(res)
+    except StopIteration as done:
+        return done.value
+
+
+async def adrive(steps: Steps) -> dict:
+    """Như drive(), nhưng chờ AI ở luồng phụ: máy chủ vẫn trả lời người khác. Đọc, ghi kho vẫn ở luồng chính."""
+    try:
+        call = next(steps)
+        while True:
+            try:
+                res = await asyncio.to_thread(call)
+            except Exception as e:  # noqa: BLE001
+                call = steps.throw(e)
+            else:
+                call = steps.send(res)
+    except StopIteration as done:
+        return done.value
+
+
 class AgentRunner:
     def __init__(self, conn, bus: ev.EventBus, gateway_for, root_codes: set[str]):
         self.conn, self.bus, self.gateway_for, self.root_codes = conn, bus, gateway_for, root_codes
 
-    def run(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
-            action: dict | None = None, simulate: str | None = None) -> dict:
-        """Chạy một agent cho một đơn. `action`: hành động ứng viên (chưa lưu) mà Advisor viết bản nháp cho;
+    def run(self, *args, **kw) -> dict:
+        return drive(self.steps(*args, **kw))
+
+    def steps(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
+              action: dict | None = None, simulate: str | None = None) -> Steps:
+        """Chạy một agent cho một đơn. Mỗi `yield` là một lời gọi AI, không đụng kho. `action`: hành động ứng viên (chưa lưu) mà Advisor viết bản nháp cho;
         `action_id`: hành động đã lưu. Không truyền gì thì Advisor viết giải thích chung cho ca."""
         spec = AGENTS[agent]
         scope = db.MerchantScope(self.conn, merchant_id)
@@ -147,7 +186,7 @@ class AgentRunner:
             for i in range(MAX_ATTEMPTS):
                 # Lần thử lại gửi kèm TÊN các kiểm tra bị trượt (không kèm output cũ hay dữ liệu) để model tự sửa.
                 attempt_pack = pack if i == 0 else pack | {"VALIDATION_FEEDBACK": feedback(vr)}
-                res = gateway.run(agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate))
+                res = yield partial(gateway.run, agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate))
                 vr = validate(spec, res.raw, vctx)
                 run.update(provider=res.provider, model=res.model, fields_sent=res.fields_sent, cache_key=res.cache_key)
                 run["attempts"].append(dict(attempt=i + 1, cached=res.cached, duration_ms=res.duration_ms,

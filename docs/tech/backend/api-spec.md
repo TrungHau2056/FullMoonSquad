@@ -82,7 +82,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 |---|---|---|---|
 | `GET /findings` | `view_orders` | `status?`, `priority?`, `limit`, `cursor` | `{data[finding rút gọn + status], next_cursor, limit}`, P0 lên đầu |
 | `GET /findings/{id}` | `view_orders` | `id` = `finding_id` hoặc `order_id` | Finding đầy đủ + `status` + `recommended_actions[]` (hành động rule đề xuất, chưa lưu) |
-| `POST /findings/{id}/draft` | `run_ai` (AI) hoặc `act` (lập tay) | `{action_type?, simulate?}` cho AI; `{manual:{action_type, amount_vnd, text}}` cho lập tay. Header `Idempotency-Key`. | `201 {action, ai_run, finding_status}`; hành động lưu ở `PROPOSED`. Nội dung AI không qua kiểm tra thì trả `422 ai_draft_unavailable`, không gọi được AI thì trả `503 ai_draft_unavailable`, cả hai kèm `ai_run_id` và không làm đổi trạng thái hay mức ưu tiên của ca. Ca `MATCHED`/`WAIT` trả `409 no_action_needed`. Đã có hành động cùng loại đang xử lý thì trả `409 duplicate_action`. |
+| `POST /findings/{id}/draft` | `run_ai` (AI) hoặc `act` (lập tay) | `{action_type?, simulate?}` cho AI; `{manual:{action_type, amount_vnd, text}}` cho lập tay; `{action_type, rule_text}` để lưu nguyên đề xuất của rule, không gọi AI (người lập là hệ thống, số tiền do rule định). Header `Idempotency-Key`. | `201 {action, ai_run, finding_status}`; hành động lưu ở `PROPOSED`. Nội dung AI không qua kiểm tra thì trả `422 ai_draft_unavailable`, không gọi được AI thì trả `503 ai_draft_unavailable`, cả hai kèm `ai_run_id` và không làm đổi trạng thái hay mức ưu tiên của ca. Ca `MATCHED`/`WAIT` trả `409 no_action_needed`. Đã có hành động cùng loại đang xử lý thì trả `409 duplicate_action`. |
 
 Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator chạy trước để gợi ý nguyên nhân (`draft.suggested_cause`). Người duyệt vẫn là người kết luận.
 
@@ -92,8 +92,8 @@ Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator ch
 |---|---|---|---|
 | `GET /actions` | `view_actions` | `status?`, `limit`, `cursor` | `{data[action + allowed_decisions + allowed_outcomes], next_cursor, limit}` |
 | `GET /actions/{id}` | `view_actions` | – | Hành động (mục 3.2) |
-| `POST /actions/{id}/approve` | `act` | `{approver_id, decision: approve / reject / request_info, comment}`. `comment` bắt buộc khi reject hoặc request_info. Header `Idempotency-Key`. Gọi một lần cho mỗi người duyệt. | Hành động sau quyết định |
-| `POST /actions/{id}/outcome` | `act` (owner, kế toán) | `{kind: executed / partner_reply / write_off, external_ref, note, reply?}`. Header `Idempotency-Key`. | `{action, write_off}` |
+| `POST /actions/{id}/approve` | `act` | `{approver_id, decision: approve / reject / request_info, comment, text?}`. `text` là lời nhắn gửi đối tác đã được người duyệt sửa. `comment` bắt buộc khi reject hoặc request_info. Header `Idempotency-Key`. Gọi một lần cho mỗi người duyệt. | Hành động sau quyết định |
+| `POST /actions/{id}/outcome` | `act` (owner, kế toán) | `{kind: executed / partner_reply / write_off, external_ref, note, reply?, amount_vnd?, remind_on?}`. `amount_vnd` không được quá số đã duyệt. Header `Idempotency-Key`. | `{action, write_off}` |
 
 Máy trạng thái (`approvals/fsm.py`):
 
@@ -153,10 +153,11 @@ Consent: `{consent_id, merchant_id, purpose, scope, granted_by, granted_at, expi
 | `GET /audit/verify` | `audit` | `{ok, checked, broken_at}` |
 | `POST /demo/audit/tamper` | `audit`, `DEMO_MODE=1` | Mô phỏng người có quyền DB sửa một dòng |
 | `POST /demo/receipts` | `act`, `DEMO_MODE=1` | `{order_id, kind: bank_credit / refund / journal, amount_vnd}`. Giả lập dữ liệu mới về và trả các hành động vừa đổi trạng thái |
+| `POST /demo/reset` | `act`, `DEMO_MODE=1` | Không có body. Xóa đề xuất, chữ ký, tiền giả lập và consent của shop để làm lại demo; giữ nguyên nhật ký. Trả `{merchant_id, removed_actions}` |
 | `GET /scenarios` | `view_orders` | So kết quả rule với `data/scenarios/kich_ban_kiem_thu.csv` |
 | `GET /dataset/root-causes` | không | Bảng tổng hợp toàn dataset của đội |
 
-Sự kiện audit: `FINDING_GENERATED, AI_DRAFT, AI_VALIDATION_FAILED, APPROVAL_REQUESTED, APPROVAL_COMPLETED, CONSENT_RECORDED, ACTION_STATUS_CHANGED, ACCESS_DENIED, REQUEST_REJECTED`.
+Sự kiện audit: `FINDING_GENERATED, AI_DRAFT, AI_VALIDATION_FAILED, APPROVAL_REQUESTED, APPROVAL_COMPLETED, CONSENT_RECORDED, ACTION_STATUS_CHANGED, ACCESS_DENIED, REQUEST_REJECTED, DEMO_RESET`. `ACTION_STATUS_CHANGED` kèm loại, số tiền và mã tham chiếu, nên đọc được cả khi đề xuất đã bị xóa.
 
 ## 3. Đối tượng
 

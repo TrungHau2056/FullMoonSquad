@@ -1,4 +1,4 @@
-"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql (33 bảng, có khóa ngoại).
+"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql (34 bảng, có khóa ngoại).
 
 - Trạng thái (đề xuất, lượt duyệt, consent, lượt chạy AI, hỏi đáp, khóa chống gửi trùng, tin đối tác, nhật ký): đọc và
   ghi thẳng ở Postgres.

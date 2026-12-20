@@ -22,7 +22,7 @@ CREATE INDEX IF NOT EXISTS ix_findings_merchant ON findings(merchant_id, order_i
 CREATE INDEX IF NOT EXISTS ix_findings_order ON findings(order_id);
 """
 STATE_TABLES = ("ai_runs", "actions", "action_approvals", "consents", "chat_turns", "partner_events", "idempotency",
-                "demo_receipts", "once_marks")
+                "demo_receipts", "once_marks", "feedback")
 SCHEMA_SQL = re.sub(r"--[^\n]*", "", (Path(__file__).parent / "adapters" / "schema.sql").read_text(encoding="utf-8"))
 # Bảng → {cột: kiểu}, theo đúng thứ tự trong file (bảng được trỏ tới đứng trước).
 COLUMNS: dict[str, dict[str, str]] = {
@@ -194,6 +194,26 @@ def demo_receipts(conn, merchant_id: str, order_id: str) -> list[dict]:
     return [dict(zip(cols, r)) for r in conn.execute(
         "SELECT seq, merchant_id, order_id, kind, amount_vnd, created_at, created_by FROM demo_receipts "
         "WHERE merchant_id = ? AND order_id = ? ORDER BY seq", (merchant_id, order_id))]
+
+
+def clear_demo(conn, merchant_id: str) -> int:
+    conn.execute("DELETE FROM action_approvals WHERE action_id IN (SELECT action_id FROM actions WHERE merchant_id = ?)",
+                 (merchant_id,))
+    n = conn.execute("SELECT COUNT(*) FROM actions WHERE merchant_id = ?", (merchant_id,)).fetchone()[0]
+    for table in ("actions", "demo_receipts", "consents"):
+        conn.execute(f"DELETE FROM {table} WHERE merchant_id = ?", (merchant_id,))
+    return n
+
+
+# ---------------------------------------------------------------- góp ý của người dùng thử
+def save_feedback(conn, f: dict) -> None:
+    conn.execute("INSERT INTO feedback (feedback_id, created_at, screen, shop, role, order_id, name, message) "
+                 "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", tuple(f[k] for k in (
+                     "feedback_id", "created_at", "screen", "shop", "role", "order_id", "name", "message")))
+
+
+def feedback_since(conn, at: str) -> int:
+    return conn.execute("SELECT COUNT(*) FROM feedback WHERE created_at >= ?", (at,)).fetchone()[0]
 
 
 # ---------------------------------------------------------------- Idempotency-Key (IETF draft-ietf-httpapi-idempotency-key-header)

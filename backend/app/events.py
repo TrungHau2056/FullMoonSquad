@@ -20,6 +20,7 @@ ACTION_STATUS_CHANGED = "ACTION_STATUS_CHANGED"
 ACCESS_DENIED = "ACCESS_DENIED"
 REQUEST_REJECTED = "REQUEST_REJECTED"  # đầu vào sai schema (422), vẫn ghi audit
 EXTERNAL_SUBMITTED = "EXTERNAL_SUBMITTED"
+DEMO_RESET = "DEMO_RESET"
 PARTNER_EVENT = "PARTNER_EVENT"  # tin từ ngân hàng, cổng, hãng giao
 
 Handler = Callable[[str, str, "str | None", "str | None", dict], None]

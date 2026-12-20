@@ -10,6 +10,7 @@ from datetime import datetime
 from .. import db
 from .. import events as ev
 from .. import repository as repo
+from ..agents.runner import Steps, drive
 from ..audit.log import VN_TZ
 from ..ingest.pii import redact
 from ..rules.context import REFUND_DONE, vnd
@@ -98,7 +99,10 @@ class ApprovalService:
             repo.save_action(self.conn, a)
             self.bus.publish(ev.ACTION_STATUS_CHANGED, actor=actor_id, merchant_id=a["merchant_id"],
                              subject_id=a["action_id"],
-                             payload=dict(event=event, before=before, after=a["status"], owner=a.get("owner")))
+                             payload=dict(event=event, before=before, after=a["status"], owner=a.get("owner"),
+                                          action_type=a["action_type"], label=a["label"], amount_vnd=a["amount_vnd"],
+                                          required_approvals=a["required_approvals"],
+                                          external_ref=(a.get("outcome") or {}).get("external_ref")))
 
     def _base(self, f: dict, rec: dict, source: str, maker: str, maker_info: dict) -> dict:
         return dict(
@@ -116,9 +120,15 @@ class ApprovalService:
     def recommendations(self, f: dict) -> list[dict]:
         return recommended_actions(f) if finding_status(f) in ("OPEN", "NEEDS_REVIEW", "DATA_MISSING") else []
 
-    def draft(self, merchant_id: str, finding_id: str, actor: Actor, *, action_type: str | None = None,
-              manual: dict | None = None, simulate: str | None = None) -> dict:
+    def draft(self, *args, **kw) -> dict:
+        return drive(self.draft_steps(*args, **kw))
+
+    def draft_steps(self, merchant_id: str, finding_id: str, actor: Actor, *, action_type: str | None = None,
+                    manual: dict | None = None, rule_text: str | None = None, simulate: str | None = None) -> Steps:
         """AI viết bản nháp cho hành động rule đề xuất, hoặc lưu hành động người tự viết. Kết quả: PROPOSED.
+
+        `rule_text` khác None: lưu nguyên đề xuất của rule (loại, số tiền do rule định), không gọi AI. Người lập là hệ thống,
+        nên kế toán duyệt lượt 1 được mà không phải tự duyệt việc mình lập.
 
         AI trượt kiểm tra hoặc không trả lời: không tạo hành động, trạng thái và ưu tiên của rule giữ nguyên.
         """
@@ -139,6 +149,13 @@ class ApprovalService:
             run, source, maker, info = None, "manual", actor.user_id, _stamp(actor)
             content = dict(draft=dict(text=redact(manual.get("text") or ""), evidence_refs=list(f["evidence_refs"]),
                                       written_by="human"))
+        elif rule_text is not None:
+            rec = next((r for r in recs if r["action_type"] == action_type), None)
+            if rec is None:
+                raise DomainError("no_recommendation", "Rule không đề xuất loại hành động này cho đơn.", 409)
+            run, source, maker = None, "system", SYSTEM_MAKER
+            info = dict(user_id=SYSTEM_MAKER, name="Rule engine", role="system", at=now(), requested_by=actor.user_id)
+            content = dict(draft=dict(text=redact(rule_text), evidence_refs=list(f["evidence_refs"]), written_by="rule"))
         else:
             if not recs:
                 raise DomainError("no_recommendation", "Rule chưa có hành động đề xuất cho ca này; hãy lập tay.", 409)
@@ -153,9 +170,9 @@ class ApprovalService:
                                    recheck_date=f.get("recheck_date"))
             inv = None
             if status == "NEEDS_REVIEW" or f.get("needs_ai"):  # chứng từ mâu thuẫn: Investigator gợi ý nguyên nhân trước
-                inv = self.runner.run("investigator", merchant_id, f["order_id"], actor.user_id, simulate=simulate)
-            run = self.runner.run("advisor", merchant_id, f["order_id"], actor.user_id, action=candidate,
-                                  simulate=simulate)
+                inv = yield from self.runner.steps("investigator", merchant_id, f["order_id"], actor.user_id, simulate=simulate)
+            run = yield from self.runner.steps("advisor", merchant_id, f["order_id"], actor.user_id, action=candidate,
+                                               simulate=simulate)
             if run["status"] != "VALID":
                 return dict(action=None, ai_run=run, investigation=inv, finding_status=status,
                             message="Chưa có bản nháp AI. Kết quả rule giữ nguyên; thử lại hoặc tự viết hành động.")
@@ -203,7 +220,8 @@ class ApprovalService:
             raise DomainError("duplicate_action", f"Ca này đã có hành động {dup['action_id']} cùng loại đang xử lý.")
 
     # ------------------------------------------------------------ sơ đồ 4: duyệt
-    def decide(self, merchant_id: str, action_id: str, actor: Actor, decision: str, comment: str = "") -> dict:
+    def decide(self, merchant_id: str, action_id: str, actor: Actor, decision: str, comment: str = "",
+               text: str | None = None) -> dict:
         """Đọc trạng thái, kiểm quyền và ghi nằm chung một giao dịch: hai người bấm cùng lúc thì người sau thấy kết quả
         của người trước và bị từ chối (wrong_state)."""
         denied = None
@@ -214,6 +232,8 @@ class ApprovalService:
             except DomainError as e:
                 denied = e
             else:
+                if decision == "approve" and text is not None and text != (a.get("draft") or {}).get("text"):
+                    a["draft"] = (a.get("draft") or {}) | dict(text=redact(text), edited_by=actor.user_id)
                 self._apply_decision(a, actor, lv, decision, comment)
         if denied:  # ghi ngoài giao dịch, vì lỗi ném ra trong giao dịch sẽ xóa luôn dòng nhật ký này
             self.bus.publish(ev.ACCESS_DENIED, actor=actor.user_id, merchant_id=merchant_id, subject_id=action_id,
@@ -265,19 +285,23 @@ class ApprovalService:
 
     # ------------------------------------------------------------ sơ đồ 5: làm ngoài app, theo dõi, đóng
     def outcome(self, merchant_id: str, action_id: str, actor: Actor, kind: str, *, note: str = "",
-                external_ref: str = "", reply: str | None = None) -> dict:
+                external_ref: str = "", reply: str | None = None, amount_vnd: int | None = None,
+                remind_on: str | None = None) -> dict:
         with db.transaction(self.conn):  # đọc trạng thái và ghi chung một giao dịch, như decide()
-            return self._outcome(merchant_id, action_id, actor, kind, note, external_ref, reply)
+            return self._outcome(merchant_id, action_id, actor, kind, note, external_ref, reply, amount_vnd, remind_on)
 
     def _outcome(self, merchant_id: str, action_id: str, actor: Actor, kind: str, note: str, external_ref: str,
-                 reply: str | None) -> dict:
+                 reply: str | None, amount_vnd: int | None, remind_on: str | None) -> dict:
         a = self.get(merchant_id, action_id)
         fsm.guard_outcome(a, actor, kind)
         before = a["status"]
         if kind == "executed":
             if not external_ref.strip():
                 raise DomainError("reference_required", "Nhập mã tham chiếu của việc đã làm ngoài app.", 422)
-            a["outcome"] = _stamp(actor, note) | dict(external_ref=redact(external_ref.strip()))
+            if amount_vnd is not None and amount_vnd > a["amount_vnd"]:
+                raise DomainError("amount_over_action", f"Số tiền đã làm không được quá {vnd(a['amount_vnd'])} đã duyệt.", 422)
+            a["outcome"] = _stamp(actor, note) | dict(external_ref=redact(external_ref.strip()), remind_on=remind_on,
+                                                       amount_vnd=a["amount_vnd"] if amount_vnd is None else amount_vnd)
             a["status"] = fsm.COMPLETED_EXTERNALLY
             self._save(a, actor.user_id, before, "executed")
             self.track(a, actor.user_id)
@@ -375,3 +399,11 @@ class ApprovalService:
                     changed.append(dict(action_id=a["action_id"], before=before, after=a["status"],
                                         recovered_vnd=a["recovered_vnd"]))
         return changed
+
+    def reset_demo(self, merchant_id: str, actor: Actor) -> int:
+        """Chỉ cho demo: xóa đề xuất, chữ ký, tiền giả lập và consent của một shop để làm lại từ đầu. Nhật ký giữ nguyên."""
+        with db.transaction(self.conn):
+            n = repo.clear_demo(self.conn, merchant_id)
+            self.bus.publish(ev.DEMO_RESET, actor=actor.user_id, merchant_id=merchant_id, subject_id=merchant_id,
+                             payload=dict(actions=n))
+        return n

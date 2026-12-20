@@ -18,11 +18,11 @@ needs_pg = pytest.mark.skipif(not URL, reason="chưa đặt TEST_DATABASE_URL")
 
 def test_every_state_table_goes_to_postgres_and_source_tables_stay_local():
     assert set(pg.TABLES) == {"actions", "action_approvals", "consents", "ai_runs", "demo_receipts", "idempotency", "partner_events",
-                              "chat_turns", "once_marks", "audit_log"}
+                              "chat_turns", "once_marks", "feedback", "audit_log"}
     assert pg._pg("SELECT details FROM actions WHERE a = ? AND b LIKE 'x%'") == "SELECT details FROM fms.actions WHERE a = %s AND b LIKE 'x%%'"
     for t in db.SOURCE_TABLES + db.REFERENCE_TABLES + ("findings", "analysis", "ingest_issues"):
         assert not pg._TABLE.search(f"SELECT * FROM {t}")
-    assert len(repo.COLUMNS) == 33 and "vault" not in repo.COLUMNS
+    assert len(repo.COLUMNS) == 34 and "vault" not in repo.COLUMNS
 
 
 @pytest.fixture()

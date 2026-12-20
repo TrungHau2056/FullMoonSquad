@@ -18,8 +18,8 @@
 
   const css = el("style");
   css.textContent = `
-.cb{position:fixed;right:24px;bottom:80px;z-index:4;display:flex;align-items:center;gap:8px;min-height:48px;padding:8px 18px 8px 14px;border:0;border-radius:24px;background:linear-gradient(90deg,#1b6aa0,var(--green-d));color:#fff;font-size:15px;font-weight:600;box-shadow:0 6px 18px rgba(20,60,50,.28)}
-.cb:hover{filter:brightness(.92)} .cb svg{width:26px;height:26px}
+.cb{position:fixed;right:24px;bottom:24px;z-index:6;display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:var(--green-d);color:#fff;box-shadow:0 6px 18px rgba(20,60,50,.28)}
+.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px}
 .cp{position:fixed;right:24px;bottom:24px;z-index:6;width:min(420px,calc(100vw - 48px));height:min(680px,calc(100vh - 48px));display:flex;flex-direction:column;background:#f5f7f8;border-radius:20px;box-shadow:0 20px 60px rgba(20,28,36,.32);overflow:hidden}
 .cp header{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 16px;color:#fff;background:linear-gradient(90deg,#1b6aa0,var(--green-d))}
 .cp-id{flex:1;min-width:0} .cp-id h2{font-size:16px;line-height:1.35} .cp-id span{display:block;font-size:13px;opacity:.92}
@@ -43,12 +43,14 @@
 .cp textarea{flex:1;min-width:0;resize:none;border:0;outline:0!important;background:none;padding:9px 10px;min-height:42px;max-height:120px;line-height:1.5}
 .cp-go{flex:none;display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:var(--green-d);color:#fff} .cp-go svg{width:20px;height:20px} .cp-go:hover{background:#00632c} .cp-go:disabled{background:#c3cbd1;cursor:default}
 .cp-f{padding:7px 18px 10px;font-size:13px;color:var(--sub);display:flex;justify-content:space-between;gap:10px}
-@media (max-width:860px){.cb{right:14px;bottom:140px}.cp{inset:0;width:auto;height:auto;border-radius:0}}
+@media (max-width:860px){.cb{right:14px;bottom:84px}.cp{inset:0;width:auto;height:auto;border-radius:0}}
 @media (prefers-reduced-motion:reduce){.cp-wait i,.cp-live .cp-a *::after{animation:none!important}}`;
   document.head.appendChild(css);
 
-  const btn = el("button", "cb", BOT + "Hỏi trợ lý AI"), box = el("section", "cp");
+  const btn = el("button", "cb", BOT), box = el("section", "cp");
   btn.type = "button";
+  btn.title = "Hỏi trợ lý AI";
+  btn.setAttribute("aria-label", "Hỏi trợ lý AI");
   box.hidden = true;
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-labelledby", "cp-t");

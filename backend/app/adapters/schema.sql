@@ -523,6 +523,17 @@ CREATE TABLE once_marks (                 -- việc chỉ làm một lần: nạ
   created_at  TIMESTAMPTZ NOT NULL
 );
 
+CREATE TABLE feedback (                   -- góp ý gửi từ nút Góp ý, không cần đăng nhập nên không có khóa ngoại
+  feedback_id  TEXT PRIMARY KEY,
+  created_at   TIMESTAMPTZ NOT NULL,
+  screen       TEXT NOT NULL,
+  shop         TEXT NOT NULL,
+  role         TEXT NOT NULL,
+  order_id     TEXT,
+  name         TEXT,
+  message      TEXT NOT NULL
+);
+
 CREATE TABLE ingest_issues (              -- dòng nguồn bị lỗi khi nạp, có thể mang mã không tồn tại
   issue_id      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   source_table  TEXT NOT NULL,

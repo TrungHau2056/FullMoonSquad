@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import inspect
 import json
 import re
 import uuid
 from datetime import datetime, timedelta
-from typing import Callable
+from typing import Awaitable, Callable
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
@@ -68,7 +69,7 @@ def _hash(method: str, path: str, body: bytes) -> str:
     return hashlib.sha256(method.encode() + b" " + path.encode() + b"\n" + body).hexdigest()
 
 
-async def idempotent(request: Request, conn, user_id: str, run: Callable[[], tuple[int, object]],
+async def idempotent(request: Request, conn, user_id: str, run: Callable[[], tuple[int, object] | Awaitable[tuple[int, object]]],
                      required: bool = True) -> JSONResponse:
     key = request.headers.get("idempotency-key")
     if not key:
@@ -98,7 +99,8 @@ async def idempotent(request: Request, conn, user_id: str, run: Callable[[], tup
         return JSONResponse(status_code=old["status"], content=old["response"], headers={"Idempotent-Replayed": "true"})
     done = False
     try:
-        status, body = run()
+        out = run()
+        status, body = await out if inspect.isawaitable(out) else out
         done = 200 <= status < 300
         if done:
             with db.transaction(conn):

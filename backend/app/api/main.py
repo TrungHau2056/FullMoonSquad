@@ -9,10 +9,11 @@ import asyncio
 import csv
 import logging
 import threading
+import uuid
 from time import perf_counter
 from pathlib import Path
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Path as PathParam, Query, Request, Security
@@ -27,14 +28,16 @@ from .. import repository as repo
 from .. import scenarios as scenarios_svc
 from .. import telemetry
 from ..adapters.llm.faulty import MODES as FAULT_MODES
+from ..agents.runner import adrive
 from ..agents.specs import AGENTS
 from ..approvals import consent as consent_svc
 from ..approvals.fsm import DomainError, PENDING_APPROVAL
 from ..approvals.service import finding_status
 from ..audit import log as audit
+from ..audit.log import VN_TZ
 from ..chat import service as chat_svc
 from ..chat import sources as chat_sources
-from ..ingest.pii import EMAIL_RE, PHONE_RE
+from ..ingest.pii import EMAIL_RE, PHONE_RE, redact
 from ..rules import calendar as cal
 from ..rules.channels import recommend
 from ..rules.evaluate import evaluate_merchant
@@ -126,7 +129,7 @@ async def _invalid_input(request: Request, e: RequestValidationError):
 
 # ------------------------------------------------------------------ middleware
 PUBLIC_PATHS = {f"{PREFIX}/auth/users", f"{PREFIX}/auth/login", f"{PREFIX}/system", f"{PREFIX}/dataset/root-causes",
-                f"{PREFIX}/docs", f"{PREFIX}/openapi.json", f"{PREFIX}/health"}
+                f"{PREFIX}/docs", f"{PREFIX}/openapi.json", f"{PREFIX}/health", "/api/feedback"}
 
 
 def _token(request: Request) -> str | None:
@@ -236,6 +239,7 @@ class DraftIn(BaseModel):
     model_config = _example()
     action_type: str | None = Field(default=None, max_length=40)
     manual: ManualActionIn | None = None
+    rule_text: str | None = Field(default=None, max_length=2000, description="Lưu đề xuất của rule cùng lời nhắn này, không gọi AI. Cần `action_type`.")
     simulate: str | None = None
 
 
@@ -243,7 +247,8 @@ class DecisionIn(BaseModel):
     model_config = _example(approver_id="u-018-acct", decision="approve", comment="Đã xem chứng từ")
     approver_id: str = Field(max_length=40)
     decision: Literal["approve", "reject", "request_info"]
-    comment: str = Field(default="", max_length=500)
+    comment: str = Field(default="", max_length=2000)
+    text: str | None = Field(default=None, max_length=2000, description="Lời nhắn gửi đối tác đã được người duyệt sửa lại")
 
 
 class OutcomeIn(BaseModel):
@@ -252,6 +257,8 @@ class OutcomeIn(BaseModel):
     external_ref: str = Field(default="", max_length=80)
     note: str = Field(default="", max_length=1000)
     reply: Literal["accepted", "partly_accepted", "refused", "pending"] | None = None
+    amount_vnd: int | None = Field(default=None, gt=0, le=10_000_000_000, description="Số tiền đã làm, bỏ trống là đủ số đã duyệt")
+    remind_on: date | None = Field(default=None, description="Ngày nhắc lại")
 
 
 class AIRunIn(BaseModel):
@@ -524,16 +531,19 @@ async def get_finding(finding_id: FindingId, request: Request, authorization=Dep
     429: RATE_LIMITED, 503: "Không gọi được model (`ai_draft_unavailable`)"}, idempotency=True))
 async def draft(finding_id: FindingId, body: DraftIn, request: Request, authorization=Depends(bearer),
                 xm=Depends(x_merchant)):
-    """AI viết bản nháp cho hành động rule đề xuất, hoặc lưu hành động người tự viết (`manual`). Lưu PROPOSED."""
-    p = gate().check(request, authorization, "run_ai" if body.manual is None else "act", x_merchant=xm)
+    """AI viết bản nháp cho hành động rule đề xuất; hoặc lưu nguyên đề xuất của rule (`rule_text`), hoặc hành động người tự
+    viết (`manual`). Lưu PROPOSED."""
+    by_ai = body.manual is None and body.rule_text is None
+    p = gate().check(request, authorization, "run_ai" if by_ai else "act", x_merchant=xm)
     if body.simulate and (not config.DEMO_MODE or body.simulate not in FAULT_MODES):
         raise ProblemError(422, "bad_request", "Chế độ mô phỏng không hợp lệ.")
     c = C()
     f = _check_order_access(c, p, request, finding_id)
 
-    def run():
-        res = c.approvals.draft(p.merchant_id, f["finding_id"], p.actor, action_type=body.action_type,
-                                manual=body.manual.model_dump() if body.manual else None, simulate=body.simulate)
+    async def run():
+        res = await adrive(c.approvals.draft_steps(
+            p.merchant_id, f["finding_id"], p.actor, action_type=body.action_type, rule_text=body.rule_text,
+            manual=body.manual.model_dump() if body.manual else None, simulate=body.simulate))
         if res["action"] is None:
             run_ = res["ai_run"]
             blocked = run_["status"] == "BLOCKED"
@@ -581,7 +591,7 @@ async def approve(action_id: ActionId, body: DecisionIn, request: Request, autho
         raise gate()._deny(403, "approver_mismatch", "approver_id phải là người đang đăng nhập.", p, request, p.merchant_id)
     return await idempotent(request, c.conn, p.user_id,
                             lambda: (200, c.approvals.decide(p.merchant_id, action_id, p.actor, body.decision,
-                                                             body.comment)))
+                                                             body.comment, body.text)))
 
 
 @r.post("/actions/{action_id}/outcome", **doc(APPROVAL, "Ghi kết quả đã làm ngoài app", {
@@ -597,7 +607,8 @@ async def outcome(action_id: ActionId, body: OutcomeIn, request: Request, author
     return await idempotent(request, c.conn, p.user_id,
                             lambda: (200, c.approvals.outcome(p.merchant_id, action_id, p.actor, body.kind,
                                                               note=body.note, external_ref=body.external_ref,
-                                                              reply=body.reply)))
+                                                              reply=body.reply, amount_vnd=body.amount_vnd,
+                                                              remind_on=body.remind_on and body.remind_on.isoformat())))
 
 
 # ------------------------------------------------------------------ AI (giải thích riêng, không tạo hành động)
@@ -611,7 +622,8 @@ async def run_agent(agent: Literal["investigator", "advisor"], body: AIRunIn, re
     _check_order_access(c, p, request, body.order_id)
     if body.action_id:
         _check_action_access(c, p, request, body.action_id)
-    return c.runner.run(agent, p.merchant_id, body.order_id, p.user_id, action_id=body.action_id, simulate=body.simulate)
+    return await adrive(c.runner.steps(agent, p.merchant_id, body.order_id, p.user_id, action_id=body.action_id,
+                                       simulate=body.simulate))
 
 
 # ------------------------------------------------------------------ hỏi đáp (chỉ đọc)
@@ -755,6 +767,14 @@ async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(
                 changed=c.approvals.add_receipt(p.merchant_id, body.order_id, body.kind, body.amount_vnd, p.actor))
 
 
+@r.post("/demo/reset", **doc(DEMO, "Làm lại demo của một shop từ đầu", {404: "Đang tắt `DEMO_MODE` (`not_found`)"}))
+async def demo_reset(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Xóa đề xuất, chữ ký duyệt, tiền giả lập và consent của shop. Không xóa nhật ký và kết quả đối soát."""
+    p = gate().check(request, authorization, "act", x_merchant=xm)
+    _demo_only()
+    return dict(merchant_id=p.merchant_id, removed_actions=C().approvals.reset_demo(p.merchant_id, p.actor))
+
+
 # ------------------------------------------------------------------ kịch bản kiểm thử (đáp án tính tay)
 @r.get("/scenarios", **doc(DEMO, "So rule với đáp án tính tay"))
 async def run_scenarios(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
@@ -805,6 +825,37 @@ async def ui_page():
 @app.get("/api-bridge.js", include_in_schema=False)
 async def ui_bridge():
     return Response((WEB_DIR / "api-bridge.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
+@app.get("/live.js", include_in_schema=False)
+async def ui_live():
+    return Response((WEB_DIR / "live.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
+class FeedbackIn(BaseModel):
+    screen: str = Field(max_length=20, pattern=r"^[a-z-]+$")
+    shop: str = Field(pattern=MERCHANT)
+    role: Literal["acc", "own", "rm"]
+    order: str | None = Field(default=None, pattern=ORDER)
+    name: str = Field(default="", max_length=60)
+    message: str = Field(min_length=3, max_length=2000)
+
+
+FEEDBACK_PER_DAY = 200  # đường vào không cần đăng nhập: chặn việc gửi đầy kho
+
+
+@app.post("/api/feedback", include_in_schema=False, status_code=201)
+async def feedback(body: FeedbackIn):
+    """Nút Góp ý của UI. Giữ đường dẫn mà app.js gọi."""
+    at, conn = datetime.now(VN_TZ), C().conn
+    with db.transaction(conn):
+        if repo.feedback_since(conn, at.replace(hour=0, minute=0, second=0, microsecond=0).isoformat()) >= FEEDBACK_PER_DAY:
+            raise ProblemError(429, "daily_limit", "Hôm nay đã nhận đủ góp ý, vui lòng gửi lại vào ngày mai.")
+        fid = f"FB-{uuid.uuid4().hex[:10]}"
+        repo.save_feedback(conn, dict(feedback_id=fid, created_at=at.isoformat(timespec="milliseconds"), screen=body.screen,
+                                      shop=body.shop, role=body.role, order_id=body.order, name=redact(body.name.strip()),
+                                      message=redact(body.message.strip())))
+    return dict(id=fid)
 
 
 @app.get("/chat.js", include_in_schema=False)

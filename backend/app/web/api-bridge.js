@@ -1,9 +1,8 @@
 /* Cầu nối UI của chị Quỳnh (ui/) với API v1. Không sửa file nào trong ui/.
    1. Trước khi app.js chạy: lấy mọi đơn của từng shop từ backend (GET /findings?detail=true) và ghi vào window.DATA.
       Đơn demo có sẵn trong data.js giữ lời mô tả, chỉ thay số; các đơn khác dựng từ kết quả rule.
-   2. Ẩn ô "Hỏi AI" có câu trả lời viết sẵn ở trang đơn, vì đã có khung hỏi đáp (chat.js).
-   3. Đề xuất ở màn Kênh bán lấy từ POST /channels/recommend, thay câu viết sẵn trong app.js.
-   4. Nạp chat.js: khung hỏi đáp về đơn hàng.
+   2. Đề xuất ở màn Kênh bán lấy từ POST /channels/recommend, thay câu viết sẵn trong app.js.
+   3. Nạp live.js (duyệt, ghi kết quả, nhật ký, chia sẻ doanh thu chạy thật) và chat.js (trợ lý AI).
    Nếu API lỗi, giao diện chạy tiếp bằng data.js như cũ. */
 "use strict";
 (() => {
@@ -22,16 +21,17 @@
     }
     return tokens[user];
   }
-  async function post(user, path, body) {
-    const r = await fetch(API + path, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: "Bearer " + (await token(user)), "Idempotency-Key": crypto.randomUUID() },
-      body: JSON.stringify(body || {}),
-    });
+  async function call(user, path, init, headers) {
+    const go = async () => fetch(API + path, { ...init, headers: { ...headers, Authorization: "Bearer " + (await token(user)) } });
+    let r = await go();
+    if (r.status === 401) { delete tokens[user]; r = await go(); } // phiên hết hạn sau 8 giờ: đăng nhập lại một lần
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
   }
+  const post = (user, path, body) => call(user, path, { method: "POST", body: JSON.stringify(body || {}) },
+    { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() });
 
   bridge.post = post;
+  bridge.get = (user, path) => call(user, path, {}, {});
   bridge.token = token;
 
   /* Tên và việc cần làm theo reference/root_causes.csv của BTC */
@@ -67,6 +67,18 @@
   const num = n => Math.abs(n).toLocaleString("en-US");
   const time = s => (s ? `${s.slice(11, 16)} ${dmy(s)}` : "");
 
+  const kindOf = type => KIND[type] || "claim";
+  /* Đề xuất của rule → thẻ việc cần làm của UI. Số người duyệt do backend quyết định. */
+  function toAct(a, i, p) {
+    const type = a.action_type, two = a.required_approvals > 1;
+    return { id: "A" + (i + 1), type, two, why: !two ? "đến 1,000,000 VND, không sửa sổ kế toán" : a.amount_vnd > 1e6 ? "trên 1,000,000 VND" : "áp dụng cho mọi lần sửa sổ hoặc gắn lại đơn",
+      kind: kindOf(type), name: a.label.replace(/\bprovider\b/g, p || "đối tác"), amt: a.amount_vnd,
+      to: type === "REFUND" || type === "COLLECT_BALANCE" ? "Khách hàng" : type === "CASH_SHORTAGE_REVIEW" ? "Cửa hàng"
+        : type === "LEDGER_FIX" ? "Sổ kế toán" : type === "LINK_CORRECTION" ? "Phần mềm bán hàng" : p,
+      note: a.recipient || "", msg: "" };
+  }
+  bridge.toAct = toAct;
+
   function toOrder(f, shop) {
     const p = PNAME[f.provider] || f.provider || "", state = STATE[f.status] || "issue", rc = f.root_cause_code;
     const net = f.entitled_net_vnd ?? f.contractual_net_vnd ?? null, due = dmy(f.expected_payout_date), age = f.days_overdue || 0;
@@ -91,12 +103,7 @@
     o.chain = refs.map(r => [STEP[r.split("-")[0]], r, "ok", ""]);
     if (state === "wait") o.chain.push([`${p} chuyển tiền`, "Chưa đến hạn", "wait", ""]);
     else if (o.exp > 0 && !refs.some(r => /^(STL|BNK)/.test(r))) o.chain.push([`${p} chuyển tiền`, "Chưa có", "miss", ""]);
-    o.acts = (f.recommended_actions || []).map((a, i) => ({
-      id: "A" + (i + 1), kind: KIND[a.action_type] || "claim", name: a.label.replace(/\bprovider\b/g, p || "đối tác"), amt: a.amount_vnd,
-      to: a.action_type === "REFUND" || a.action_type === "COLLECT_BALANCE" ? "Khách hàng" : a.action_type === "CASH_SHORTAGE_REVIEW" ? "Cửa hàng"
-        : a.action_type === "LEDGER_FIX" ? "Sổ kế toán" : a.action_type === "LINK_CORRECTION" ? "Phần mềm bán hàng" : p,
-      note: a.recipient || "", msg: "" }));
-    if (state === "issue" && !o.acts.length) o.acts = [{ id: "A1", kind: "book", name: "Kiểm tra và điều chỉnh sổ", amt: Math.abs(o.exp), to: "Sổ kế toán", note: "", msg: "" }];
+    o.acts = (f.recommended_actions || []).map((a, i) => toAct(a, i, p));
     return o;
   }
 
@@ -131,6 +138,11 @@
         set("net", f.entitled_net_vnd); set("got", f.received_vnd); set("exp", f.open_exposure_vnd);
         set("rc", f.root_cause_code); set("pr", f.priority); set("ct", f.contract_id);
         set("due", dmy(f.expected_payout_date)); set("grace", dmy(f.grace_end_date)); set("state", STATE[f.status]);
+        /* Giữ lời viết của UI, số tiền và số người duyệt theo rule; việc nào rule không đề xuất thì bỏ. */
+        o.acts = (o.acts || []).flatMap(a => {
+          const r = (f.recommended_actions || []).find(x => kindOf(x.action_type) === a.kind);
+          return r ? [{ ...toAct(r, 0, o.p), ...a, amt: r.amount_vnd }] : [];
+        });
       }
       D.cells = D.cells.filter(c => c.shop !== shop);
     });
@@ -146,11 +158,8 @@
   }
 
   function loadApp() {
-    if (bridge.ok) document.head.insertAdjacentHTML("beforeend", "<style>.card:has(> .asks) { display: none }</style>");
-    const s = document.createElement("script");
-    s.src = "app.js";
-    s.onload = () => { syncAdvice(); const c = document.createElement("script"); c.src = "chat.js"; document.body.appendChild(c); };
-    document.body.appendChild(s);
+    const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; document.body.appendChild(s); };
+    load("app.js", () => { if (!bridge.ok) return; syncAdvice(); load("live.js", () => load("chat.js")); });
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
