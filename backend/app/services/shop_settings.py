@@ -12,7 +12,7 @@ from .. import events as ev
 from .. import repository as repo
 from ..approvals.fsm import Actor, DomainError
 from ..approvals.service import now
-from ..ingest.pii import token_for
+from ..ingest.pii import EMAIL_RE, PHONE_RE, token_for
 
 STAFF_ROLES = {"accountant": "Kế toán", "approver2": "Người duyệt thay", "viewer": "Người xem"}
 
@@ -71,6 +71,12 @@ class ShopSettings:
 
     def invite(self, merchant_id: str, actor: Actor, name: str, contact: str, role: str) -> dict:
         contact = contact.strip().lower() if "@" in contact else "".join(ch for ch in contact if ch.isdigit())
+        if "@" not in contact:
+            contact = "0" + contact[2:] if contact.startswith("84") and len(contact) == 11 else contact  # +84 912… và 0912… là một người
+            if not (contact.startswith("0") and len(contact) in (10, 11)):
+                raise DomainError("contact_invalid", "Số điện thoại chưa đúng. Nhập dạng 0912345678.", 422)
+        if PHONE_RE.search(name) or EMAIL_RE.search(name):
+            raise DomainError("name_invalid", "Tên không được chứa số điện thoại hoặc email.", 422)
         with db.transaction(self.conn):
             staff, token = repo.shop_rows(self.conn, "staff_invitations", merchant_id), token_for(contact, "staff")
             if any(x["contact_token"] == token for x in staff):

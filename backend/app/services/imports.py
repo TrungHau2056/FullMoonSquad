@@ -111,27 +111,27 @@ class ImportService:
                    # ví dụ dòng đầu có dữ liệu: chữ trong file → giá trị sau khi chuẩn hóa
                    examples={f: next((dict(raw=redact(r[at[f]]), value=_value(kind, redact(r[at[f]]))) for _, r in rows if r[at[f]]), None)
                              for f, _, kind, _, _ in fields if f in at},
-                   rows_new=0, rows_duplicate=0, rows_error=0, rows_matched=0, date_from=None, date_to=None, records=[], problems=[], changes=[])
+                   rows_new=0, rows_duplicate=0, rows_error=0, rows_matched=0, rows_outgoing=0, date_from=None, date_to=None, records=[], problems=[], changes=[])
         if out["missing_fields"]:
             return out
-        records, problems = self._check(merchant_id, source, rows, at, fixes or {})
+        records, problems, outgoing = self._check(merchant_id, source, rows, at, fixes or {})
         count = Counter(p["status"] for p in problems)
         days = [r["record_date"] for r in records]
         out |= dict(rows_new=len(records), rows_duplicate=count["duplicate"], rows_error=count["error"],
                     rows_matched=sum(bool(r["order_id"]) for r in records), date_from=min(days, default=None), date_to=max(days, default=None),
-                    records=records, problems=problems)
+                    records=records, problems=problems, rows_outgoing=outgoing)
         if effect and source == "bank" and records:
             out["changes"] = self.fees.try_rows(merchant_id, records)
         return out
 
-    def _check(self, merchant_id: str, source: str, rows: list[tuple[int, list[str]]], at: dict[str, int], fixes: dict) -> tuple[list[dict], list[dict]]:
+    def _check(self, merchant_id: str, source: str, rows: list[tuple[int, list[str]]], at: dict[str, int], fixes: dict) -> tuple[list[dict], list[dict], int]:
         scope, fields = db.MerchantScope(self.conn, merchant_id), [f for f in TEMPLATES[source] if f[0] in at]
         known, orders = self._known(scope, merchant_id, source), self._order_keys(scope)
         # Giá trị từng dòng sau khi áp phần sửa tay; phần chữ được che thông tin cá nhân một lượt cho cả file.
         cells = [{f: (fixes.get(str(n), {}).get(f) or r[at[f]]).replace(SEP, " ").strip() for f, *_ in fields} for n, r in rows]
         wordy = [f for f, _, kind, _, _ in fields if kind == "text"]
         safe = iter(redact(SEP.join(c[f] for c in cells for f in wordy)).split(SEP)) if wordy else iter(())
-        records, problems, seen = [], [], set()
+        records, problems, seen, outgoing = [], [], set(), 0
         for (n, _), given in zip(rows, cells):
             keys = set(CODE_RE.findall(" ".join(v for f, v in given.items() if f in ("code", "order", "description")).upper()))
             given |= {f: next(safe) for f in wordy}
@@ -139,7 +139,7 @@ class ImportService:
             for f, label, kind, need, _ in fields:
                 values[f] = _value(kind, given[f]) if given[f] else None
                 if given[f] and values[f] is None:
-                    bad = bad or (f, f"{label} không đọc được: {redact(given[f][:40])}")
+                    bad = bad or (f, f"{label} không đọc được: {given[f][:40]}")
                 elif need and not given[f] and not (f == "money_in" and given.get("money_out")):
                     bad = bad or (f, f"Thiếu {label.lower()}")
             day, text = values.get("date"), given.get("description") or given.get("order") or ""
@@ -169,10 +169,15 @@ class ImportService:
                 continue
             seen.add(key)
             hits = {orders[k] for k in keys if k in orders}
+            # Tiền ra có nhắc mã đơn: có thể là hoàn khách, trả nhà cung cấp hoặc đối tác thu lại. Không đoán, không trừ vào đơn.
+            if source == "bank" and amount < 0 and hits:
+                outgoing += 1
+                hits = set()
             records.append(dict(merchant_id=merchant_id, source_type=source, row_key=key, line_no=n, order_id=hits.pop() if len(hits) == 1 else None,
                                 record_date=day, amount_vnd=amount, description=text[:300], fingerprint=mark, has_code=bool(code),
                                 values={k: v for k, v in values.items() if k not in ("description", "date", "code") and v not in (None, "")}))
-        return records, problems
+        hidden = redact(SEP.join(p["reason"] for p in problems)).split(SEP) if problems else []  # che một lượt, không che từng dòng
+        return records, [p | dict(reason=r) for p, r in zip(problems, hidden)], outgoing
 
     def _known(self, scope: db.MerchantScope, merchant_id: str, source: str) -> dict:
         """Bản ghi đã có. Mã → số tiền ("?" khi không so số tiền được). ("any", dấu): so cho dòng không có mã.
@@ -208,7 +213,7 @@ class ImportService:
 
     # ------------------------------------------------------------ xác nhận nhập
     def confirm(self, merchant_id: str, source: str, actor: Actor, name: str, raw: bytes, mapping: dict | None, fixes: dict | None) -> dict:
-        with self.fees.lock, db.transaction(self.conn):
+        with self.fees.lock, self.fees.dirty_on_error(merchant_id), db.transaction(self.conn):
             p = self.preview(merchant_id, source, name, raw, mapping, fixes, effect=False)
             if p["missing_fields"]:
                 raise DomainError("mapping_incomplete", f"Chưa ghép cột: {', '.join(p['missing_fields']).lower()}.", 422)

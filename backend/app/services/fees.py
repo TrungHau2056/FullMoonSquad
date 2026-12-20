@@ -11,7 +11,8 @@ from __future__ import annotations
 import json
 import threading
 import uuid
-from datetime import date
+from contextlib import contextmanager
+from datetime import date, timedelta
 
 from .. import config, db
 from .. import events as ev
@@ -27,24 +28,38 @@ def _dmy(iso: str) -> str:
     return f"{date.fromisoformat(iso):%d/%m/%Y}"
 
 
+_DAYS = [(cal.FIRST_DATE + timedelta(days=i)).isoformat() for i in range((cal.CUTOFF_DATE - cal.FIRST_DATE).days + 1)]
+
+
 def _latest(runs: list[dict], order: dict) -> list[str]:
     day = order["order_time"][:10]
     return next((r["fee_version_ids"] for r in runs if r["date_from"] <= day <= r["date_to"]), [])
 
 
 def applied_versions(conn, merchant_id: str) -> tuple[list[dict], list[dict]]:
-    """(các mức phí lần đối soát mới nhất đã dùng, các mức còn chờ xác nhận hoặc chờ đối soát lại)."""
-    last = max(repo.shop_rows(conn, "reconciliation_runs", merchant_id), key=lambda r: r["run_no"], default=None)
-    ids = set(last["fee_version_ids"]) if last else set()
+    """(các mức phí kết quả hiện tại đang dùng, các mức còn chờ xác nhận hoặc chờ đối soát lại).
+
+    Mỗi ngày theo lần đối soát mới nhất phủ ngày đó. Mức đã hủy còn tính là đang dùng khi còn ngày nào chưa đối soát lại;
+    mức đang hiệu lực chỉ tính là đã dùng khi mọi ngày trong thời hạn của nó đều đã đối soát lại."""
+    runs = sorted(repo.shop_rows(conn, "reconciliation_runs", merchant_id), key=lambda r: -r["run_no"])
+    by_day = {d: set(_latest(runs, dict(order_time=d))) for d in _DAYS}
+    last = set(runs[0]["fee_version_ids"]) if runs else set()
+
+    def used(v: dict) -> bool:
+        i, mine = v["fee_version_id"], [d for d in _DAYS if v["effective_from"] <= d <= (v["effective_to"] or d)]
+        return (any if v["voided_at"] else all)(i in by_day[d] for d in mine) if mine else i in last
     versions = repo.shop_rows(conn, "fee_versions", merchant_id)
-    return ([v for v in versions if v["fee_version_id"] in ids],
-            [v for v in versions if v["fee_version_id"] not in ids and not v["voided_at"]])
+    return [v for v in versions if used(v)], [v for v in versions if not used(v) and not v["voided_at"]]
 
 
-def effective_contracts(conn, merchant_id: str) -> tuple[list[dict], list[dict]]:
-    """Biểu phí đang dùng để tính, và các mức chưa dùng (cùng dạng). Cho trợ lý AI và phần chứng từ của đơn."""
+def effective_contracts(conn, merchant_id: str, order: dict | None = None) -> tuple[list[dict], list[dict]]:
+    """Biểu phí đang dùng để tính, và các mức chưa dùng (cùng dạng). `order`: đúng biểu phí đã dùng cho đơn đó."""
     base = db.MerchantScope(conn, merchant_id).table("merchant_provider_contracts")
     used, waiting = applied_versions(conn, merchant_id)
+    if order:
+        runs = sorted(repo.shop_rows(conn, "reconciliation_runs", merchant_id), key=lambda r: -r["run_no"])
+        ids = set(_latest(runs, order))
+        used = [v for v in repo.shop_rows(conn, "fee_versions", merchant_id) if v["fee_version_id"] in ids]
     return with_versions(base, used), [r for v in waiting for r in with_versions(base, [v]) if r.get("fee_version_id")]
 
 
@@ -86,6 +101,15 @@ class FeeService:
                 self._rebuild(merchant_id)
                 self._built[merchant_id] = latest
 
+    @contextmanager
+    def dirty_on_error(self, merchant_id: str):
+        """Giao dịch hỏng ở bất cứ bước nào (kể cả lúc lưu kho chung) thì lượt sau phải tính lại kết quả từ đầu."""
+        try:
+            yield
+        except BaseException:
+            self._built[merchant_id] = "dirty"
+            raise
+
     def _rebuild(self, merchant_id: str) -> None:
         fees, imported = self.fees_of(merchant_id), repo.imported_bank_rows(self.conn, merchant_id)
         with db.transaction(getattr(self.conn, "local", self.conn)):
@@ -122,6 +146,10 @@ class FeeService:
         if not base:
             raise DomainError("not_found", f"Shop không có hợp đồng {body['base_contract_id']}.", 404)
         start, end = body["effective_from"], body.get("effective_to")
+        if end and end >= "2100-01-01":  # 31/12/9999 là cách hay ghi cho "không có ngày kết thúc"
+            end = None
+        if start < "2000-01-01" or start >= "2100-01-01":
+            raise DomainError("date_range_invalid", "Ngày áp dụng không hợp lệ.", 422)
         if end and end < start:
             raise DomainError("date_range_invalid", "Ngày kết thúc phải sau ngày áp dụng.", 422)
         at = now()
@@ -172,10 +200,17 @@ class FeeService:
     def try_rows(self, merchant_id: str, rows: list[dict]) -> list[dict]:
         """Đơn nào đổi kết quả nếu nhập các dòng sao kê này. Không ghi gì."""
         before = {f["order_id"]: f for f in repo.findings(self.conn, merchant_id)}
-        _, findings = self._analyse(merchant_id, self.fees_of(merchant_id), extra=rows)
+        # Nhập xong là đối soát lại cả kỳ với mọi mức phí đã xác nhận, nên xem trước cũng phải tính như vậy.
+        versions = self._versions(merchant_id)
+        run = dict(date_from=cal.FIRST_DATE.isoformat(), date_to=cal.CUTOFF_DATE.isoformat(), fee_version_ids=self._active(versions))
+        _, findings = self._analyse(merchant_id, self.fees_of(merchant_id, run, versions), extra=rows)
         return [dict(order_id=f["order_id"], status_before=b["status"], status_after=f["status"], received_before_vnd=b["received_vnd"],
                      received_after_vnd=f["received_vnd"], missing_after_vnd=max(0, f["open_exposure_vnd"]))
-                for f in findings if (b := before[f["order_id"]])["received_vnd"] != f["received_vnd"]]
+                for f in findings if any((b := before[f["order_id"]])[k] != f[k] for k in ("received_vnd", "status", "open_exposure_vnd"))]
+
+    @staticmethod
+    def _active(versions: list[dict]) -> list[str]:
+        return [v["fee_version_id"] for v in versions if v["verified_at"] and not v["voided_at"]]
 
     def confirm(self, merchant_id: str, actor: Actor) -> dict:
         """Chủ shop xác nhận cả biểu phí: các mức đang chờ bắt đầu được dùng từ lần đối soát sau."""
@@ -215,11 +250,12 @@ class FeeService:
         if (date.fromisoformat(date_to) - date.fromisoformat(date_from)).days >= MAX_RUN_DAYS:
             raise DomainError("date_range_too_long", f"Mỗi lần đối soát tối đa {MAX_RUN_DAYS} ngày.", 422)
         started = now()
-        with self.lock:
+        with self.lock, self.dirty_on_error(merchant_id):
             self.refresh(merchant_id)
             with db.transaction(self.conn):
+                self.refresh(merchant_id)  # máy chủ khác có thể vừa đối soát xong trong lúc chờ khóa kho
                 versions = self._versions(merchant_id)
-                active = [v["fee_version_id"] for v in versions if v["verified_at"] and not v["voided_at"]]
+                active = self._active(versions)
                 r = dict(run_id=f"RUN-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, date_from=date_from, date_to=date_to,
                          scope=scope, fee_version_ids=active)
                 before = {f["order_id"]: f for f in repo.findings(self.conn, merchant_id) if date_from <= f["order_time"][:10] <= date_to}
@@ -231,12 +267,11 @@ class FeeService:
                 todo = set(before) if scope == "ALL" else open_ | changed
                 r |= dict(orders_total=len(before), orders_processed=len(todo), orders_skipped=len(before) - len(todo), orders_changed=len(changed),
                           orders_unmatched=len(open_), orders_fee_changed=len(changed - open_),
-                          need_action=sum(f["status"] not in ("MATCHED", "WAIT") for f in findings))
+                          need_action=sum(f["status"] not in ("MATCHED", "WAIT") for f in findings) - len(self.approvals.handled_orders(merchant_id, findings)))
                 if dry_run:
                     return r
                 if not todo and not trigger:
                     raise DomainError("nothing_to_run", "Không có đơn cần đối soát trong khoảng ngày này.", 409)
-                self._built.pop(merchant_id, None)  # ghi dở mà hỏng thì lượt sau tính lại từ đầu
                 last = self._runs(merchant_id)
                 r |= dict(status="DONE", progress_pct=100, trigger=trigger, run_no=last[0]["run_no"] + 1 if last else 1,
                           rule_version=config.RULE_VERSION, requested_by=actor.user_id, started_at=started, finished_at=now())
@@ -272,12 +307,12 @@ class FeeService:
 
     def reset_demo(self, merchant_id: str, actor: Actor) -> int:
         """Làm lại demo: bỏ đề xuất và cài đặt của shop, kết quả về như lúc chỉ có hợp đồng gốc. Trả về số đề xuất đã xóa."""
-        with self.lock, db.transaction(self.conn):
+        with self.lock, self.dirty_on_error(merchant_id), db.transaction(self.conn):
             removed = self.approvals.reset_demo(merchant_id, actor)
             had_runs = repo.latest_run_id(self.conn, merchant_id) is not None
-            self._built.pop(merchant_id, None)
             repo.clear_shop(self.conn, merchant_id)
             if had_runs:
                 self._rebuild(merchant_id)
                 self._mirror(merchant_id)
+            self._built[merchant_id] = None
         return removed

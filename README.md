@@ -41,7 +41,7 @@ Cần Python 3.11. Chạy từ thư mục gốc:
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-cd backend; ..\.venv\Scripts\python.exe -m pytest -q        # 401 test; phần Postgres tự bỏ qua nếu thiếu TEST_DATABASE_URL
+cd backend; ..\.venv\Scripts\python.exe -m pytest -q        # 440 test; phần Postgres tự bỏ qua nếu thiếu TEST_DATABASE_URL
 ..\.venv\Scripts\python.exe -m uvicorn app.api.main:app --port 8000
 ```
 

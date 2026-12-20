@@ -28,7 +28,7 @@ FREE_TEXT_COLUMNS: dict[str, tuple[str, ...]] = {
 # Nhánh +84 còn chặn chữ cái Latin đứng trước: mã đơn sàn dạng LZ848902612562 (dataset BTC) chứa "84" + 10 chữ số
 # và bị nhận nhầm là số điện thoại. Nhánh 0 giữ ranh giới hex cũ để "sdt0912345678" vẫn bị bắt.
 PHONE_RE = re.compile(r"(?<![0-9a-fA-F])(?<!PII-[A-Z][A-Z]-)(?:(?<![A-Za-z])\+?84[ .-]?|0)(?:\d[ .-]?){8,9}\d(?![0-9a-fA-F])")
-EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+")
+EMAIL_RE = re.compile(r"[\w.+-]{1,64}@[\w-]{1,255}\.[\w.]+")
 
 
 def token_for(value: str, kind: str) -> str:

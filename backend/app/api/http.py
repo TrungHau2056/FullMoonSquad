@@ -124,9 +124,12 @@ def _enc(key) -> str:
 
 def _dec(cursor: str):
     try:
-        return json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
-    except (ValueError, json.JSONDecodeError):
-        raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
+        key = json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
+        if isinstance(key, list):
+            return key
+    except (ValueError, RecursionError):
+        pass
+    raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
 
 
 def cursor_seq(cursor: str | None) -> int | None:
@@ -134,7 +137,7 @@ def cursor_seq(cursor: str | None) -> int | None:
     if not cursor:
         return None
     key = _dec(cursor)
-    if not (isinstance(key, list) and len(key) == 1 and type(key[0]) is int):
+    if not (isinstance(key, list) and len(key) == 1 and type(key[0]) is int and abs(key[0]) < 2**63):
         raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
     return -key[0]
 
@@ -144,7 +147,10 @@ def paginate(items: list[dict], sort_key: Callable[[dict], tuple], limit: int, c
     rows = sorted(items, key=sort_key)
     if cursor:
         after = tuple(_dec(cursor))
-        rows = [r for r in rows if tuple(sort_key(r)) > after]
+        try:
+            rows = [r for r in rows if tuple(sort_key(r)) > after]
+        except TypeError:  # khóa của danh sách khác
+            raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
     page = rows[:limit]
     nxt = _enc(list(sort_key(page[-1]))) if len(rows) > limit else None
     return dict(data=page, next_cursor=nxt, limit=limit)

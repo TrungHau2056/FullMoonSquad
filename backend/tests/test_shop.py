@@ -1,5 +1,6 @@
 """Biểu phí, đối soát lại, nhập file, nguồn dữ liệu, cài đặt và chấm AI. Chạy trên dataset BTC, kho riêng cho mỗi test."""
 import io
+import time
 import zipfile
 from datetime import date
 
@@ -7,12 +8,15 @@ import pytest
 
 from app import config, container, db
 from app import repository as repo
+from app.approvals import fsm
 from app.approvals.fsm import Actor, DomainError
 from app.approvals.service import finding_status
 from app.audit import log as audit
 from app.chat.tools import TOOLS, ToolContext
+from app.ingest.pii import redact
 from app.rules import calendar as cal
 from app.rules.imported import with_imports
+from app.rules.metrics import overview
 from app.services import file_reader as fr
 
 BTC = config.ROOT / "dataset" / "ai-merchant-revenue-assurance"
@@ -246,7 +250,7 @@ def test_excel_file():
         fr.read_table(_xlsx("<row/>").replace(b"<worksheet", b"<!DOCTYPE"))
 
 
-@pytest.mark.parametrize("text, n", [("1.845.614", 1845614), ("1,845,614.00", 1845614), ("1845614", 1845614), ("418.460 ₫", 418460), ("12.000 VNĐ", 12000),
+@pytest.mark.parametrize("text, n", [("1.845.614", 1845614), ("1,845,614.00", 1845614), ("1845614", 1845614), ("418.460 ₫", 418460), ("12.000 VNĐ", 12000), ("15.000-", -15000), ("0.500", None), ("9" * 20, None),
                                      ("-15.000", -15000), ("(15.000)", -15000), ("500", 500), ("1845614.00", 1845614), ("1.5", None), ("1.23.4", None),
                                      ("abc", None), ("1.234,56", None)])
 def test_money(text, n):
@@ -305,6 +309,232 @@ def test_assistant_prepares_a_task_but_never_saves_it(c):
     assert "found" in TOOLS["prepare_task"].run(ctx(), dict(order_id="ORD-00373"))  # đơn của shop khác
 
 
+# ------------------------------------------------------------------ đơn đã xử lý xong
+def counts(c):
+    fs = repo.findings(c.conn, M)
+    return overview(fs, c.approvals.handled_orders(M, fs))
+
+
+def test_finished_book_work_leaves_the_to_do_count(c):
+    before = counts(c)
+    f = next(x for x in repo.findings(c.conn, M) if x["order_id"] == "ORD-00315")
+    recs = c.approvals.recommendations(f)
+    assert before["handled"] == 0 and recs and all(r["action_type"] == "LEDGER_FIX" for r in recs)
+    a = c.approvals.draft(M, "FND-ORD-00315", ACCT, action_type="LEDGER_FIX", rule_text="Ghi sổ theo chứng từ")["action"]
+    c.approvals.decide(M, a["action_id"], ACCT, "approve", "Đã kiểm tra chứng từ")
+    c.approvals.decide(M, a["action_id"], OWNER, "approve", "Đồng ý")
+    assert counts(c) == before  # duyệt xong nhưng chưa ai ghi sổ: vẫn cần xử lý
+    with pytest.raises(DomainError) as e:
+        c.approvals.outcome(M, a["action_id"], ACCT, "executed", external_ref="BT-01", amount_vnd=1)
+    assert e.value.code == "amount_must_match"  # ghi thiếu tiền thì sổ vẫn lệch
+    c.approvals.outcome(M, a["action_id"], ACCT, "executed", note="Đã ghi sổ", external_ref="BT-01")
+    after = counts(c)
+    assert (after["handled"], after["need_action"], after["matched"]) == (1, before["need_action"] - 1, before["matched"])
+    ctx = ToolContext(c.conn, M, c.approvals)
+    s = TOOLS["shop_summary"].run(ctx, {})
+    assert (s["handled_count"], s["need_action_count"]) == (1, after["need_action"])
+    assert TOOLS["search_orders"].run(ctx, dict(status="can_xu_ly"))["order_count"] == after["need_action"]
+
+
+def test_money_collected_is_taken_off_the_missing_total(c):
+    before = counts(c)
+    a = c.approvals.draft(M, "FND-ORD-00047", ACCT, action_type="CLAIM_CARRIER", rule_text="Đòi tiền COD")["action"] | {}
+    row = repo.action(c.conn, M, a["action_id"]) | dict(recovered_vnd=200_000)
+    repo.save_action(c.conn, row)
+    fs = c.approvals.settled(M, repo.findings(c.conn, M))
+    assert next(f for f in fs if f["order_id"] == "ORD-00047")["open_exposure_vnd"] == 218_460
+    assert overview(fs)["missing_vnd"] == before["missing_vnd"] - 200_000
+    assert TOOLS["shop_summary"].run(ToolContext(c.conn, M, c.approvals), {})["total_missing_vnd"] == before["missing_vnd"] - 200_000
+    repo.save_action(c.conn, row | dict(recovered_vnd=500_000))  # thu quá số thiếu thì về 0, không thành tiền thừa
+    assert overview(c.approvals.settled(M, repo.findings(c.conn, M)))["missing_vnd"] == before["missing_vnd"] - 418_460
+
+
+# ------------------------------------------------------------------ tiền về qua sao kê nhập, khi đang đòi hoặc đang chờ ghi lỗ
+def _claim(c, sent=True):
+    a = c.approvals.draft(M, "FND-ORD-00047", ACCT, action_type="CLAIM_CARRIER", rule_text="Đòi tiền COD")["action"]
+    c.approvals.decide(M, a["action_id"], ACCT, "approve")
+    if sent:
+        c.approvals.outcome(M, a["action_id"], ACCT, "executed", external_ref="GUI-1")
+    return a["action_id"]
+
+
+def _bank(c, *lines):
+    return c.imports.confirm(M, "bank", ACCT, "a.csv", (HEAD + "\n".join(lines)).encode(), None, None)
+
+
+def test_imported_money_closes_the_claim_and_stops_the_write_off(c):
+    i = _claim(c)
+    w = c.approvals.outcome(M, i, ACCT, "write_off", note="Hãng không trả")["write_off"]
+    _bank(c, "01/12/2026,418.460,,JNT TRA COD ORD-00047,FT1")
+    a = repo.action(c.conn, M, i)
+    assert (a["status"], a["recovered_vnd"], a.get("written_off_vnd")) == ("CLOSED", 418460, None)
+    assert repo.action(c.conn, M, w["action_id"])["status"] == "CANCELLED"
+    assert [x["amount_vnd"] for x in repo.actions(c.conn, M, "ORD-00047") if x["action_type"] == "RECEIPT_ENTRY"] == [418460]
+    with pytest.raises(DomainError):
+        c.approvals.outcome(M, i, ACCT, "write_off", note="x")
+
+
+def test_partial_imported_money_is_counted_once(c):
+    before = counts(c)["missing_vnd"]
+    i = _claim(c)
+    _bank(c, "01/12/2026,200.000,,JNT TRA COD ORD-00047,FT1")
+    a = repo.action(c.conn, M, i)
+    assert (a["status"], a["recovered_vnd"]) == ("PARTLY_RECOVERED", 200000)
+    assert overview(c.approvals.settled(M, repo.findings(c.conn, M)))["missing_vnd"] == before - 200000
+    assert c.approvals.outcome(M, i, ACCT, "write_off", note="phần còn lại")["write_off"]["amount_vnd"] == 218460
+
+
+def test_money_before_the_claim_is_signed_lowers_the_claim_only(c):
+    a = c.approvals.draft(M, "FND-ORD-00047", ACCT, action_type="CLAIM_CARRIER", rule_text="Đòi tiền COD")["action"]
+    _bank(c, "01/12/2026,200.000,,JNT TRA COD ORD-00047,FT1")
+    c.approvals.decide(M, a["action_id"], ACCT, "approve")
+    c.approvals.outcome(M, a["action_id"], ACCT, "executed", external_ref="GUI-1")
+    a = repo.action(c.conn, M, a["action_id"])
+    assert (a["status"], a["amount_vnd"], a["recovered_vnd"]) == ("COMPLETED_EXTERNALLY", 218460, 0)
+
+
+def test_claim_not_sent_yet_is_lowered_by_a_partial_payment(c):
+    i = _claim(c, sent=False)
+    _bank(c, "01/12/2026,200.000,,JNT TRA COD ORD-00047,FT1")
+    a = repo.action(c.conn, M, i)
+    assert (a["status"], a["amount_vnd"], a["approval_1"]) == ("PROPOSED", 218460, None)
+    c.approvals.decide(M, i, ACCT, "approve")
+    c.approvals.outcome(M, i, ACCT, "executed", external_ref="GUI-1")
+    assert repo.action(c.conn, M, i)["recovered_vnd"] == 0
+
+
+def test_claim_not_sent_yet_is_dropped_when_the_money_arrives(c):
+    i = _claim(c, sent=False)
+    _bank(c, "01/12/2026,418.460,,JNT TRA COD ORD-00047,FT1")
+    assert repo.action(c.conn, M, i)["status"] == "CANCELLED"
+
+
+def test_write_off_cannot_be_signed_after_the_money_arrived(c):
+    i = _claim(c)
+    w = c.approvals.outcome(M, i, ACCT, "write_off", note="Hãng không trả")["write_off"]["action_id"]
+    c.approvals.add_receipt(M, "ORD-00047", "bank_credit", 418460, ACCT)
+    with pytest.raises(DomainError):
+        c.approvals.decide(M, w, ACCT, "approve")
+    assert repo.action(c.conn, M, i)["status"] == "CLOSED" and repo.action(c.conn, M, w)["status"] == "CANCELLED"
+
+
+def test_outgoing_money_is_reported_not_guessed(c):
+    _bank(c, "01/12/2026,418.460,,JNT TRA COD ORD-00047,FT1")
+    p = c.imports.preview(M, "bank", "a.csv", (HEAD + "02/12/2026,,418.460,Hoan lai ORD-00047,FT2\n").encode())
+    assert (p["rows_new"], p["rows_matched"], p["rows_outgoing"], p["changes"]) == (1, 0, 1, [])
+
+
+# ------------------------------------------------------------------ mức phí: loại thẻ, xem trước, mức đang dùng
+def test_new_international_fee_is_compared_with_the_international_fee(c):
+    fee(c, contract="CTR-0207", percent_bps=250, effective_from="2026-09-01")
+    c.fees.run(M, ACCT, FIRST, LAST, scope="ALL")
+    assert [order(c, o)["open_exposure_vnd"] for o in ("ORD-01560", "ORD-01956")] == [703, 1025]
+
+
+def test_import_preview_includes_fees_waiting_for_the_rerun(c):
+    fee(c, contract="CTR-0206", percent_bps=226, effective_from="2026-09-01")
+    raw = (HEAD + "01/12/2026,5.000,,tien la,K1\n").encode()
+    n = len(c.imports.preview(M, "bank", "a.csv", raw)["changes"])
+    assert n == c.imports.confirm(M, "bank", ACCT, "a.csv", raw, None, None)["run"]["orders_changed"] > 0
+
+
+def test_fee_is_in_use_only_when_every_day_was_rerun(c):
+    applied = lambda: [v["applied"] for s in c.fees.schedule(M) for v in s["versions"]]  # noqa: E731
+    v = fee(c, effective_from="2026-09-01")
+    c.fees.run(M, ACCT, "2026-09-01", "2026-09-10", scope="ALL")
+    assert applied() == [False]
+    c.fees.run(M, ACCT, FIRST, LAST)
+    assert applied() == [True]
+    c.fees.void(M, v["fee_version_id"], OWNER, "nhầm")
+    c.fees.run(M, ACCT, "2026-09-01", "2026-09-10", scope="ALL")
+    assert applied() == [True]  # các ngày sau 10/09 vẫn đang tính theo mức này
+    c.fees.run(M, ACCT, FIRST, LAST)
+    assert applied() == [False]
+
+
+def test_far_end_date_means_no_end(c):
+    assert fee(c, effective_to="9999-12-31")["effective_to"] is None
+    with pytest.raises(DomainError):
+        fee(c, effective_from="0001-01-01")
+
+
+def test_failed_commit_forces_a_rebuild(c, monkeypatch):
+    c.fees.refresh(M)
+    fee(c, contract="CTR-0206", percent_bps=226, effective_from="2026-09-01")
+    with monkeypatch.context() as mp:
+        mp.setattr(c.fees.bus, "publish", lambda *a, **k: 1 / 0)
+        with pytest.raises(ZeroDivisionError):
+            c.fees.run(M, ACCT, FIRST, LAST)
+    assert c.fees._built[M] == "dirty"
+    c.fees.refresh(M)
+    assert order(c, "ORD-00519")["status"] == "MATCHED"
+
+
+# ------------------------------------------------------------------ file khó đọc
+def test_a_file_full_of_bad_rows_is_still_fast(c):
+    start = time.perf_counter()
+    p = c.imports.preview(M, "bank", "a.csv", (HEAD + "".join(f"35/12/2026,{i}000,,noi dung 0912345678 {i},\n" for i in range(1, 5001))).encode())
+    assert p["rows_error"] == 5000 and "0912345678" not in str(p["problems"][:50])
+    c.imports.preview(M, "bank", "a.csv", (HEAD + f"01/12/2026,5000,,{'a' * 100_000},K\n").encode())
+    redact("a" * 100_000)
+    assert time.perf_counter() - start < 8
+
+
+def test_two_columns_with_one_name_can_both_be_chosen(c):
+    p = c.imports.preview(M, "bank", "a.csv", "Ngày giao dịch,Số tiền vào,Số tiền vào,Nội dung\n01/12/2026,,5.000,x\n".encode())
+    assert p["columns"][1:3] == ["Số tiền vào", "Số tiền vào (2)"]
+
+
+def _book(cell="<c><v>123.456</v></c>", **files):
+    buf = io.BytesIO()
+    ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"'
+    row = lambda *c_: "<row>" + "".join(c_) + "</row>"  # noqa: E731
+    text = lambda x: f'<c t="inlineStr"><is><t>{x}</t></is></c>'  # noqa: E731
+    sheet = lambda name: f"<worksheet {ns}><sheetData>{row(text(name))}{row(cell)}</sheetData></worksheet>"  # noqa: E731
+    with zipfile.ZipFile(buf, "w") as z:
+        z.writestr("xl/worksheets/sheet1.xml", sheet("an"))
+        z.writestr("xl/worksheets/sheet2.xml", sheet("hien"))
+        z.writestr("xl/workbook.xml", f'<workbook {ns} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>'
+                   '<sheet name="a" state="hidden" r:id="r1"/><sheet name="b" r:id="r2"/></sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+                   '<Relationship Id="r1" Target="worksheets/sheet1.xml"/><Relationship Id="r2" Target="/xl/worksheets/sheet2.xml"/></Relationships>')
+        for k, v in files.items():
+            z.writestr("xl/" + k, v)
+    return buf.getvalue()
+
+
+def test_excel_reads_the_visible_sheet_and_never_misreads_decimals():
+    head, rows = fr.read_table(_book())
+    assert head == ["hien"] and fr.to_money(rows[0][1][0]) is None  # 123.456 trong ô số là số lẻ, không phải 123 nghìn
+    assert fr.to_money(fr.read_table(_book("<c><v>1.5E+6</v></c>"))[1][0][1][0]) == 1500000
+
+
+def test_damaged_excel_says_so():
+    raw = bytearray(_book(**{"sharedStrings.xml": "x"}))
+    for bad in (bytes(raw[:-30]), _book(**{"sharedStrings.xml": b"<?xml version='1.0' encoding='bogus'?><a/>"})):
+        with pytest.raises(DomainError):
+            fr.read_table(bad)
+
+
+def test_contacts_written_two_ways_are_one_person(c):
+    c.settings.invite(M, OWNER, "Minh Anh", "0912345678", "accountant")
+    for name, contact, code in (("Minh Anh", "+84 912 345 678", "already_invited"), ("Minh Anh", "1         ", "contact_invalid"),
+                                ("An 0987654321", "0912345679", "name_invalid")):
+        with pytest.raises(DomainError) as e:
+            c.settings.invite(M, OWNER, name, contact, "accountant")
+        assert e.value.code == code
+
+
+def test_rejected_or_partner_work_still_counts(c):
+    before = counts(c)
+    a = c.approvals.draft(M, "FND-ORD-00047", ACCT, action_type="CLAIM_CARRIER", rule_text="Đòi tiền COD")["action"]
+    c.approvals.decide(M, a["action_id"], OWNER, "reject", "Chưa đủ chứng từ")
+    assert counts(c) == before  # từ chối không phải là xử lý xong
+    fs = repo.findings(c.conn, M)
+    sent = dict(status="COMPLETED_EXTERNALLY", action_type="CLAIM_CARRIER", order_id="ORD-00047")
+    assert not fsm.finished(sent) and fsm.finished(sent | dict(action_type="LEDGER_FIX")) and len(fs) == before["orders"]
+
+
 # ------------------------------------------------------------------ chỉ đơn bán online
 def test_online_only_hides_counter_and_cash_orders(c, monkeypatch):
     every = {m: len(repo.findings(c.conn, m)) for m in (M, OTHER, "MCH-015")}
@@ -326,7 +556,7 @@ def test_api_overview_filters_upload_and_rights(client, login):
     own, acct, appr = login("u-018-owner"), login("u-018-acct"), login("u-018-appr2")
     all_ = client.get("/api/v1/overview", headers=own).json()
     web = client.get("/api/v1/overview?channel=WEB", headers=own).json()
-    assert all_["orders"] == all_["matched"] + all_["waiting"] + all_["need_action"] and web["orders"] <= all_["orders"]
+    assert all_["orders"] == all_["matched"] + all_["waiting"] + all_["handled"] + all_["need_action"] and web["orders"] <= all_["orders"]
     rows = client.get("/api/v1/findings?channel=WEB&date_from=2026-09-01&date_to=2026-12-02&limit=200", headers=own).json()["data"]
     assert len(rows) == client.get("/api/v1/overview?channel=WEB&date_from=2026-09-01&date_to=2026-12-02", headers=own).json()["orders"]
     import base64

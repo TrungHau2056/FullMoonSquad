@@ -16,7 +16,7 @@ from datetime import date, datetime
 
 from . import calendar as cal
 from .channels import PROVIDER_NAMES
-from .fees import fee_text, with_versions
+from .fees import fee_text, scope_of, with_versions
 from .money import NetBreakdown, bps, contractual_net
 
 
@@ -189,10 +189,14 @@ class MerchantBook:
             self._by_fees[key] = with_versions(self.data["merchant_provider_contracts"], versions)
         self.contracts = self._by_fees[key]
 
-    def contracts_for(self, provider: str, d: date, method: str | None = None) -> list[dict]:
+    def base_contracts_for(self, provider: str, d: date) -> list[dict]:
+        """Như contracts_for nhưng theo hợp đồng gốc, chưa áp mức phí shop nhập."""
+        return self.contracts_for(provider, d, rows=self.data["merchant_provider_contracts"])
+
+    def contracts_for(self, provider: str, d: date, method: str | None = None, rows: list[dict] | None = None) -> list[dict]:
         """Hợp đồng hiệu lực tại ngày d. Hợp đồng thiếu effective_from bị bỏ (không đoán ngày hiệu lực)."""
         iso = d.isoformat()
-        return [c for c in self.contracts
+        return [c for c in (self.contracts if rows is None else rows)
                 if c["provider"] == provider and (not method or not s(c.get("method")) or c["method"] == method)
                 and s(c["effective_from"]) and c["effective_from"] <= iso
                 and (not s(c["effective_to"]) or iso <= c["effective_to"])]
@@ -246,6 +250,11 @@ def pick_contract(book: MerchantBook, o: dict, d: date, line_fee: int | None):
             nb = _net_for(o, c)
             if nb.processing_fee + nb.commission + nb.withholding == line_fee:
                 return c, nb, f"{RAIL_NAMES.get(s(c['rail']), s(c['rail']))}, khớp phí đã trừ", None
+        # Shop đã nhập mức mới mà đối tác còn trừ mức cũ: nhận loại thẻ theo hợp đồng gốc rồi so với mức mới của đúng loại đó.
+        for b in book.base_contracts_for(o["provider"], d):
+            nb = _net_for(o, b)
+            if nb.processing_fee + nb.commission + nb.withholding == line_fee and (c := next((c for c in cands if scope_of(c) == scope_of(b)), None)):
+                return c, _net_for(o, c), f"{RAIL_NAMES.get(s(c['rail']), s(c['rail']))}, theo mức phí cũ đối tác đang trừ", None
     c = next((c for c in cands if s(c["rail"]) == "domestic"), None)
     if c is None:
         # Nhiều hợp đồng cùng hiệu lực, không có rail nội địa để mặc định: không đoán.

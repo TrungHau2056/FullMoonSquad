@@ -71,7 +71,9 @@ def revoke(conn, bus: ev.EventBus, merchant_id: str, consent_id: str, actor: Act
             # Giữ nguyên thời điểm thu hồi đầu tiên; không ghi đè bản ghi consent.
             raise DomainError("wrong_state", "Consent này đã bị thu hồi trước đó.", 409)
         c["revoked_at"] = _now().isoformat(timespec="seconds")
-        repo.save_consent(conn, c)
+        for x in repo.consents(conn, merchant_id):  # bấm đồng ý nhiều lần thì có nhiều bản: thu hồi là thu hồi cả mục đích
+            if x["purpose"] == c["purpose"] and not x.get("revoked_at"):
+                repo.save_consent(conn, x | dict(revoked_at=c["revoked_at"]))
         bus.publish(ev.CONSENT_RECORDED, actor=actor.user_id, merchant_id=merchant_id, subject_id=consent_id,
                     payload=dict(purpose=c["purpose"], state="revoked"))
     return c

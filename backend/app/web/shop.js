@@ -3,6 +3,7 @@
    Không tính toán gì ở đây: số đơn bị ảnh hưởng, dòng trùng, dòng lỗi và kết quả đối soát đều do backend trả về. */
 "use strict";
 (() => {
+  if (!window.LIVE) return; // chưa có database chung: live.js để app.js chạy tạm trong trình duyệt
   const bridge = window.API_BRIDGE, L = window.LIVE;
   const API_KEY = { market: "marketplace" }, UI_KEY = { marketplace: "market" };
   const toApi = k => API_KEY[k] || k, toUi = k => UI_KEY[k] || k;
@@ -35,19 +36,21 @@
 
   /* ---------- đọc cài đặt đã lưu vào trạng thái của app.js ---------- */
   const SHOP = (window.SHOP = { fill });
-  function fill(shop, { settings, contracts, sources }) {
-    if (!settings) return;
+  const paused = {}; // shop → nguồn đang tạm dừng hoặc đã ngắt
+  function fill(shop, d) {
+    if (!d || !d.settings) return;
+    const { settings, sources } = d;
     S.lim[shop] = settings.approval.single_approver_limit_vnd;
     S.mem[shop] = settings.staff;
     S.newch[shop] = settings.channels.map(c => ({ c: CHANNEL[c.channel] || c.channel, s: FEED[c.data_source] }));
     const ok = settings.setup && settings.setup.fee_confirmed_at;
     S.feeok[shop] = ok ? dmy(ok.slice(0, 10)) : "";
-    S.off[shop] = {}; S.sync[shop] = {}; S.fresh[shop] = {};
+    S.off[shop] = {}; paused[shop] = {}; S.sync[shop] = {}; S.fresh[shop] = {}; // S.off để trống: tạm dừng chỉ ngừng lấy dữ liệu mới, đơn đã đối soát vẫn còn
     for (const s of sources) if (s.imports[0]) S.fresh[shop][toUi(s.source_type)] = stamp(s.imports[0].created_at);
     const on = {}, by = {};
     for (const s of settings.sources) {
       const k = toUi(s.source_type);
-      if (s.status !== "ACTIVE") S.off[shop][k] = true;
+      if (s.status !== "ACTIVE") paused[shop][k] = s.status;
       if (s.last_synced_at) S.sync[shop][k] = stamp(s.last_synced_at);
       if (s.status === "DISCONNECTED") continue;
       on[k] = s.status === "ACTIVE";
@@ -66,8 +69,9 @@
       const b = get("form>.btn"), err = get(".err");
       b.disabled = true;
       err.classList.add("busy");
-      send(q).then(async say => { sheet.close(); await L.after(say); },
-        e => { b.disabled = false; err.classList.remove("busy"); err.textContent = e.message; });
+      const here = () => sheet.open && b.isConnected; // người dùng có thể đã đóng hộp này hoặc mở hộp khác trong lúc chờ
+      send(q).then(async say => { if (here()) sheet.close(); await L.after(say); },
+        e => { if (!here()) return L.toast(L.money(e.message)); b.disabled = false; err.classList.remove("busy"); err.textContent = L.money(e.message); });
       return "Đang lưu…";
     });
   }
@@ -122,6 +126,7 @@
     const go = document.querySelector('[data-do="first"]');
     go.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang đối soát…';
     const shop = S.shop, lo = iso(D.shops[shop].from), hi = iso(D.cutoff), u = L.uid("own", shop);
+    L.hold(); // khóa đổi shop từ lúc hoạt ảnh bắt đầu
     run(() => L.commit(() => {}, async () => {
       const gone = data().settings.sources.filter(s => s.status === "DISCONNECTED");
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
@@ -140,15 +145,14 @@
     const u = used(), n = u.filter(k => S.on[k] && how(k)).length;
     const list = [["src", "Kết nối nguồn dữ liệu thật", `Đã kết nối ${n}/${u.length} nguồn, còn lại dùng dữ liệu mẫu.`, n === u.length, "Kết nối dữ liệu"],
       ["fee", "Kiểm tra biểu phí đối tác", "Đối chiếu với hợp đồng.", !!S.feeok[S.shop], "Xem biểu phí"],
-      ["noti", "Nhận thông báo qua Zalo", "Tóm tắt hằng ngày, cảnh báo quá hạn.", !!notiOf().zalo, "Cài thông báo"],
-      ["security", "Bật xác thực 2 bước", "Mã OTP khi đăng nhập thiết bị mới.", !!S.mfa.own, "Bật xác thực"]];
+      ["mem", "Mời nhân viên", "Kế toán lập yêu cầu, chủ shop duyệt.", (S.mem[S.shop] || []).length > 0, "Mời nhân viên"]];
     const done = list.filter(x => x[3]).length; if (done === list.length) return "";
     const cur = list.find(x => x[0] === S.ck && !x[3]) || list.find(x => !x[3]), shut = !S.ckshut[S.shop];
     return `<section class="card ck"><button class="ckh" data-do="ckfold" aria-expanded="${!shut}"><span><b>Việc nên làm tiếp</b><small>Đã xong ${done}/${list.length}</small></span>${ic(shut ? "go" : "back", 18)}</button>
       <div class="ckbar"><i style="width:${done / list.length * 100}%"></i></div>
       ${shut ? "" : `<ol class="cklist">${list.map(([k, h, d, ok, b]) => `<li class="${ok ? "y" : ""}${k === cur[0] ? " open" : ""}"><button class="cki" data-do="ckopen" data-k="${k}" ${ok ? "disabled" : ""}><i>${ok ? ic("ok", 13, 3) : ""}</i><span>${h}</span></button>${k === cur[0] ? `<div class="ckd"><p class="sub small">${d}</p><button class="btn p sm" data-do="ckgo" data-k="${k}">${b}</button></div>` : ""}</li>`).join("")}</ol>`}</section>`;
   };
-  CMD.ckgo = el => { const k = el.dataset.k; if (k === "src") return open_("#/ket-noi"); if (k === "fee") { S.kt = "phi"; return open_("#/kenh"); } S.st = k; open_("#/cai-dat"); };
+  CMD.ckgo = el => { const k = el.dataset.k; if (k === "src") return open_("#/ket-noi"); if (k === "fee") { S.kt = "phi"; return open_("#/kenh"); } S.sy = "mem"; open_("#/he-thong"); };
 
   /* ---------- cửa sổ kết nối API: nhiều đối tác cho mỗi nguồn, giữ nguyên vị trí đang xem ---------- */
   window.apiWin = focus => {
@@ -213,6 +217,18 @@
     sheet.querySelectorAll("[data-us]").forEach(b => { b.onclick = () => syncNow(b.dataset.us); });
     if (!sheet.open) sheet.showModal();
   };
+  /* thẻ nguồn của app.js đọc S.off; cho nó thấy trạng thái tạm dừng chỉ trong lúc vẽ thẻ */
+  const srcRow0 = srcRow;
+  window.srcRow = (k, mine_) => {
+    const st = (paused[S.shop] || {})[k];
+    S.off[S.shop] = paused[S.shop] || {};
+    try {
+      const h = srcRow0(k, mine_).replace("Không đối soát đơn từ nguồn này", "Không lấy dữ liệu mới. Kết quả đã đối soát vẫn giữ").replace("Chưa đối soát đơn từ nguồn này", "Không lấy dữ liệu mới");
+      if (st !== "PAUSED" || how(k)) return h;
+      return h.replace("Chưa kết nối</span>", "Tạm dừng</span>") // đang dùng dữ liệu mẫu thì cũng phải bật lại được
+        .replace('<div class="srcact">', `<div class="srcact"><button class="btn sm" data-do="resume" data-s="${k}">Bật lại</button>`);
+    } finally { S.off[S.shop] = {}; }
+  };
   const connView0 = connView;
   window.connView = () => {
     const rows = (data().sources || []).flatMap(s => s.imports).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
@@ -234,12 +250,15 @@
     const work = async (fn, label) => {
       if (W.busy) return;
       W.busy = true;
+      const mark = get(".wz");
+      sheet.querySelectorAll("[data-m], [data-bk]").forEach(x => { x.disabled = true; }); // chọn tiếp cột khác lúc này sẽ bị ghi đè
       const b = get("[data-nx]"); if (b) { b.disabled = true; b.textContent = label; }
       let bad = "";
-      try { await fn(); } catch (e) { bad = e.message; }
+      try { await fn(); } catch (e) { bad = L.money(e.message); }
       W.busy = false;
-      if (!sheet.open) return;
-      if (W.done) { const say = W.done; sheet.close(); return L.after(say); }
+      const here = sheet.open && sheet.contains(mark);
+      if (W.done) { if (here) sheet.close(); return L.after(W.done); }
+      if (!here) return bad ? L.toast(bad) : undefined;
       draw();
       if (bad) { const p = get(".err"); p.textContent = bad; p.hidden = false; }
     };
@@ -259,7 +278,7 @@
       ${p.records.length ? `<div><h3 class="grp">Dòng sẽ nhập</h3><div class="wrap"><table class="prevt"><thead><tr><th>Dòng</th><th>Ngày</th><th class="num">Số tiền</th><th>Nội dung</th><th>Đơn</th></tr></thead><tbody>${p.records.slice(0, 5).map(r => `<tr><td>${r.line_no}</td><td>${dmy(r.record_date)}</td><td class="num">${r.amount_vnd === null ? "" : sg(r.amount_vnd)}</td><td>${esc(r.description || "")}</td><td>${r.order_id || '<span class="sub">Không có mã</span>'}</td></tr>`).join("")}</tbody></table></div>${p.records.length > 5 ? `<p class="sub small">Và ${f(p.records.length - 5)} dòng khác.</p>` : ""}</div>` : ""}
       ${bad.length ? `<div><h3 class="grp">Dòng lỗi</h3><div class="box">${bad.slice(0, 20).map(x => `<div class="line"><div><b>Dòng ${x.line_no}</b><div class="sub small">${esc(x.reason)}</div></div>${x.field && x.field !== "code" ? `<input class="in" data-fix="${x.line_no}" data-f="${x.field}" placeholder="${label[x.field]}" aria-label="Sửa ${label[x.field]} dòng ${x.line_no}" value="${esc((W.fix[x.line_no] || {})[x.field] || "")}">` : ""}</div>`).join("")}</div>${bad.length > 20 ? `<p class="sub small">Và ${bad.length - 20} dòng lỗi khác. Sửa trong file rồi tải lại.</p>` : ""}<button class="btn sm" data-re>Kiểm tra lại</button></div>` : ""}
       ${dup.length ? `<details class="terms"><summary>Dòng trùng (${dup.length})</summary><p class="small">${dup.slice(0, 30).map(x => `Dòng ${x.line_no}: ${esc(x.reason).toLowerCase()}`).join("<br>")}</p></details>` : ""}
-      ${W.k === "bank" ? `<div class="note ${p.changes.length ? "g" : ""}"><b>Sau khi nhập:</b> ${p.changes.length ? p.changes.slice(0, 6).map(c => `${c.order_id} nhận ${f(c.received_after_vnd)} VND${c.missing_after_vnd ? `, còn thiếu ${f(c.missing_after_vnd)}` : ", đủ tiền"}`).join("; ") + "." : "không đơn nào đổi kết quả."}${fees ? ` Lần đối soát này cũng áp dụng ${fees} mức phí đã xác nhận.` : ""}</div>` : '<p class="note">Dữ liệu này dùng để tra cứu theo đơn. Kết quả đối soát chỉ đổi khi có sao kê ngân hàng mới.</p>'}`;
+      ${W.k === "bank" ? `<div class="note ${p.changes.length ? "g" : ""}"><b>Sau khi nhập:</b> ${p.changes.length ? p.changes.slice(0, 6).map(c => c.received_after_vnd === c.received_before_vnd ? `${c.order_id} đổi kết quả theo mức phí mới` : `${c.order_id} nhận ${f(c.received_after_vnd)} VND${c.missing_after_vnd ? `, còn thiếu ${f(c.missing_after_vnd)}` : ", đủ tiền"}`).join("; ") + "." : "không đơn nào đổi kết quả."}${fees ? ` Lần đối soát này cũng áp dụng ${fees} mức phí đã xác nhận.` : ""}</div>${p.rows_outgoing ? `<p class="note">${f(p.rows_outgoing)} dòng tiền ra có nhắc mã đơn. Hệ thống không tự trừ vào đơn vì không biết đó là hoàn khách hay đối tác thu lại. Kiểm tra lại các dòng này.</p>` : ""}` : '<p class="note">Dữ liệu này dùng để tra cứu theo đơn. Kết quả đối soát chỉ đổi khi có sao kê ngân hàng mới.</p>'}`;
     };
     const draw = () => {
       const at = get(".body") ? get(".body").scrollTop : 0;
@@ -280,7 +299,8 @@
         if (!file) return;
         if (!/\.(csv|xlsx)$/i.test(file.name)) return say("Chỉ nhận file .csv hoặc .xlsx. File .xls cũ: mở bằng Excel rồi lưu lại thành .xlsx.");
         if (file.size > MAX_MB * 1e6) return say(`File lớn hơn ${MAX_MB} MB. Tách file theo tháng rồi tải từng file.`);
-        Object.assign(W, { raw: await b64(file), name: file.name, map: null, fix: {} });
+        let raw; try { raw = await b64(file); } catch (x) { return say(x.message); }
+        Object.assign(W, { raw, name: file.name, map: null, fix: {} });
         get("[data-nx]").disabled = !W.raw;
         if (!W.raw) say("File trống.");
       });
@@ -358,7 +378,6 @@
 
   /* ---------- đối soát lại ---------- */
   window.rerun = () => {
-    if (offSrc().oms || offSrc().bank) return toast("Cần bật nguồn phần mềm bán hàng và ngân hàng.");
     const lo = iso(D.shops[S.shop].from), hi = iso(D.cutoff), body = q => ({ date_from: q.get("a"), date_to: q.get("b"), scope: q.get("s") });
     const bad = q => (!q.get("a") || !q.get("b") || q.get("a") > q.get("b") ? "Khoảng ngày không hợp lệ." : "");
     form("Đối soát lại", `<div class="fg2"><label>Từ ngày<input class="in" type="date" name="a" value="${lo}" min="${lo}" max="${hi}"></label><label>Đến ngày<input class="in" type="date" name="b" value="${hi}" min="${lo}" max="${hi}"></label></div>
@@ -434,6 +453,12 @@
     return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}
       ${acc ? '<h3 class="grp">Khác</h3><button class="out" data-do="logout">Đăng xuất</button>' : ""}</nav><section class="card stab">${body}</section></div>`;
   };
+
+  /* ---------- tài khoản: bản demo chưa có đăng nhập thật, nên không báo là đã làm ---------- */
+  const soon = html => html.replace("</header>", '</header><p class="note">Bản demo chưa có đăng nhập và gửi tin thật. Các mục dưới đây để xem trước, chưa thay đổi được.</p>');
+  const securityTab0 = securityTab, notiTab0 = notiTab, later = what => () => toast(`Bản demo chưa hỗ trợ ${what}.`);
+  window.securityTab = () => soon(securityTab0()); window.notiTab = () => soon(notiTab0());
+  Object.assign(CMD, { mfa: later("xác thực 2 bước"), devout: later("đăng xuất thiết bị"), devall: later("đăng xuất thiết bị"), pwd: later("đổi mật khẩu"), noti: later("gửi thông báo") });
 
   /* ---------- đánh giá AI: bốn câu hỏi cho kế toán ---------- */
   window.REVIEW = (kind, id, then) => form("Đánh giá AI", `<div>${data().reviews.questions.map(q => `<div class="qrow"><p>${q.question}</p><div><label><input type="radio" name="${q.key}" value="1"> Có</label><label><input type="radio" name="${q.key}" value="0"> Không</label></div></div>`).join("")}</div>

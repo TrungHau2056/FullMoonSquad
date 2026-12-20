@@ -13,8 +13,8 @@ from ..validator.validator import CLAUSE_SPLIT_RE, RECORD_RE, dates_in, executed
 from .tools import PARTNERS
 
 GROUPED_RE = re.compile(r"(?<![\w/.,-])(\d{1,3}(?:[.,]\d{3})+|\d{5,})(?![\d%])")
-MONEY_RE = re.compile(r"(?<![\w/.,-])(\d[\d.,]*)\s?(?:₫|đ\b|đồng\b|vnd\b)", re.I)
-WELL_FORMED_RE = re.compile(r"\d{1,3}(?:\.\d{3})*|\d{1,3}(?:,\d{3})*|\d+")
+MONEY_RE = re.compile(r"(?<![\w/.,])(\d[\d.,]*)\s?(?:₫|đ\b|đồng\b|vnd\b)", re.I)
+WELL_FORMED_RE = re.compile(r"0|[1-9]\d{0,2}(?:\.\d{3})*|[1-9]\d{0,2}(?:,\d{3})*|[1-9]\d*")
 SHORT_RE = re.compile(r"\d\s*(?:triệu|tr\b|nghìn|ngàn|tỷ|tỉ|k\b)", re.I)
 PCT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*%")
 COUNT_RE = re.compile(r"(?<![\w/.,-])(\d{1,4})\s+(?:đơn|ngày)\b", re.I)
@@ -102,7 +102,8 @@ def check(text: str, facts: Facts, orders: dict[str, OrderMeaning], focus: str |
     def fail(name: str, detail: str) -> None:
         bad.append(dict(check=name, detail=detail))
 
-    wrong = sorted({int(re.sub(r"[.,]", "", n)) for n in GROUPED_RE.findall(t)} - facts.amounts)
+    money = {int(re.sub(r"[.,]", "", n)) for n in MONEY_RE.findall(t) if WELL_FORMED_RE.fullmatch(n)} - {0} - facts.numbers  # số dưới 10.000 trong chữ nằm ở numbers
+    wrong = sorted(({int(re.sub(r"[.,]", "", n)) for n in GROUPED_RE.findall(t)} | money) - facts.amounts)
     if wrong:
         fail("amounts", "Số không có trong kết quả tra cứu: " + ", ".join(f"{x:,}".replace(",", ".") for x in wrong))
     broken = [n for n in MONEY_RE.findall(t) if not WELL_FORMED_RE.fullmatch(n)]

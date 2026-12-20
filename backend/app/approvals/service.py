@@ -132,6 +132,36 @@ class ApprovalService:
             return []
         return recommended_actions(f, repo.approval_limit(self.conn, f["merchant_id"]) if limit is None else limit)
 
+    def handled_orders(self, merchant_id: str, findings: list[dict]) -> set[str]:
+        """Đơn còn lệch trong dữ liệu nguồn nhưng mọi việc đề xuất đều đã làm xong, ít nhất một việc không bị từ chối.
+
+        Kết quả đối soát không đổi theo thao tác trong app; đơn chỉ thành "đã khớp" khi nguồn có dữ liệu mới. Tổng quan và
+        trợ lý AI cần số này để không báo "cần xử lý" cho đơn người dùng đã xử lý xong."""
+        done: dict[str, list[dict]] = {}
+        for a in repo.actions(self.conn, merchant_id):
+            done.setdefault(a["order_id"], []).append(a)
+        limit = repo.approval_limit(self.conn, merchant_id) if done else 0
+        return {f["order_id"] for f in findings if (acts := done.get(f["order_id"])) and all(map(fsm.finished, acts))
+                and any(a["status"] != fsm.REJECTED for a in acts) and finding_status(f) not in ("MATCHED", "WAIT")
+                and {r["action_type"] for r in self.recommendations(f, limit)} <= {a["action_type"] for a in acts}}
+
+    def settled(self, merchant_id: str, findings: list[dict]) -> list[dict]:
+        """Trừ phần tiền đã thu, đã ghi lỗ hoặc đã hoàn xong khỏi số còn thiếu/thừa của từng đơn, để số tổng khớp với thẻ việc."""
+        back: dict[str, int] = {}
+        for a in repo.actions(self.conn, merchant_id):
+            if a["action_type"] == "REFUND" and a["status"] == fsm.CLOSED or (a.get("cancel_reason") or {}).get("code") == "money_arrived":
+                now_ = a["amount_vnd"]
+            else:
+                # phần thấy qua sao kê đã nhập thì kết quả đối soát trừ rồi, không trừ lần nữa
+                now_ = 0 if a["action_type"] in fsm.BOOK_WORK | {"REFUND"} else \
+                    (a.get("recovered_vnd") or 0) - (a.get("recovered_in_source_vnd") or 0) + (a.get("written_off_vnd") or 0)
+            back[a["order_id"]] = back.get(a["order_id"], 0) + now_
+
+        def left(f: dict) -> dict:
+            exp, got = f["open_exposure_vnd"], back.get(f["order_id"], 0)
+            return f | dict(open_exposure_vnd=max(exp - got, 0) if exp > 0 else min(exp + got, 0)) if got and exp else f
+        return [left(f) for f in findings]
+
     def draft(self, *args, **kw) -> dict:
         return drive(self.draft_steps(*args, **kw))
 
@@ -267,6 +297,8 @@ class ApprovalService:
                 reason = self._recheck(a)
                 a["status"] = fsm.CANCELLED if reason else fsm.APPROVED
                 a["cancel_reason"] = reason
+                # Mốc để biết tiền nào về sau khi duyệt: số đã duyệt là phần còn thiếu tại thời điểm này.
+                a["received_base_vnd"] = (repo.finding(self.conn, a["merchant_id"], a["finding_id"]) or {}).get("received_vnd") or 0
         elif decision == "reject":
             a["status"], a["rejection"] = fsm.REJECTED, stamp
         else:  # request_info: quay về người lập, các lượt duyệt đã có bị xóa
@@ -288,6 +320,8 @@ class ApprovalService:
         if others:
             return dict(code="duplicate_action", message=f"Đã có hành động {others[0]['action_id']} cùng loại được duyệt.")
         f = repo.finding(self.conn, a["merchant_id"], a["finding_id"])
+        if a["action_type"] == "WRITE_OFF" and not self._still_owed(a, f):
+            return dict(code="resolved", message="Tiền đã về trong lúc chờ duyệt: số ghi lỗ này không còn đúng.")
         if a["action_type"] not in ("WRITE_OFF", "RECEIPT_ENTRY") and (not f or finding_status(f) in ("MATCHED", "WAIT")):
             return dict(code="resolved", message="Rule chạy lại: đơn đã khớp hoặc tiền đang trong hạn về.")
         kind = EVIDENCE_KIND.get(a["action_type"])
@@ -295,13 +329,40 @@ class ApprovalService:
             return dict(code="money_arrived", message=f"Đã thấy {EVIDENCE_LABEL[kind]} đủ số tiền trước khi làm.")
         return None
 
+    def _still_owed(self, w: dict, f: dict | None) -> bool:
+        """Khoản ghi lỗ còn nằm trong phần chưa thu được của yêu cầu đòi tiền không."""
+        parent = repo.action(self.conn, w["merchant_id"], w["write_off_for"]) if w.get("write_off_for") else None
+        if not f or finding_status(f) in ("MATCHED", "WAIT"):
+            return False
+        return not parent or (parent["status"] not in fsm.TERMINAL and w["amount_vnd"] <= parent["amount_vnd"] - parent["recovered_vnd"])
+
+    def _drop_stale_write_offs(self, claim: dict, actor_id: str) -> None:
+        f = repo.finding(self.conn, claim["merchant_id"], claim["finding_id"])
+        for w in repo.actions(self.conn, claim["merchant_id"], claim["order_id"]):
+            if w["write_off_for"] == claim["action_id"] and w["status"] in fsm.PENDING_APPROVAL and not self._still_owed(w, f):
+                before = w["status"]
+                w |= dict(status=fsm.CANCELLED, cancel_reason=dict(code="resolved", message="Tiền đã về trong lúc chờ duyệt."))
+                self._save(w, actor_id, before, "recalculated")
+
     def recalculated(self, merchant_id: str, order_ids: set[str], actor: Actor) -> int:
-        """Đơn vừa đối soát lại ra số khác: đề xuất còn chờ duyệt phải theo số mới. Đã duyệt xong thì giữ nguyên.
+        """Đơn vừa đối soát lại ra số khác: đề xuất còn chờ duyệt phải theo số mới. Đã gửi đi thì giữ nguyên và theo dõi tiền về.
 
         Rule không còn đề xuất việc đó thì hủy; số tiền đổi thì xóa chữ ký và lời nhắn cũ, duyệt lại từ lượt 1."""
         n = 0
         for a in repo.actions(self.conn, merchant_id):
-            if a["order_id"] not in order_ids or a["status"] not in fsm.PENDING_APPROVAL or a["source"] == "manual" \
+            if a["order_id"] in order_ids and a["status"] in fsm.TRACKING:  # sao kê vừa nhập có thể chính là tiền đang chờ
+                was = a["recovered_vnd"]
+                n += self.track(a, SYSTEM_MAKER)["recovered_vnd"] != was
+                continue
+            if a["order_id"] in order_ids and a["status"] == fsm.APPROVED and EVIDENCE_KIND.get(a["action_type"]) == "bank_credit" \
+                    and self._evidence_total(a, "bank_credit") >= a["amount_vnd"] > 0:  # chưa gửi đối tác thì thôi không gửi nữa
+                a |= dict(status=fsm.CANCELLED, cancel_reason=dict(code="money_arrived", message="Tiền đã về đủ trước khi gửi yêu cầu."))
+                self._save(a, SYSTEM_MAKER, fsm.APPROVED, "recalculated")
+                n += 1
+                continue
+            # Đã duyệt nhưng chưa gửi mà tiền về một phần: số đã duyệt lớn hơn phần còn thiếu, phải duyệt lại theo số mới.
+            unsent = a["status"] == fsm.APPROVED and self._from_statement(a, EVIDENCE_KIND.get(a["action_type"])) > 0
+            if a["order_id"] not in order_ids or not (a["status"] in fsm.PENDING_APPROVAL or unsent) or a["source"] == "manual" \
                     or a["action_type"] in ("WRITE_OFF", "RECEIPT_ENTRY"):
                 continue
             rec = next((r for r in self.recommendations(self._finding(merchant_id, a["finding_id"]))
@@ -337,6 +398,8 @@ class ApprovalService:
                 raise DomainError("reference_required", "Nhập mã tham chiếu của việc đã làm ngoài app.", 422)
             if amount_vnd is not None and amount_vnd > a["amount_vnd"]:
                 raise DomainError("amount_over_action", f"Số tiền đã làm không được quá {vnd(a['amount_vnd'])} đã duyệt.", 422)
+            if amount_vnd not in (None, a["amount_vnd"]) and a["action_type"] in fsm.BOOK_WORK:
+                raise DomainError("amount_must_match", f"Bút toán phải ghi đủ {vnd(a['amount_vnd'])} đã duyệt.", 422)
             a["outcome"] = _stamp(actor, note) | dict(external_ref=redact(external_ref.strip()), remind_on=remind_on,
                                                        amount_vnd=a["amount_vnd"] if amount_vnd is None else amount_vnd)
             a["status"] = fsm.COMPLETED_EXTERNALLY
@@ -351,7 +414,7 @@ class ApprovalService:
             if not note.strip():
                 raise DomainError("reason_required", "Đề xuất xóa nợ phải có lý do.", 422)
             remaining = a["amount_vnd"] - a["recovered_vnd"]
-            if remaining <= 0:
+            if remaining <= 0 or finding_status(self._finding(merchant_id, a["finding_id"])) == "MATCHED":
                 raise DomainError("nothing_to_write_off", "Đã thu đủ, không còn gì để xóa.")
             if any(x["write_off_for"] == a["action_id"] and x["status"] not in fsm.TERMINAL
                    for x in repo.actions(self.conn, merchant_id, a["order_id"])):
@@ -369,9 +432,17 @@ class ApprovalService:
             return dict(action=self.view(a, actor), write_off=self.view(w, actor))
         return dict(action=self.view(a, actor), write_off=None)
 
+    def _from_statement(self, a: dict, kind: str) -> int:
+        """Tiền về theo sao kê nhập sau khi duyệt. Số này đã nằm sẵn trong kết quả đối soát của đơn."""
+        base = a.get("received_base_vnd")  # đề xuất duyệt từ trước khi có mốc này thì không suy đoán
+        if kind != "bank_credit" or base is None:
+            return 0
+        f = repo.finding(self.conn, a["merchant_id"], a["finding_id"]) or {}
+        return max(0, (f.get("received_vnd") or 0) - base)
+
     def _evidence_total(self, a: dict, kind: str) -> int:
-        return sum(r["amount_vnd"] for r in repo.demo_receipts(self.conn, a["merchant_id"], a["order_id"])
-                   if r["kind"] == kind)
+        return self._from_statement(a, kind) + sum(
+            r["amount_vnd"] for r in repo.demo_receipts(self.conn, a["merchant_id"], a["order_id"]) if r["kind"] == kind)
 
     def track(self, a: dict, actor_id: str) -> dict:
         """Tìm bằng chứng (báo có, bản ghi hoàn, bút toán) cho hành động đang theo dõi; đổi trạng thái nếu thấy."""
@@ -385,7 +456,7 @@ class ApprovalService:
         if newly <= 0:
             return a
         before = a["status"]
-        a["recovered_vnd"] = found
+        a |= dict(recovered_vnd=found, recovered_in_source_vnd=self._from_statement(a, kind))
         if found >= a["amount_vnd"]:
             a["status"] = fsm.CLOSED
         else:
@@ -397,6 +468,7 @@ class ApprovalService:
                 repo.save_action(self.conn, a)
             if kind == "bank_credit":
                 self._propose_receipt_entry(a, newly)
+                self._drop_stale_write_offs(a, actor_id)
         return a
 
     def _propose_receipt_entry(self, claim: dict, amount: int) -> None:

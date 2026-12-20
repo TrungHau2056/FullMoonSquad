@@ -163,6 +163,8 @@ class AgentRunner:
             raise KeyError(order_id)
         if action is None and action_id:
             action = repo.action(self.conn, merchant_id, action_id)
+            if action and action["order_id"] != finding["order_id"]:  # số tiền của đơn khác sẽ lọt vào lời giải thích
+                raise KeyError(action_id)
         pack = build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(self.root_codes)}
         amounts, dates = allowed_numbers(pack)
         vctx = ValidationContext(merchant_id=merchant_id, allowed_amounts=amounts, allowed_dates=dates,

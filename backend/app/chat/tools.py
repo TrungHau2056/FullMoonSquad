@@ -38,9 +38,12 @@ class ToolContext:
 
     def findings(self) -> list[dict]:
         if self._findings is None:
-            self._findings = [f for f in repo.findings(self.conn, self.merchant_id)
+            self._findings = [f for f in self.approvals.settled(self.merchant_id, repo.findings(self.conn, self.merchant_id))
                               if self.order_scope is None or f["order_id"] in self.order_scope]
         return self._findings
+
+    def handled(self) -> set[str]:
+        return self.approvals.handled_orders(self.merchant_id, self.findings())
 
     def finding(self, order_id: str) -> dict | None:
         return next((f for f in self.findings() if f["order_id"] == order_id), None)
@@ -172,7 +175,8 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
 def search_orders(ctx: ToolContext, a: dict) -> dict:
     fs = ctx.findings()
     if a.get("status"):
-        fs = [f for f in fs if finding_status(f) in STATUS_FILTER.get(a["status"], ())]
+        handled = ctx.handled() if a["status"] == "can_xu_ly" else ()  # làm xong rồi thì không kể là cần xử lý nữa
+        fs = [f for f in fs if finding_status(f) in STATUS_FILTER.get(a["status"], ()) and f["order_id"] not in handled]
     if a.get("partner"):
         code = _partner_code(a["partner"])
         fs = [f for f in fs if f["provider"] == code]
@@ -307,12 +311,14 @@ def prepare_task(ctx: ToolContext, a: dict) -> dict:
 @tool("summary", "Số liệu chung của cả shop: số đơn, tỷ lệ khớp, tiền đã về, đang về, còn thiếu, thu thừa của khách.")
 def shop_summary(ctx: ToolContext, a: dict) -> dict:
     s = repo.analysis(ctx.conn, ctx.merchant_id)["summary"]
-    n = s["status_counts"]
+    n, done = s["status_counts"], len(ctx.handled())
+    left = _totals(ctx.approvals.settled(ctx.merchant_id, repo.findings(ctx.conn, ctx.merchant_id)))  # đã trừ phần thu được
     return dict(data_until=cal.CUTOFF_DATE.isoformat(), order_count=s["orders"], matched_count=n["MATCHED"],
-                waiting_count=n["WAIT"], need_action_count=n["OPEN"] + n["NEEDS_REVIEW"] + n["DATA_MISSING"],
+                waiting_count=n["WAIT"], handled_count=done,  # đã làm xong mọi việc, chờ dữ liệu mới xác nhận
+                need_action_count=n["OPEN"] + n["NEEDS_REVIEW"] + n["DATA_MISSING"] - done,
                 match_rate_pct=round(100 * s["match_rate"], 1) if s["match_rate"] is not None else None,
                 gmv_vnd=s["gmv_vnd"], received_vnd=s["received_vnd"], in_transit_vnd=s["in_transit_vnd"],
-                total_missing_vnd=s["shortage_vnd"], total_excess_vnd=abs(s["excess_vnd"]),
+                total_missing_vnd=left["total_missing_vnd"], total_excess_vnd=left["total_excess_vnd"],
                 books_only_count=s["bookkeeping_only"])
 
 

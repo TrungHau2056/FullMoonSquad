@@ -43,11 +43,12 @@
 .cp textarea{flex:1;min-width:0;resize:none;border:0;outline:0!important;background:none;padding:9px 10px;min-height:42px;max-height:120px;line-height:1.5}
 .cp-go{flex:none;display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:var(--green-d);color:#fff} .cp-go svg{width:20px;height:20px} .cp-go:hover{background:#00632c} .cp-go:disabled{background:#c3cbd1;cursor:default}
 .cp-task{display:grid;gap:4px;border:1px solid #b9dcc6;background:#f3faf5;border-radius:12px;padding:10px 12px;font-size:14px} .cp-task span{color:var(--sub);font-size:13px} .cp-task .btn{justify-self:start;margin-top:4px}
-.cp-rv{border:0;background:none;padding:0;font:inherit;font-size:13px;color:var(--green-d);text-align:left;justify-self:start;text-decoration:underline;text-underline-offset:3px}
+.cp-rv{border:0;background:none;padding:8px 0;font:inherit;font-size:13px;color:var(--green-d);text-align:left;justify-self:start;text-decoration:underline;text-underline-offset:3px}
 .aibar{display:grid;gap:12px;border:1px solid #b9dcc6;background:linear-gradient(100deg,#eef6fb,#f3faf5)} .aibar>div:first-child{display:flex;align-items:center;gap:12px} .aibar .cp-av{width:40px;height:40px} .aibar .cp-av svg{width:26px;height:26px} .aibar h2{font-size:16px} .aibar p{font-size:13.5px;color:var(--sub)}
 .aibar form{display:flex;gap:8px} .aibar form .in{flex:1;min-width:0;background:#fff} .aibar .asks{display:flex;flex-wrap:wrap;gap:8px} .aibar .pill{background:#fff}
+.cp-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .cp-f{padding:7px 18px 10px;font-size:13px;color:var(--sub);display:flex;justify-content:space-between;gap:10px}
-@media (max-width:860px){.cb{right:14px;bottom:84px} .cp{inset:0;width:auto;height:auto;border-radius:0}}
+@media (max-width:860px){.cb{right:14px;bottom:84px} .cp{inset:0 0 auto;width:auto;height:var(--vvh,100dvh);border-radius:0}}
 @media (prefers-reduced-motion:reduce){.cp-wait i,.cp-live .cp-a *::after{animation:none!important}}`;
   document.head.appendChild(css);
 
@@ -59,11 +60,15 @@
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-labelledby", "cp-t");
   box.innerHTML = `<header><div class="cp-av">${BOT}</div><div class="cp-id"><h2 id="cp-t">Trợ lý AI</h2><span>AI trả lời từ số liệu của shop</span></div><button type="button" data-c="new" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${PEN}</button><button type="button" data-c="close" aria-label="Đóng">✕</button></header>
-    <div class="cp-log" aria-live="polite"></div>
+    <div class="cp-log"></div><p class="cp-say" role="status"></p>
     <form><textarea rows="1" maxlength="500" aria-label="Câu hỏi" placeholder="Hỏi về đơn hàng, tiền về, phí"></textarea><button class="cp-go" type="submit" aria-label="Gửi" disabled>${UP}</button></form>
     <div class="cp-f"><span data-c="ctx"></span><span data-c="left"></span></div>`;
   document.body.append(btn, box);
   const log = box.querySelector(".cp-log"), ta = box.querySelector("textarea"), send = box.querySelector(".cp-go"), part = k => box.querySelector(`[data-c=${k}]`);
+
+  /* Bàn phím điện thoại thu nhỏ phần nhìn thấy: khung chat theo đúng phần đó, nếu không nút Đóng trôi khỏi màn hình. */
+  const fit = () => { const v = window.visualViewport; if (v) { box.style.setProperty("--vvh", `${v.height}px`); if (innerWidth <= 860) box.style.top = `${v.offsetTop}px`; else box.style.top = ""; } };
+  window.visualViewport?.addEventListener("resize", fit); window.visualViewport?.addEventListener("scroll", fit); fit();
 
   /* Mỗi người dùng (shop + vai trò) một cuộc trò chuyện riêng. */
   const thread = () => (threads[user()] ||= { id: null, items: [], busy: false, usage: null });
@@ -128,11 +133,13 @@
 
   /* Gọi API và đọc từng sự kiện. Trả về như bridge.post: {ok, data}. */
   async function stream(u, path, body, on) {
-    const r = await fetch("/api/v1" + path, {
+    const go = async () => fetch("/api/v1" + path, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: "Bearer " + (await bridge.token(u)) },
       body: JSON.stringify(body),
     });
+    let r = await go();
+    if (r.status === 401) { await bridge.get(u, "/questions"); r = await go(); } // phiên hết hạn: bridge.get đăng nhập lại
     if (!(r.headers.get("content-type") || "").startsWith("text/event-stream")) return { ok: r.ok, data: await r.json() };
     const reader = r.body.getReader(), dec = new TextDecoder();
     for (let buf = ""; ;) {
@@ -204,6 +211,7 @@
     }
     typing.stop();
     t.items[t.items.length - 1] = m;
+    if (thread() === t) box.querySelector(".cp-say").textContent = m.a || m.off || "Hết lượt hỏi hôm nay"; // trình đọc màn hình đọc một lần, không đọc theo từng chữ đang gõ
     t.busy = false;
     draw();
   }
@@ -211,12 +219,12 @@
   async function open() {
     box.hidden = false;
     draw();
-    ta.focus();
+    if (innerWidth > 860) ta.focus(); else box.querySelector("[data-c=close]").focus({ preventScroll: true }); // điện thoại: đừng bật bàn phím che lời chào
     const u = user(), t = thread();
     if (t.usage) return;
     try {
-      const r = await fetch("/api/v1/questions", { headers: { Authorization: "Bearer " + (await bridge.token(u)) } });
-      if (r.ok) { t.usage = (await r.json()).usage; draw(); }
+      const r = await bridge.get(u, "/questions");
+      if (r.ok) { t.usage = r.data.usage; draw(); }
     } catch { /* chỉ thiếu dòng "còn bao nhiêu lượt" */ }
   }
   /* Hết lượt: gửi lời nhắn cho đội qua đường góp ý đã có. Không hỏi số điện thoại hay email. */
@@ -241,7 +249,7 @@
       <div class="asks">${ASK_SHOP.map(q => `<button class="pill" type="button" data-aiq="${esc(q)}">${esc(q)}</button>`).join("")}</div></section>`;
     return home0().replace('<div class="two">', bar + '<div class="two">');
   };
-  const quick = q => { if (q.trim().length < 2) return; open(); ask(q, null); };
+  const quick = q => { if (q.trim().length < 2) return; open(); if (thread().busy) { ta.value = q; lock(); return toast("Trợ lý đang trả lời câu trước. Câu hỏi đã để sẵn trong ô nhập."); } ask(q, null); };
   document.addEventListener("click", e => { const b = e.target.closest("[data-aiq]"); if (b) quick(b.dataset.aiq); });
   document.addEventListener("submit", e => { if ("aibar" in e.target.dataset) { e.preventDefault(); quick(e.target.elements.q.value); } });
 

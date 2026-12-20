@@ -72,12 +72,16 @@ def merchant_summary(findings: list[dict], non_revenue: list[dict], batch_checks
     )
 
 
-def overview(findings: list[dict]) -> dict:
-    """Số liệu Tổng quan của một nhóm đơn: cả shop, một kênh, một đối tác hoặc một khoảng ngày."""
+def overview(findings: list[dict], handled: set[str] = frozenset()) -> dict:
+    """Số liệu Tổng quan của một nhóm đơn: cả shop, một kênh, một đối tác hoặc một khoảng ngày.
+
+    handled: đơn người dùng đã xử lý xong, đang chờ dữ liệu nguồn mới xác nhận; không tính vào "cần xử lý"."""
+    done = sum(1 for f in findings if f["order_id"] in handled)
     s = merchant_summary(findings, [], [])
     n = s["status_counts"]
     late = [f for f in findings if (f.get("days_overdue") or 0) > 0 and f["open_exposure_vnd"] > 0]
-    return dict(orders=s["orders"], matched=n["MATCHED"], waiting=n["WAIT"], need_action=n["OPEN"] + n["NEEDS_REVIEW"] + n["DATA_MISSING"],
+    return dict(orders=s["orders"], matched=n["MATCHED"], waiting=n["WAIT"], handled=done,
+                need_action=n["OPEN"] + n["NEEDS_REVIEW"] + n["DATA_MISSING"] - done,
                 match_rate=round(n["MATCHED"] / s["orders"], 3) if findings else None, gmv_vnd=s["gmv_vnd"],
                 expected_net_vnd=s["expected_net_vnd"], received_vnd=s["received_vnd"], in_transit_vnd=s["in_transit_vnd"],
                 missing_vnd=s["shortage_vnd"], overdue_orders=len(late), overdue_vnd=sum(f["open_exposure_vnd"] for f in late),

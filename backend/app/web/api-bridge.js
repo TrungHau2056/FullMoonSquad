@@ -18,6 +18,7 @@
   async function token(user) {
     if (!tokens[user]) {
       const r = await fetch(API + "/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user_id: user }) });
+      if (!r.ok) throw new Error(`login ${r.status}`);
       tokens[user] = (await r.json()).access_token;
     }
     return tokens[user];
@@ -163,7 +164,8 @@
       if (at >= 0 && !bridge.findings[f.order_id]) written[f.order_id] = D.orders[at];
       bridge.findings[f.order_id] = f;
       const w = written[f.order_id], state = STATE[f.status];
-      const o = w && w.state === state && (state !== "issue" || w.rc === f.root_cause_code) ? merge(w, f, shop) : toOrder(f, shop);
+      const same = w && w.state === state && (w.got || 0) === (f.received_vnd || 0) && (w.exp || 0) === (f.open_exposure_vnd || 0);
+      const o = same && (state !== "issue" || w.rc === f.root_cause_code) ? merge(w, f, shop) : toOrder(f, shop);
       if (at < 0) D.orders.push(o); else D.orders[at] = o;
     }
     D.cells = D.cells.filter(c => c.shop !== shop); // các dòng gộp: không cần nữa vì danh sách đã đủ đơn
@@ -171,18 +173,19 @@
       const parts = list.filter(f => f.channel === c).map(f => ({ gmv: f.gmv_vnd, ...(f.net_breakdown || {}) })), sum = k => parts.reduce((t, x) => t + (x[k] || 0), 0);
       m.gmv = sum("gmv");
       m.ded = sum("processing_fee") + sum("commission") + sum("withholding");
+      m.paid = sum("customer_paid");
       m.fee = sum("customer_paid") ? m.ded / sum("customer_paid") : 0;
     }
   }
-  bridge.reload = loadShop;
+  const advise = async shop => { const r = await post(OWNER[shop], "/channels/recommend"); if (r.ok) bridge.advice[shop] = r.data.advice; };
+  bridge.reload = async shop => { await Promise.all([loadShop(shop), advise(shop).catch(() => {})]); syncAdvice(); };
 
   async function syncOrders() {
     const D = window.DATA;
     bridge.system = await fetch(API + "/system").then(r => r.json());
     if (bridge.system.online_only) onlineOnly();
     const shops = Object.keys(D.shops).filter(s => OWNER[s]);
-    const [recs] = await Promise.all([Promise.all(shops.map(s => post(OWNER[s], "/channels/recommend"))), ...shops.map(loadShop)]);
-    shops.forEach((s, i) => { if (recs[i].ok) bridge.advice[s] = recs[i].data.advice; });
+    await Promise.all([...shops.map(s => advise(s).catch(() => {})), ...shops.map(loadShop)]);
     bridge.ok = true;
     if (!location.hash && bridge.settings[shops[0]]?.setup?.completed_at) location.hash = "#/hom-nay"; // đã thiết lập rồi thì vào thẳng Tổng quan
   }
@@ -190,21 +193,30 @@
   /* ADVICE là bảng câu viết sẵn của app.js. Shop nào backend trả lời thì thay cả bảng của shop đó. */
   function syncAdvice() {
     for (const [shop, list] of Object.entries(bridge.advice)) {
-      ADVICE[shop] = Object.fromEntries(list.map(a => [a.channel, { rec: esc(a.headline), why: esc(a.reason), vp: esc(a.vpbank_product), cmp: esc(a.vpbank_condition) }]));
+      ADVICE[shop] = Object.fromEntries(list.map(a => [a.channel, { rec: a.headline, why: esc(a.reason), vp: esc(a.vpbank_product), cmp: esc(a.vpbank_condition) }]));
     }
-    if (route()[0] === "kenh") render(true);
   }
 
   function loadApp() {
-    const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; document.body.appendChild(s); };
-    load("app.js", () => { if (!bridge.ok) return; syncAdvice(); load("live.js", () => load("shop.js", () => load("chat.js"))); });
+    const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; s.onerror = () => offline("Trang tải chưa đủ, một số nút sẽ không chạy."); document.body.appendChild(s); };
+    load("app.js", () => { if (!bridge.ok) return offline(); syncAdvice(); if (route()[0] === "kenh") render(true); load("live.js", () => load("shop.js", () => load("chat.js"))); });
+  }
+
+  /* Không có backend thì app.js chạy bằng số mẫu trong trình duyệt: phải nói rõ, nếu không người dùng tưởng đã lưu. */
+  bridge.offline = offline;
+  function offline(text = "Chưa kết nối được hệ thống. Số liệu đang hiện là bản mẫu, thao tác không được lưu.") {
+    if (document.getElementById("offline")) return;
+    document.body.insertAdjacentHTML("afterbegin", `<div id="offline" role="alert" style="position:sticky;top:0;z-index:9;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:center;padding:10px 14px;background:#fdecea;color:#8a1c12;font-size:14.5px"><span>${text}</span><button class="btn sm" type="button" onclick="location.reload()">Tải lại</button></div>`);
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
     for (const x of ["app.js", "live.js", "shop.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
     const main = document.getElementById("main");
     main.innerHTML = '<p style="padding:32px;color:#5b6475">Đang lấy kết quả đối soát từ hệ thống…</p>';
-    try { await syncOrders(); } catch (e) { console.warn("API bridge: dùng data.js vì API lỗi", e); }
+    for (let i = 0; i < 3 && !bridge.ok; i++) { // mạng chập chờn hoặc máy chủ vừa thức dậy: thử lại hai lần rồi mới báo
+      if (i) await new Promise(r => setTimeout(r, 800 * i));
+      try { await syncOrders(); } catch (e) { console.warn("API bridge: lần đọc số liệu bị lỗi", e); }
+    }
     loadApp();
   });
 })();

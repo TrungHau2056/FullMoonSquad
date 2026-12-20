@@ -28,16 +28,16 @@ from ..approvals import consent as consent_svc
 from ..approvals.fsm import Actor
 
 USERS: dict[str, dict] = {
-    "u-018-owner": dict(name="Chị Lan", role="owner", merchant_id="MCH-018"),
-    "u-018-acct": dict(name="Anh Tú", role="accountant", merchant_id="MCH-018"),
+    "u-018-owner": dict(name="Hoàng Nam", role="owner", merchant_id="MCH-018"),
+    "u-018-acct": dict(name="Lan Phương", role="accountant", merchant_id="MCH-018"),
     "u-018-appr2": dict(name="Chị Hằng", role="approver2", merchant_id="MCH-018"),
-    "u-011-owner": dict(name="Anh Khoa", role="owner", merchant_id="MCH-011"),
-    "u-011-acct": dict(name="Chị Mai", role="accountant", merchant_id="MCH-011"),
+    "u-011-owner": dict(name="Hoàng Nam", role="owner", merchant_id="MCH-011"),
+    "u-011-acct": dict(name="Lan Phương", role="accountant", merchant_id="MCH-011"),
     "u-011-appr2": dict(name="Anh Phong", role="approver2", merchant_id="MCH-011"),
     "u-015-owner": dict(name="Cô Hạnh", role="owner", merchant_id="MCH-015"),
     "u-015-acct": dict(name="Anh Bình", role="accountant", merchant_id="MCH-015"),
     "u-015-appr2": dict(name="Chị Thảo", role="approver2", merchant_id="MCH-015"),
-    "u-rm": dict(name="Anh Quân", role="rm", merchant_id=None),
+    "u-rm": dict(name="Thu Trang", role="rm", merchant_id=None),
     "svc-agent": dict(name="Tài khoản kỹ thuật của agent", role="agent", merchant_id=None),
 }
 ROLE_LABELS = {"owner": "Chủ shop", "accountant": "Kế toán", "approver2": "Người duyệt cấp 2",

@@ -14,6 +14,7 @@ import threading
 import uuid
 from time import perf_counter
 from pathlib import Path
+from urllib.parse import unquote
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from typing import Annotated, Literal
@@ -42,7 +43,7 @@ from ..chat import sources as chat_sources
 from ..ingest.pii import EMAIL_RE, PHONE_RE, redact
 from ..rules import calendar as cal
 from ..rules.fees import fee_checks
-from ..rules.metrics import overview, sort_queue
+from ..rules.metrics import merchant_summary, overview, sort_queue
 from ..rules.routing import PRIORITY_ORDER
 from ..services.fees import effective_contracts
 from ..services.reconciliation import source_data
@@ -123,6 +124,7 @@ async def _invalid_input(request: Request, e: RequestValidationError):
     """Bước 5: đầu vào sai schema → 422, có ghi audit (không ghi giá trị đã gửi)."""
     uid = gate().sessions.resolve(_token(request)) if "gate" in STATE else None
     fields = [".".join(str(x) for x in err.get("loc", ())) for err in e.errors()]
+    fields = [redact(x[:120]) for x in fields[:20]]  # tên trường cũng do người gửi đặt
     C().bus.publish(ev.REQUEST_REJECTED, actor=uid or "anonymous",
                     merchant_id=USERS[uid]["merchant_id"] if uid else None, subject_id=request.url.path,
                     payload=dict(reason="invalid_input", path=request.url.path, method=request.method, fields=fields))
@@ -188,6 +190,10 @@ async def _handle(request: Request, call_next):
                             payload=dict(reason="unauthenticated", path=path, method=request.method))
             return problem(request, 401, "unauthenticated", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
                            {"WWW-Authenticate": "Bearer"})
+    # Ký tự NUL không lưu được vào Postgres: chặn ở đây thay vì lỗi 500 lúc ghi.
+    raw = await request.body() if path.startswith("/api/") and request.method in ("POST", "PUT", "PATCH") else b""
+    if path.startswith("/api/") and ("\x00" in unquote(f"{path}?{request.url.query}") or b"\\u0000" in raw or b"\x00" in raw):
+        return problem(request, 422, "invalid_input", "Dữ liệu gửi lên có ký tự không hợp lệ.")
     return await call_next(request)
 
 
@@ -522,12 +528,15 @@ async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, author
                     channels=a["channels"], recommendation=a["recommendation"], cutoff_date=a["cutoff_date"],
                     currency="VND", queue=None, view="aggregate")
     scope = _approver2_scope(c.conn, p)
-    fs = findings if findings is not None else repo.findings(c.conn, p.merchant_id)
-    queue = [f for f in sort_queue(fs) if scope is None or f["order_id"] in scope]
+    fs = [f for f in (findings if findings is not None else repo.findings(c.conn, p.merchant_id)) if scope is None or f["order_id"] in scope]
+    queue = sort_queue(fs)
     acts = [x for x in repo.actions(c.conn, p.merchant_id) if scope is None or x["order_id"] in scope]
     counts: dict[str, int] = {}
     for f in fs:
         counts[finding_status(f)] = counts.get(finding_status(f), 0) + 1
+    if scope is not None:  # người duyệt thay không được xem số của cả shop
+        a = {k: v for k, v in a.items() if k in ("merchant", "cutoff_date", "rule_version", "what_if")} | dict(
+            summary=merchant_summary(fs, [], []))
     return a | dict(currency="VND", queue=[_light(f) for f in queue], status_counts=counts,
                     view="full" if scope is None else "second_approval",
                     pending_actions=sum(1 for x in acts if x["status"] in PENDING_APPROVAL))
@@ -600,7 +609,7 @@ async def reconcile_order(body: ReconcileOrderIn, request: Request, authorizatio
         "settlements": [x for x in data["settlements"] if x["settlement_id"] in refs],
         "bank_statement": [_mask_account(x) for x in data["bank_statement"] if x["bank_line_id"] in refs],
         "gl_journal": [x for x in scope.table("gl_journal") if x["journal_id"] in refs],
-        "merchant_provider_contracts": [x for x in effective_contracts(c.conn, p.merchant_id)[0]
+        "merchant_provider_contracts": [x for x in effective_contracts(c.conn, p.merchant_id, f)[0]
                                         if x["contract_id"] in refs and x.get("fee_version_id") == f.get("fee_version_id")],
         "ops_tickets": [x for x in scope.table("ops_tickets") if x["ticket_id"] in refs],
     }
@@ -638,10 +647,13 @@ ToQ = Query(default=None, description="Ngày đặt hàng đến hết")
 async def get_overview(request: Request, channel: str | None = ChannelQ, provider: str | None = ProviderQ, date_from: date | None = FromQ,
                        date_to: date | None = ToQ, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_aggregate", x_merchant=xm)
+    if p.role == "rm" and any((channel, provider, date_from, date_to)):  # lọc hẹp dần là ra số của từng đơn
+        raise ProblemError(403, "aggregate_only", "Chuyên viên ngân hàng chỉ xem số tổng của cả shop, không lọc.")
     scope = _approver2_scope(C().conn, p)
     rows = [f for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
     return dict(merchant_id=p.merchant_id, currency="VND", cutoff_date=cal.CUTOFF_DATE.isoformat(), online_only=config.ONLINE_ONLY) \
-        | overview(_filter(rows, channel, provider, date_from, date_to))
+        | overview(C().approvals.settled(p.merchant_id, _filter(rows, channel, provider, date_from, date_to)),
+                   C().approvals.handled_orders(p.merchant_id, rows))
 
 
 @r.get("/findings", **doc(CASE, "Danh sách ca", {400: BAD_CURSOR}))
@@ -851,8 +863,9 @@ async def verified_revenue(request: Request, authorization=Depends(bearer), xm=D
     c = C()
     cs = consent_svc.require(c.conn, p.merchant_id, "FINANCING")
     s = repo.analysis(c.conn, p.merchant_id)["summary"]
+    ok = sum(f["received_vnd"] for f in repo.findings(c.conn, p.merchant_id) if finding_status(f) == "MATCHED")  # đơn lệch chưa gọi là đã xác minh
     return dict(merchant_id=p.merchant_id, consent_id=cs["consent_id"], currency="VND",
-                verified_received_vnd=s["received_vnd"], in_transit_vnd=s["in_transit_vnd"],
+                verified_received_vnd=ok, in_transit_vnd=s["in_transit_vnd"],
                 open_shortage_vnd=s["shortage_vnd"], note="Chỉ số tổng hợp; không có dữ liệu người mua.")
 
 
@@ -1015,7 +1028,7 @@ async def tamper(request: Request, authorization=Depends(bearer), xm=Depends(x_m
 @r.post("/demo/receipts", status_code=201, **doc(DEMO, "Giả lập tiền về, hoàn tiền hoặc bút toán", {404: NOT_FOUND}))
 async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """Giả lập dữ liệu mới về (báo có, bản ghi hoàn, bút toán) để xem vòng theo dõi và đóng ca ở sơ đồ 5."""
-    p = gate().check(request, authorization, "act", x_merchant=xm)
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
     _demo_only()
     c = C()
     _check_order_access(c, p, request, body.order_id)
@@ -1026,7 +1039,7 @@ async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(
 @r.post("/demo/reset", **doc(DEMO, "Làm lại demo của một shop từ đầu", {404: "Đang tắt `DEMO_MODE` (`not_found`)"}))
 async def demo_reset(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """Xóa đề xuất, chữ ký duyệt, tiền giả lập, consent, mức phí đã nhập và cài đặt của shop. Không xóa nhật ký."""
-    p = gate().check(request, authorization, "act", x_merchant=xm)
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
     _demo_only()
     return dict(merchant_id=p.merchant_id, removed_actions=C().fees.reset_demo(p.merchant_id, p.actor))
 

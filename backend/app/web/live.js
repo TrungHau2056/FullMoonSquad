@@ -6,7 +6,22 @@
   const bridge = window.API_BRIDGE, EMPTY = { actions: [], log: [] };
 
   /* app.css còn một luật cũ cho .cg (lưới hai cột) đè lên bảng hiệu quả kênh, làm các dòng xếp lệch nhau */
-  document.head.insertAdjacentHTML("beforeend", "<style>.dash .cg{display:block}</style>");
+  /* .info vừa là màu chữ vừa là nút tròn 32px: khối số tiền của đơn "đang về" bị bóp lại và tràn ngang */
+  document.head.insertAdjacentHTML("beforeend", `<style>.dash .cg{display:block}
+.info:not(button){display:revert;width:auto;height:auto;border-radius:0;place-items:normal;color:var(--sky);cursor:auto} .info:not(button):hover{background:transparent;color:var(--sky)} .amt.info{display:block}
+@media (max-width:860px){.amt.info,.amt.info:hover{width:100%;background:#f3f5f7;border-radius:12px} .demo select,.demo button{min-height:34px} .in,input:not([type=checkbox]):not([type=radio]),textarea,.sheet select{font-size:16px!important}
+.info.sm{position:relative} .info.sm:after{content:"";position:absolute;inset:-10px}
+.main .line.src>div:first-child{flex:1 1 100%} .main .line.src .srcact{margin-left:0} .main .line.src .chip{margin-left:4px}}
+.dtop{overflow-y:hidden} .dtop,.snav,.tabs{scrollbar-width:none} .dtop::-webkit-scrollbar,.snav::-webkit-scrollbar,.tabs::-webkit-scrollbar{display:none}
+.sheet{max-height:calc(100dvh - 32px)} #toast{z-index:8}
+@media (min-width:861px){.main{padding-bottom:96px}}
+</style>`);
+  /* trên điện thoại, thanh mục và thanh thẻ cuộn ngang: đưa mục đang mở vào giữa, nếu không người dùng không biết đang ở mục nào */
+  const centre = () => document.querySelectorAll("#main .snav [aria-current], #main .tabs [aria-selected=true]").forEach(x => { const p = x.parentElement; if (p.scrollWidth > p.clientWidth) p.scrollLeft = x.offsetLeft - p.offsetLeft - (p.clientWidth - x.offsetWidth) / 2; });
+  new MutationObserver(centre).observe(document.getElementById("main"), { childList: true });
+  const brand = () => document.querySelector("#head .brand")?.setAttribute("aria-label", "Về trang chính");
+  new MutationObserver(brand).observe(document.getElementById("head"), { childList: true, subtree: true }); brand();
+  new MutationObserver(() => { const h = sheet.querySelector("h2"); if (h) { h.id = "sheet-t"; sheet.setAttribute("aria-labelledby", "sheet-t"); } }).observe(sheet, { childList: true });
 
   window.askBox = () => ""; // trang đơn dùng chung trợ lý AI ở góc màn hình
   window.botPanel = () => { if (!document.getElementById("bot")) { const el = document.createElement("div"); el.id = "bot"; el.hidden = true; document.body.appendChild(el); } const el = document.getElementById("bot"); el.hidden = true; el.innerHTML = ""; };
@@ -15,7 +30,7 @@
      Khi đó để app.js tự xử lý trong trình duyệt như bản mẫu và báo cho người dùng biết. */
   if (bridge.system && bridge.system.state_shared === false) {
     render(true);
-    toast("Chưa nối database: thao tác duyệt chỉ lưu tạm trong trình duyệt này.");
+    bridge.offline("Chưa nối được nơi lưu dữ liệu. Thao tác chỉ lưu tạm trong trình duyệt này.");
     return;
   }
 
@@ -47,7 +62,7 @@
     };
     const [actions, log, consent, settings, contracts, sources, reviews] = await Promise.all([all(), get("/audit?limit=200"), get("/consent"),
       get("/settings"), get("/contracts"), get("/sources"), get("/ai/reviews")]);
-    return { actions, log: log.data, consent, settings, contracts: contracts.data, sources: sources.data, reviews };
+    return { actions, log: log.data, logMore: !!log.next_cursor, consent, settings, contracts: contracts.data, sources: sources.data, reviews };
   }
 
   function fill(a, x) {
@@ -73,7 +88,7 @@
     if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "áp dụng cho mọi bút toán ghi vào sổ kế toán",
       name: `Ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
       entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, x.amount_vnd], ["Có", "131", "Phải thu khách hàng", o.id, x.amount_vnd]] };
-    if (x.action_type === "WRITE_OFF") return { ...base, id: "L" + i, kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi lần sửa sổ kế toán" };
+    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi lần sửa sổ kế toán" };
     return { ...bridge.toAct(x, 0, o.p, o.shop), oid: o.id, id: "B" + i };
   }
 
@@ -91,8 +106,12 @@
       let a = actsOf(o).find(y => y.oid === o.id && y.type === x.action_type && !["RECEIPT_ENTRY", "WRITE_OFF"].includes(y.type));
       if (!a) { const c = o.id + x.action_type; n[c] = (n[c] || 0) + 1; a = extra(o, x, n[c]); S.acts[o.id + a.id] = a; }
       fill(a, x);
+      if (o.state === "ok" && !o.short) o.short = "Tiền đã về đủ";
+      const was = old[o.id + a.id], saved_ = a.msg; // tin nhắn người dùng đang sửa mà bản đã lưu không đổi: giữ chữ đang sửa
+      if (was && was.aid === a.aid && was.st === a.st && was.draft0 === saved_ && was.msg) a.msg = was.msg;
+      a.draft0 = saved_;
       const all = Math.abs(o.exp), now = x.status === "CANCELLED" && (x.cancel_reason || {}).code === "money_arrived" ? all
-        : x.action_type === "REFUND" ? (x.status === "CLOSED" ? all : 0) : CLAIM.includes(x.action_type) ? x.recovered_vnd + (x.written_off_vnd || 0) : 0;
+        : x.action_type === "REFUND" ? (x.status === "CLOSED" ? all : 0) : CLAIM.includes(x.action_type) ? x.recovered_vnd - (x.recovered_in_source_vnd || 0) + (x.written_off_vnd || 0) : 0;
       if (now) back[o.id] = Math.min(all, (back[o.id] || 0) + now);
     }
     Object.assign(S.rec, back);
@@ -174,6 +193,15 @@
     ask0(title, body, label, send ? d => commit(() => done(d), () => send(d)) : done);
   };
 
+  const hold_ = () => { busy = true; document.body.setAttribute("aria-busy", "true"); };
+  const free = () => { busy = false; document.body.removeAttribute("aria-busy"); };
+  /* Đang gửi thì không đổi shop hay vai trò: các bước còn lại sẽ gửi bằng tài khoản của shop khác. */
+  document.addEventListener("change", e => {
+    const k = e.target.dataset.set;
+    if (!busy || !["shop", "role"].includes(k)) return;
+    e.stopImmediatePropagation(); e.target.value = S[k]; toast0("Đang xử lý, chờ một chút.");
+  }, true);
+
   /* Chạy phần đổi màn hình của app.js, giữ lại lời báo và nhật ký của nó, rồi mới gửi. Lời báo chỉ hiện khi backend đã lưu. */
   function commit(local, send) {
     const n = S.log.length, shop = S.shop;
@@ -182,14 +210,13 @@
     try { bad = local(); } finally { msg = hold.msg; hold = null; }
     S.log.splice(0, S.log.length - n);
     if (bad) return bad;
-    busy = true;
-    document.body.setAttribute("aria-busy", "true");
+    hold_();
     (async () => {
       let say = msg || "Đã lưu.";
-      try { say = (await send()) || say; } catch (e) { say = e.message; }
-      try { await sync(shop); } catch { apply(shop); say = "Mất kết nối. Tải lại trang để xem đã lưu chưa."; } // về lại trạng thái đọc được lần cuối
-      busy = false;
-      document.body.removeAttribute("aria-busy");
+      try { say = (await send()) || say; } catch (e) { say = money(e.message); }
+      try {
+        try { await sync(shop); } catch { apply(shop); say = "Mất kết nối. Tải lại trang để xem đã lưu chưa."; } // về lại trạng thái đọc được lần cuối
+      } finally { free(); }
       render(true);
       toast0(say);
     })();
@@ -233,6 +260,7 @@
     if (busy) return;
     const shop = S.shop;
     reset0();
+    S.shop = shop; // bản gốc luôn quay về shop đầu tiên
     Object.keys(store).forEach(apply);
     try { await api(bridge.post(uid("acc", shop), "/demo/reset")); await sync(shop); S.ready = false; S.step = 0; render(true); toast0(`Đã đặt lại dữ liệu demo của ${D.shops[shop].name}.`); }
     catch (e) { toast0(e.message); }
@@ -250,6 +278,26 @@
       h = h.replace('<div class="acts">', `<div class="acts"><button class="btn sm" data-live="draft" data-k="${k}">${ic("spark", 16, 2)}Soạn tin gợi ý</button>`);
     return h;
   };
+  const home1 = home;
+  window.home = () => { // đơn đã làm xong mọi việc được tính là khớp; nói rõ là còn chờ dữ liệu mới xác nhận
+    const n = cnt(whole().filter(o => o.state === "issue" && isShut(o))), h = home1();
+    return n ? h.replace("Đã nhận đủ tiền, sổ ghi đúng", `Gồm ${n} đơn đã xử lý xong, chờ dữ liệu mới xác nhận`) : h;
+  };
+  /* Đơn đã nhận đủ nhờ sao kê mới nhập có thể còn bút toán tiền về chờ duyệt: trang đơn của app.js không vẽ phần xử lý cho đơn đã khớp. */
+  const detail0 = detail;
+  window.detail = id => {
+    const h = detail0(id), o = byId(id), A = o && o.state === "ok" && o.shop === S.shop && !noData(o) ? actsOf(o) : [];
+    if (!A.length) return h;
+    const open = A.some(a => !["rej", "cancel", "closed"].includes(a.st));
+    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}<section class="card"><h2>Xử lý</h2>${A.map(prop).join("")}</section>`;
+  };
+  const logTab0 = logTab;
+  window.logTab = () => logTab0() + ((store[S.shop] || {}).logMore ? '<p class="sub small">Chỉ hiện 200 sự kiện mới nhất của cửa hàng.</p>' : "");
+  const channels1 = channels;
+  window.channels = () => { // ô tổng chia cho tiền khách trả, giống từng dòng và giống backend
+    const c = Object.values(D.shops[S.shop].ch), sum = k => c.reduce((t, m) => t + (m[k] || 0), 0);
+    return sum("paid") ? channels1().replace(/(<span>Phí<\/span><b[^>]*>[^<]*<small>)[^<]*/, `$1${pct(sum("ded") / sum("paid"))}`) : channels1();
+  };
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-live]"); if (!b) return;
     if (busy) return toast0("Đang xử lý, chờ một chút.");
@@ -260,11 +308,11 @@
 
 
   const setShop0 = setShop;
-  window.setShop = v => { setShop0(v); apply(v); render(true); refresh(); };
-  window.LIVE = { api, uid, role, commit, store, busy: () => busy, toast: toast0,
-    after: async say => { await sync(S.shop); render(true); if (say) toast0(say); } };
+  window.setShop = v => { if (busy) return toast0("Đang xử lý, chờ một chút."); setShop0(v); apply(v); render(true); refresh(); };
+  window.LIVE = { api, uid, role, commit, store, busy: () => busy, toast: toast0, money, hold: hold_, free,
+    after: async say => { try { await sync(S.shop); } catch { say = `${say || "Đã lưu."} Chưa tải lại được số liệu, tải lại trang để xem.`; } render(true); if (say) toast0(say); } };
   document.addEventListener("change", e => { if (e.target.dataset.set === "role") refresh(); });
   addEventListener("focus", refresh);
 
-  LIVE.ready = Promise.all(Object.keys(D.shops).map(s => sync(s))).then(() => render(true), e => { console.warn("Chưa đọc được đề xuất đã lưu", e); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); });
+  LIVE.ready = Promise.all(Object.keys(D.shops).map(s => sync(s).catch(() => sync(s)))).then(() => render(true), e => { console.warn("Chưa đọc được đề xuất đã lưu", e); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); });
 })();

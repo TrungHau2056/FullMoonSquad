@@ -30,6 +30,12 @@ PENDING_APPROVAL = {PROPOSED, REVIEWED}
 TRACKING = {COMPLETED_EXTERNALLY, PARTLY_RECOVERED}
 # Hành động đã được duyệt và còn hiệu lực: dùng để phát hiện hành động trùng khi kiểm lại.
 LIVE_APPROVED = {APPROVED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED}
+# Việc ghi sổ: người làm xong là xong, không phải chờ đối tác trả tiền như đòi nợ hay hoàn khách.
+BOOK_WORK = {"LEDGER_FIX", "LINK_CORRECTION", "RECEIPT_ENTRY", "WRITE_OFF"}
+
+
+def finished(a: dict) -> bool:
+    return a["status"] in TERMINAL or (a["status"] == COMPLETED_EXTERNALLY and a["action_type"] in BOOK_WORK)
 
 L1_ROLES = {"accountant", "owner"}
 L2_ROLES = {"owner", "approver2"}

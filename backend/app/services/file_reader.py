@@ -6,6 +6,7 @@ import io
 import re
 import unicodedata
 import zipfile
+import zlib
 from datetime import date, timedelta
 from xml.etree import ElementTree
 
@@ -13,6 +14,7 @@ from ..approvals.fsm import DomainError
 
 MAX_ROWS = 5000
 MAX_COLS = 60
+MAX_CELL = 500  # chữ dài hơn bị cắt: không cột nào cần, mà quét thông tin cá nhân sẽ rất chậm
 MAX_UNZIPPED = 40_000_000
 NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 
@@ -26,12 +28,18 @@ def read_table(raw: bytes) -> tuple[list[str], list[tuple[int, list[str]]]]:
     if not raw:
         raise _bad("File trống.")
     table = _xlsx(raw) if raw[:2] == b"PK" else _csv(raw)
-    rows = [(n, [c.strip() for c in r]) for n, r in table if any(c.strip() for c in r)]
+    rows = [(n, [c.strip()[:MAX_CELL] for c in r]) for n, r in table if any(c.strip() for c in r)]
     if len(rows) < 2:
         raise _bad("File cần một dòng tên cột và ít nhất một dòng dữ liệu.")
     if len(rows) - 1 > MAX_ROWS:
         raise _bad(f"File có {len(rows) - 1} dòng. Mỗi lần nhập tối đa {MAX_ROWS} dòng.")
-    head = rows[0][1][:MAX_COLS]
+    head: list[str] = []
+    for name in rows[0][1][:MAX_COLS]:  # hai cột trùng tên thì thêm số thứ tự để vẫn chọn được từng cột
+        n, unique = 1, name
+        while unique and unique in head:
+            n += 1
+            unique = f"{name} ({n})"
+        head.append(unique)
     return head, [(n, (r + [""] * len(head))[:len(head)]) for n, r in rows[1:]]
 
 
@@ -72,8 +80,7 @@ def _xlsx(raw: bytes) -> list[tuple[int, list[str]]]:
         shared = []
         if "xl/sharedStrings.xml" in names:
             shared = ["".join(t.text or "" for t in si.iter(NS + "t")) for si in tree("xl/sharedStrings.xml").iter(NS + "si")]
-        sheets = [n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)]
-        sheet = min(sheets, key=lambda n: int(re.search(r"\d+", n)[0]))
+        sheet = _first_sheet(names, tree)
         out: list[tuple[int, list[str]]] = []
         for row in tree(sheet).iter(NS + "row"):
             cells: list[str] = []
@@ -88,12 +95,35 @@ def _xlsx(raw: bytes) -> list[tuple[int, list[str]]]:
                     text = (v.text or "") if v is not None else ""
                     if kind == "s" and text:
                         text = shared[int(text)]
+                    elif kind in (None, "n"):
+                        text = _number(text)
                 cells += [""] * (at + 1 - len(cells))
                 cells[at] = text
             out.append((int(row.get("r") or len(out) + 1), cells))
         return out
-    except (zipfile.BadZipFile, KeyError, ValueError, IndexError, RuntimeError, NotImplementedError, ElementTree.ParseError):
+    except (zipfile.BadZipFile, KeyError, ValueError, IndexError, RuntimeError, NotImplementedError, ElementTree.ParseError,
+            zlib.error, LookupError, EOFError, OverflowError):
         raise _bad("Không đọc được file Excel này. Lưu lại thành .xlsx hoặc .csv.")
+
+
+def _first_sheet(names: list[str], tree) -> str:
+    """Trang tính đầu tiên đang hiện, theo thứ tự người dùng thấy. Số trong tên file bên trong không theo thứ tự đó."""
+    rel = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
+    if {"xl/workbook.xml", "xl/_rels/workbook.xml.rels"} <= set(names):
+        target = {r.get("Id"): r.get("Target") or "" for r in tree("xl/_rels/workbook.xml.rels")}
+        for s in tree("xl/workbook.xml").iter(NS + "sheet"):
+            path = target.get(s.get(rel), "")
+            path = path.lstrip("/") if path.startswith("/") else f"xl/{path}"
+            if s.get("state") in (None, "visible") and path in names:
+                return path
+    return min((n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)), key=lambda n: int(re.search(r"\d+", n)[0]))
+
+
+def _number(text: str) -> str:
+    """Ô số của Excel luôn dùng dấu chấm cho phần lẻ: 123.456 là số lẻ, không phải 123 nghìn."""
+    if re.fullmatch(r"-?\d+(\.\d+)?[eE][+-]?\d+", text) and float(text).is_integer():
+        return str(int(float(text)))
+    return text + "0" if re.fullmatch(r"-?\d+\.\d{3}", text) else text
 
 
 def _col(ref: str) -> int:
@@ -129,9 +159,11 @@ def to_date(text: str) -> str | None:
 def to_money(text: str) -> int | None:
     """1.845.614 ₫; 1,845,614.00; 1845614; (15.000) → số nguyên VND. Không hiểu được thì trả None, không đoán."""
     t = re.sub(r"(?i)vn[dđ]|[đ₫]|\s", "", text)
-    neg = t.startswith("-") or (t.startswith("(") and t.endswith(")"))
+    neg = t.startswith("-") or t.endswith("-") or (t.startswith("(") and t.endswith(")"))
     t = t.strip("()-+")
-    if m := re.fullmatch(r"(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)(?:(?!\2)[.,]0{1,2})?", t):
+    if sum(ch.isdigit() for ch in t) > 15:
+        return None
+    if m := re.fullmatch(r"([1-9]\d{0,2}(?:([.,])\d{3})(?:\2\d{3})*)(?:(?!\2)[.,]0{1,2})?", t):
         n = int(re.sub(r"[.,]", "", m[1]))
     elif m := re.fullmatch(r"(\d+)(?:[.,]0{1,2})?", t):
         n = int(m[1])

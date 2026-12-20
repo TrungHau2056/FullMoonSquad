@@ -133,7 +133,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `POST /imports` | `view_orders` | `{merchant_id?}` | `{merchant_id, source, tables{bảng: số dòng}, missing_sources[], duplicates_removed, issues[]}`. Prototype nạp dữ liệu từ `DATA_DIR` lúc khởi động (che PII, bỏ dòng trùng); endpoint này báo cáo bộ nguồn của merchant. Nhập file: mục 5.1. |
-| `POST /reconcile/merchant` | `view_aggregate` | `{merchant_id?, cut_off?}` (`cutoff` cũng nhận) | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, currency, queue[], status_counts{MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING}, view:"full", pending_actions}`; approver2: `queue` lọc, `view:"second_approval"`; RM: chỉ số tổng hợp, `queue:null`, `view:"aggregate"`. `cut_off` khác 02/12/2026 thì tính lại chỉ để xem (`what_if: true`), không ghi gì. |
+| `POST /reconcile/merchant` | `view_aggregate` | `{merchant_id?, cut_off?}` (`cutoff` cũng nhận) | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, currency, queue[], status_counts{MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING}, view:"full", pending_actions}`; approver2: `queue`, `summary`, `status_counts` chỉ tính các ca được giao, không có `channels`, `recommendation`, `view:"second_approval"`; RM: chỉ số tổng hợp, `queue:null`, `view:"aggregate"`. `cut_off` khác 02/12/2026 thì tính lại chỉ để xem (`what_if: true`), không ghi gì. |
 | `POST /reconcile/order` | `view_orders` | `{order_id, merchant_id?}` | `{finding (mục 3), actions[], records{…bản ghi nguồn, cột người mua đã che, tài khoản đối ứng chỉ hiện 4 số cuối}, ai_runs[], audit[]}` |
 
 ### 2.3 Xem ca, lập đề xuất (sơ đồ 3)
@@ -199,8 +199,8 @@ Hỏi đáp chỉ đọc: không lập đề xuất, không đổi trạng thái
 | `POST /channels/recommend` | `channels` | `{merchant_id?}` | `{advice[{channel, decision KEEP/ADD/CHANGE, headline, reason, vpbank_product, vpbank_condition}], channels[{decision KEEP/CHANGE, rationale, metrics, vpbank_nearest, …}], additions[], vpbank_fee_note, …}`. `advice` là câu hiển thị cho từng kênh bán; `channels` là chi tiết từng đối tác. |
 | `GET /consent` | `consent` | – | `[consent]` |
 | `POST /consent` | owner | `{purpose: FINANCING / RM_VIEW, scope?, days? (1–365)}`. Header `Idempotency-Key`. | `201` consent |
-| `POST /consent/{id}/revoke` | owner | – | consent đã thu hồi |
-| `GET /financing/verified-revenue` | `financing` | – | `{merchant_id, consent_id, currency, verified_received_vnd, in_transit_vnd, open_shortage_vnd}`; thiếu consent thì trả `409 consent_missing` |
+| `POST /consent/{id}/revoke` | owner | – | consent đã thu hồi. Mọi consent cùng mục đích còn hiệu lực cũng bị thu hồi |
+| `GET /financing/verified-revenue` | `financing` | – | `{merchant_id, consent_id, currency, verified_received_vnd, in_transit_vnd, open_shortage_vnd}`; `verified_received_vnd` chỉ cộng các đơn đã khớp; thiếu consent thì trả `409 consent_missing` |
 
 Consent: `{consent_id, merchant_id, purpose, scope, granted_by, granted_at, expires_at, revoked_at, status: AUTHORISED / REVOKED / EXPIRED, active}` (trạng thái theo cách gọi của Open Banking).
 
@@ -212,8 +212,8 @@ Consent: `{consent_id, merchant_id, purpose, scope, granted_by, granted_at, expi
 | `GET /findings/{id}/trace` | `audit` | `{order_id, finding_id, steps[{seq, at, event_type, actor, subject_id, request_id, detail, ai_run?}], totals{ai_runs, ai_calls, ai_duration_ms, input_tokens, output_tokens}}`, cũ nhất trước. `ai_run.attempts[]` có thời gian, số token và kết quả từng mục kiểm tra; không có nội dung AI viết. Xem bằng giao diện tại `/trace` |
 | `GET /audit/verify` | `audit` | `{ok, checked, broken_at}` |
 | `POST /demo/audit/tamper` | `audit`, `DEMO_MODE=1` | Mô phỏng người có quyền DB sửa một dòng |
-| `POST /demo/receipts` | `act`, `DEMO_MODE=1` | `{order_id, kind: bank_credit / refund / journal, amount_vnd}`. Giả lập dữ liệu mới về và trả các hành động vừa đổi trạng thái |
-| `POST /demo/reset` | `act`, `DEMO_MODE=1` | Không có body. Xóa đề xuất, chữ ký, tiền giả lập, consent, file đã nhập, mức phí, các lần đối soát lại và cài đặt của shop để làm lại demo; giữ nguyên nhật ký. Trả `{merchant_id, removed_actions}` |
+| `POST /demo/receipts` | `operate`, `DEMO_MODE=1` | `{order_id, kind: bank_credit / refund / journal, amount_vnd}`. Giả lập dữ liệu mới về và trả các hành động vừa đổi trạng thái |
+| `POST /demo/reset` | `operate`, `DEMO_MODE=1` | Không có body. Xóa đề xuất, chữ ký, tiền giả lập, consent, file đã nhập, mức phí, các lần đối soát lại và cài đặt của shop để làm lại demo; giữ nguyên nhật ký. Trả `{merchant_id, removed_actions}` |
 | `GET /scenarios` | `view_orders` | So kết quả rule với `data/scenarios/kich_ban_kiem_thu.csv` |
 | `GET /dataset/root-causes` | không | Bảng tổng hợp toàn dataset của đội |
 
@@ -241,7 +241,7 @@ Hai API để tự thử, cần đăng nhập: `POST /demo/partners/send` `{even
 
 ### 3.2 Action (`approvals/service.py`)
 
-`action_id (ACT-<đơn>-<thứ tự>), finding_id, merchant_id, order_id, action_type, label, amount_vnd, currency, owner, recipient, required_approvals, priority, status, source (ai / manual / system), maker, maker_info, draft{text, kind, evidence_refs, assumptions, written_by, suggested_cause}, ai_run_id, approval_1, approval_2, rejection, info_requests[], cancel_reason{code, message}, outcome{external_ref, user_id, at, comment}, replies[], recovered_vnd, written_off_vnd, write_off_for, receipt_for, journal_lines[], history[], created_at, updated_at` + `allowed_decisions[]`, `allowed_outcomes[]` cho người gọi.
+`action_id (ACT-<đơn>-<thứ tự>), finding_id, merchant_id, order_id, action_type, label, amount_vnd, currency, owner, recipient, required_approvals, priority, status, source (ai / manual / system), maker, maker_info, draft{text, kind, evidence_refs, assumptions, written_by, suggested_cause}, ai_run_id, approval_1, approval_2, rejection, info_requests[], cancel_reason{code, message}, outcome{external_ref, user_id, at, comment}, replies[], recovered_vnd, recovered_in_source_vnd, written_off_vnd, write_off_for, receipt_for, journal_lines[], history[], created_at, updated_at` + `allowed_decisions[]`, `allowed_outcomes[]` cho người gọi.
 
 Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) được che PII trước khi lưu và ghi audit.
 
@@ -256,6 +256,7 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | 403 | `role_forbidden` | Vai trò không có quyền, ngoài phạm vi người duyệt thứ hai, sai lượt duyệt |
 | 403 | `cross_merchant` | Merchant, đơn hay hành động thuộc merchant khác |
 | 403 | `consent_missing` | RM xem merchant chưa có consent `RM_VIEW` |
+| 403 | `aggregate_only` | RM lọc `GET /overview`: lọc hẹp dần thì ra số của từng đơn |
 | 403 | `approver_mismatch` | `approver_id` khác user đang đăng nhập |
 | 403 | `agent_cannot_approve` | Agent hoặc hệ thống duyệt, ghi kết quả |
 | 403 | `accountant_first` | Chủ shop duyệt trước khi kế toán duyệt |
@@ -272,6 +273,8 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | 422 | `idempotency_key_reused` | Khóa đã dùng cho nội dung khác |
 | 409 | `idempotency_in_progress` | Yêu cầu trước cùng khóa còn đang chạy; có `Retry-After` |
 | 422 | `refund_over_limit`, `refund_amount_required` | Hoàn nhiều hơn số khách đã trả còn lại, hoặc số tiền bằng 0 |
+| 422 | `amount_must_match` | Ghi "đã làm" một bút toán với số tiền khác số đã duyệt |
+| 422 | `contact_invalid`, `name_invalid` | Mời nhân viên: số điện thoại sai dạng; tên có chứa số điện thoại hoặc email |
 | 422 | `bad_request` | Chế độ mô phỏng không hợp lệ |
 | 429 | `rate_limited` | Gọi AI quá 20 lần / 60 giây (kèm `Retry-After`) |
 | 429 | `daily_limit` | Hết lượt hỏi đáp trong ngày (kèm `Retry-After`, `usage.resets_at`) |
@@ -321,12 +324,14 @@ Xem trước một file sao kê:
   "mapping": { "date": "Ngày giao dịch", "money_in": "Số tiền vào", "description": "Nội dung", "code": "Mã giao dịch" },
   "missing_fields": [],
   "examples": { "date": { "raw": "01/12/2026", "value": "2026-12-01" }, "money_in": { "raw": "418.460", "value": 418460 } },
-  "rows_total": 1, "rows_new": 1, "rows_duplicate": 0, "rows_error": 0, "rows_matched": 1,
+  "rows_total": 1, "rows_new": 1, "rows_duplicate": 0, "rows_error": 0, "rows_matched": 1, "rows_outgoing": 0,
   "problems": [],
   "changes": [{ "order_id": "ORD-00047", "status_before": "OPEN", "status_after": "MATCHED", "received_after_vnd": 418460, "missing_after_vnd": 0 }]
 }
 ```
 
+- Nhập sao kê xong, các yêu cầu đòi tiền đang theo dõi của đơn đổi kết quả được cập nhật luôn: đủ tiền thì `CLOSED`, một phần thì `PARTLY_RECOVERED`, đề xuất ghi lỗ đang chờ duyệt bị hủy. Yêu cầu đã duyệt nhưng chưa gửi quay lại chờ duyệt theo số mới.
+- `rows_outgoing`: số dòng tiền ra có nhắc mã đơn. Hệ thống không tự trừ vào đơn.
 - Cột tự ghép theo tên. Ghép sai thì gửi lại kèm `mapping`; sửa tay dòng lỗi thì gửi kèm `fixes: {"14": {"money_in": "1.845.614"}}`.
 - Một giao dịch chỉ ghi một lần. Dòng trùng nhận ra bằng mã giao dịch, không có mã thì bằng ngày, số tiền và nội dung.
 - Nhập sao kê xong, hệ thống đối soát lại ngay với các mức phí chủ shop đã xác nhận. Nguồn khác chỉ lưu dòng đã nhập, chưa đổi kết quả (`affects_result: false`).
@@ -357,7 +362,7 @@ Lỗi: `422 date_range_invalid`, `422 date_range_too_long`, `409 nothing_to_run`
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `GET /contracts` | `view_settings` | – | Hợp đồng gốc và các mức phí shop đã nhập (`versions[]`): mức phí, ngày áp dụng, nguồn, người nhập, người xác nhận |
-| `POST /contracts` | `operate` | `{base_contract_id, percent_bps?, fixed_fee_vnd?, commission_bps?, effective_from, effective_to?, source: CONTRACT / PARTNER_NOTICE / MANUAL, dry_run}` | `dry_run: true`: `200` số đơn bị ảnh hưởng. `false`: `201` mức phí mới |
+| `POST /contracts` | `operate` | `{base_contract_id, percent_bps?, fixed_fee_vnd?, commission_bps?, effective_from, effective_to?, source: CONTRACT / PARTNER_NOTICE / MANUAL, dry_run}` | `dry_run: true`: `200` số đơn bị ảnh hưởng. `false`: `201` mức phí mới. `effective_to` từ năm 2100 được hiểu là không có ngày kết thúc |
 | `POST /contracts/confirm` | `edit_settings` | – | Chủ shop xác nhận biểu phí, gồm cả các mức kế toán vừa nhập |
 | `POST /contracts/versions/{id}/void` | `edit_settings` | `{reason}` | Hủy một mức phí nhập sai, vẫn giữ trong lịch sử |
 
@@ -369,7 +374,7 @@ Hai mức cùng ngày bắt đầu thì trả `409 fee_period_overlap` kèm `con
 
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `GET /overview` | `view_aggregate` | `channel?`, `provider?`, `date_from?`, `date_to?` | `orders, matched, waiting, need_action, match_rate, gmv_vnd, received_vnd, in_transit_vnd, missing_vnd, overdue_orders, overdue_vnd, by_channel[], online_only` |
+| `GET /overview` | `view_aggregate` | `channel?`, `provider?`, `date_from?`, `date_to?` | `orders, matched, waiting, handled, need_action, match_rate, gmv_vnd, received_vnd, in_transit_vnd, missing_vnd, overdue_orders, overdue_vnd, by_channel[], online_only` |
 | `GET /findings` | `view_orders` | thêm `channel`, `provider`, `date_from`, `date_to` | Danh sách đơn theo bộ lọc. `detail=true` có thêm `fee_check`: phí theo hợp đồng, phí đối tác đã trừ, phí đã ghi sổ |
 | `GET /settings` | `view_settings` | – | Hạn mức duyệt, kênh đã thêm, nhân viên đã mời, nguồn dữ liệu, tình trạng thiết lập |
 | `PUT /settings/approval` | `edit_settings` | `{single_approver_limit_vnd (1 đến 1.000.000), second_approver_invite_id?}` | Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ giữ số người duyệt cũ |

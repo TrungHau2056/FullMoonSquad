@@ -6,7 +6,8 @@ Ngày chạy: 20/12/2026. Dữ liệu: bộ của BTC, chốt ngày 02/12/2026, 
 
 | Phần | Kết quả |
 |---|---|
-| Test tự động trên Postgres 17 | 401/401 đạt |
+| Test tự động trên Postgres 17 | 440/440 đạt |
+| Quét giao diện tự động | 103 màn × 4 khổ (1280, 768, 390, 320 px) và 497 nút (1280, 390 px): không lỗi bố cục, không lỗi JavaScript, không lời gọi API hỏng |
 | Đối soát 2.400 đơn | 1.813 khớp, 220 đang chờ, 367 lệch |
 | 50 đơn mẫu của BTC | Số tiền 41/41, ngày tiền về 42/42 (các ô còn lại BTC để trống) |
 | 45 kịch bản tính tay | 45/45 đạt |
