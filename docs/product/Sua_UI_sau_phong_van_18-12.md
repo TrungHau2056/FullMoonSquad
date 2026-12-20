@@ -183,6 +183,66 @@ Theo cách Sapo làm checklist cho shop mới. Onboarding 3 bước giữ nguyê
 
 Thêm nút "Xác nhận biểu phí" ở thẻ Biểu phí đối tác; xác nhận xong ghi ngày và ghi vào Nhật ký.
 
+## 14. Sửa theo feedback mentor V2 (20/12)
+
+Nguồn: "[H4B] Full Moon Squad _ Feedback V2 – Wireframe, API và xử lý đối soát". Chỉ làm phần UI và tài liệu; phần backend (Swagger, SQLite views, so sánh model, load test) để Hậu, Dũng.
+
+| Màn | Trước | Sau |
+|---|---|---|
+| Menu chính | Tổng quan, Việc cần làm, Đơn hàng, Kênh bán, Nhật ký. Cài đặt nằm sau avatar | Tổng quan, Việc cần làm, Đơn hàng, Kênh bán, Kết nối dữ liệu, Hệ thống. Avatar còn Tài khoản, Hệ thống, Nhật ký. Trên điện thoại, Hệ thống nằm trong avatar |
+| Kết nối dữ liệu | Nằm trong Cài đặt, nút "Kết nối" | Trang riêng. Mỗi nguồn: "Kết nối API" và "Tải file lên" có icon; đã kết nối thì "Thêm dữ liệu" (Đồng bộ ngay hoặc Tải file lên). Hiện "Đồng bộ lần cuối". Có khung quy tắc nhập dữ liệu |
+| Thiết lập › Bước 1 (sửa lại theo Quỳnh) | Mỗi nguồn có 2 nút Kết nối API, Tải file lên; chữ dài | Tiêu đề "Nhập dữ liệu". Trên cùng là khung xanh nổi bật "Kết nối API" (icon đồng bộ, nút chính "Kết nối"; đã kết nối thì "Đã kết nối API x/5 nguồn" và nút "Quản lý"). Dưới là "Hoặc tải file lên", mỗi nguồn một nút "Tải lên". Vào màn là tự mở cửa sổ Kết nối API; "Để sau" thì đóng, mở lại bằng khung xanh |
+| Cửa sổ Kết nối API | Ô chọn phần mềm + nút Kết nối | Làm theo kiểu trang Tích hợp của các phần mềm lớn: chia nhóm theo nguồn, mỗi phần mềm là một thẻ có logo chữ viết tắt, tên, nút "Kết nối". Đã kết nối thì thẻ viền xanh, "Đồng bộ 23:59 02/12", nút "Ngắt"; nhóm có nhãn "Đã kết nối". Ngân hàng không phải VPBank: thẻ mờ "Chưa hỗ trợ kết nối API", không có nút (cửa sổ này chỉ để kết nối API; tải sao kê ở màn Nhập dữ liệu). Sàn TMĐT chỉ hiện sàn shop đang bán. Chân cửa sổ: "Quyền chỉ đọc", số nguồn đã kết nối, nút Để sau / Xong |
+| Nhập file | Chọn file là xong | 3 bước: chọn file và tải file mẫu, ghép cột (gợi ý sẵn, chuẩn hóa ngày và số tiền), xem trước (dòng hợp lệ, dòng trùng bỏ qua, dòng lỗi sửa được), rồi xác nhận |
+| Thiết lập | Ba bước tròn, có bước Người duyệt | Thanh tiến độ "Bước x/3". Bước: Kết nối dữ liệu, Đối soát lần đầu, Kết quả. Màn Kết quả hiện số đơn khớp, đang về, cần xử lý, tiền thiếu, bảng "Quy tắc duyệt" (Đến 1,000,000 VND: Kế toán; Trên 1,000,000 VND và Sửa sổ kế toán: Kế toán › Chủ shop) có link "Chỉnh sửa" mở hộp đổi hạn mức, rồi nút "Hoàn thành thiết lập" mở Tổng quan |
+| Tổng quan › Hoàn tất thiết lập | Mở sẵn danh sách 6 bước | Mặc định chỉ là một thanh: tiêu đề, "Đã hoàn thành 2/6 bước", thanh tiến độ. Bấm vào mới mở danh sách, để số liệu đối soát nằm ngay dưới |
+| Tổng quan | Không có số theo kênh | Bảng "Theo kênh bán": đơn, tỷ lệ khớp, phí, tiền về sau, công nợ chưa thu. Bấm kênh mở Đơn hàng đã lọc kênh đó. Ghi "Demo hiển thị 1/8 đơn cần xử lý" |
+| Đơn hàng | Số trên tab là số đơn demo | Số trên tab là tổng đơn thật; ghi "Demo hiển thị 1/6 đơn". Đổi tab không mất bộ lọc kênh |
+| ORD-02186 | "Hạn 03/12" | Danh sách và chi tiết cùng ghi "Dự kiến 02/12", "Ân hạn đến hết 03/12". Chi tiết có Rủi ro 0 VND, kiểm tra lại 04/12 |
+| Trang đơn | Không so phí | Khung "Đối chiếu phí": theo hợp đồng, đối tác đã trừ, đã ghi sổ. ORD-00373: VNPAY trừ 16,386, hợp đồng 8,193 vì trừ phí cả 2 giao dịch. Bước Ngân hàng chưa có giao dịch hiện màu xám |
+| Việc cần làm | Bấm vào mở đơn | Bấm vào mở đơn và cuộn tới đúng việc, có viền đánh dấu |
+| Tin soạn sẵn | Không ghi người nhận | Ghi "Gửi tới" lấy từ hồ sơ đối tác hoặc phần mềm bán hàng. Khi duyệt phải tick "Đã kiểm tra người nhận" |
+| ORD-00373 tin gửi khách | "Shop đang hoàn 931,000…" | Khi chờ duyệt: "Shop đang kiểm tra giao dịch trùng và sẽ báo lại". Sau khi duyệt mới đổi sang tin đã hoàn tiền |
+| ORD-00219 | Không có nhãn | Nhãn "Cần kiểm tra", ghi chứng từ cần xem và "Khoản 178,000 chỉ tính một lần" |
+| Lịch sử đơn hàng (ORD-00047) | Bước J&T chuyển tiền "Chưa có" màu đỏ | Ghi "Trễ hạn 79 ngày" màu đỏ. Bước Ngân hàng "Chưa có giao dịch" màu xám |
+| Tin soạn sẵn | Nhãn "AI soạn" | Nhãn "Gợi ý" |
+| Trợ lý AI (mới) | Chỉ có Hỏi AI trong từng đơn | Khung chat nhỏ kiểu Messenger, Shopee: nút tròn xanh góc phải dưới (kế toán, chủ shop), bấm mở cửa sổ 340×460. Đầu khung "Trợ lý AI · Dữ liệu đến 02/12/2026"; lời chào "Xin chào, bạn cần hỗ trợ gì?"; tin nhắn dạng bong bóng; gợi ý nhanh: Việc cần xử lý, Số tiền còn thiếu, Phí theo kênh, Tiền sắp về; ô "Nhập tin nhắn" với nút gửi (mũi tên, xám khi chưa nhập). Hỏi theo mã đơn ORD-xxxxx. Câu trả lời lấy từ dữ liệu của shop, có link "Xem tất cả", "Xem chi tiết" hoặc mã đơn. AI lỗi: "Trợ lý tạm ngừng. Vui lòng thử lại sau." Nút Góp ý dời sang trái nút chat |
+| Hỏi AI | 3 nút trả lời cố định | Khung chat theo đơn: gợi ý "Vì sao thiếu tiền?", "Cần xem chứng từ nào?", "Ai duyệt?" và ô nhập câu hỏi. 5 lượt mỗi đơn mỗi ngày; hết lượt hiện giờ mở lại và nút "Liên hệ kinh doanh" |
+| AI lỗi | Ô cam "AI đang lỗi", ẩn Hỏi AI | Nhãn xám "AI tạm ngừng" và nút "Thử lại", số liệu giữ nguyên |
+| Tổng quan › nút góc phải (sửa lại theo Quỳnh) | "Đối soát lại" | "Cập nhật dữ liệu": mở danh sách nguồn, nguồn API có "Đồng bộ ngay" và giờ đồng bộ lần cuối, nguồn file có "Tải file mới" và khoảng ngày của file. Dòng phụ ghi "· x nguồn từ file". Sau khi đồng bộ hoặc nhập file, hệ thống tự đối soát đơn mới và đơn chưa khớp, thông báo "Đã đối soát lại x đơn" và ghi nhật ký "Đối soát tự động". Đối soát lại theo khoảng ngày chỉ còn ở trang Kết nối dữ liệu |
+| Đối soát lại | Bấm là chạy | Hộp chọn khoảng ngày và phạm vi (đơn mới, chưa khớp, có thay đổi / tất cả), xem trước số đơn sẽ chạy và số bỏ qua, rồi mới chạy |
+| Kênh bán (làm lại theo Quỳnh) | Khung biểu đồ, thẻ từng kênh, Biểu phí, Giao dịch ngoài bán hàng, Cách tính: 5 khung riêng | Một dashboard duy nhất, 2 tab: Hiệu quả, Biểu phí (tab dạng gạch chân như Shopify, Stripe). Bỏ tab "Ngoài bán hàng" (lãi ngân hàng, phí tài khoản): không phải kênh bán; hệ thống vẫn tự loại các giao dịch này khỏi doanh thu. Tab Hiệu quả: hàng số tổng (Doanh thu, Công nợ chưa thu, Phí, Đã khớp), rồi mỗi kênh một hàng: thanh Doanh thu, thanh Tình trạng (Đã khớp / Đang về / Cần xử lý), thanh Phí, Đề xuất. Di chuột hoặc chạm vào hàng thì hiện số đầy đủ và lý do đề xuất. Cách tính nằm trong nút ⓘ. Nút "Thêm kênh bán" ở góc phải, kế toán và chủ shop đều thấy. Tên trang đổi thành "Kênh bán" |
+| Quản trị kênh bán | Trang Kênh bán chỉ xem | Thêm "Thêm kênh bán", "Sửa biểu phí". Biểu phí chuyển từ Cài đặt sang đây. Sửa biểu phí có phí cũ và mới, từ ngày, đến ngày, nguồn, số đơn bị ảnh hưởng. Có lịch sử thay đổi (MoMo 1,1% → 1,5% từ 15/10/2026, 4 đơn của Organic Góc Bếp). Ghi quy tắc "Giả định thẻ nội địa", COD, ví sàn |
+| Hệ thống › Nhân viên và phân quyền | Hạn mức và sửa sổ | Thêm: mặc định 1 người duyệt; vượt hạn mức hoặc sửa sổ: kế toán trước, chủ shop sau; không có kế toán: chủ shop trước, người được chỉ định sau (chọn trong danh sách, mời với vai trò Quản lý) |
+| Nhật ký | Danh sách hoạt động | Nằm trong Hệ thống. Lọc: Nhập dữ liệu, Biểu phí, Đối soát, Duyệt, Kết quả, Khác. Mỗi dòng ghi ai, lúc nào (giờ và ngày), thay đổi gì và căn cứ |
+
+Tài liệu: Sequence Diagram lên V1.2 (sơ đồ 2 vẽ lại phần đồng bộ, tải file, đối soát lại; ghi `store.db`; thêm các endpoint mentor đề xuất, ghi "Planned"; ghi chú Hỏi AI và quy tắc duyệt).
+
+Kiểm tra trên bản ở máy: tải file 3 bước (ghép trùng cột báo lỗi, sửa dòng lỗi tăng số dòng hợp lệ), thiết lập đến màn Kết quả rồi Tổng quan, bấm kênh lọc đơn, ORD-02186, duyệt ORD-00047 phải tick người nhận, ORD-00373 đổi tin sau duyệt, ORD-00219 Cần kiểm tra, AI tạm ngừng, sửa biểu phí MoMo từ 01/11 (ảnh hưởng 2 đơn) rồi đối soát lại, lọc nhật ký, Hệ thống, Tài khoản. Không có lỗi console. Điện thoại 375px không tràn ngang.
+
+### Rà lại chữ toàn app (20/12)
+
+Bỏ các câu giải thích dưới tiêu đề và trong hộp thoại, theo cách các app lớn làm (tiêu đề ngắn, không dòng mô tả nếu tiêu đề đã đủ nghĩa). Một số ví dụ:
+
+| Trước | Sau |
+|---|---|
+| Nhật ký: "Ghi tự động: ai làm, lúc nào, thay đổi gì và căn cứ. Không chỉnh sửa được." | Bỏ |
+| Kênh bán: "Di chuột hoặc chạm vào từng kênh để xem số liệu." | Bỏ |
+| Tổng quan › Theo kênh bán: "Chọn kênh để xem đơn hàng. Tiền về sau: số ngày làm việc trung bình. Đơn vị: VND" | Bỏ |
+| Nhập dữ liệu: "Kết nối hoặc tải lên dữ liệu từng nguồn để bắt đầu đối soát." | Bỏ |
+| Kết nối API: "Chọn phần mềm shop đang dùng. Dữ liệu tự đồng bộ hằng ngày." | Bỏ |
+| Kết nối dữ liệu: khung "Quy tắc nhập dữ liệu" 3 dòng | Nút ⓘ cạnh "Quyền chỉ đọc" |
+| Cập nhật dữ liệu: "Hệ thống tự đối soát sau mỗi lần cập nhật." | Bỏ |
+| Ghép cột: "Ngày đổi về dạng năm-tháng-ngày. Số tiền bỏ dấu phân cách, đơn vị VND." | Bỏ (bảng ghép cột đã có ví dụ) |
+| Các câu "Bản demo bỏ qua bước đăng nhập", "Bản demo không đọc nội dung file…", "Bản demo: nhập bất kỳ…", "Bản demo không gửi lời mời." | Bỏ (thanh demo trên cùng đã ghi "Bản demo") |
+| Hỏi AI: "Hỏi về số tiền, phí, hạn thanh toán, chứng từ hoặc người duyệt của đơn này." | Bỏ |
+| AI lỗi: "AI tạm ngừng. Số liệu và đề xuất vẫn dùng được." | "AI tạm ngừng" và nút "Thử lại" |
+| Tin soạn sẵn: "AI tổng hợp từ chứng từ của đơn. Kiểm tra trước khi gửi." | "Kiểm tra trước khi gửi." |
+| Đơn không mở được: "Đơn không tồn tại hoặc không thuộc shop này." | "Không tìm thấy đơn hàng." |
+| Gợi ý gắn đơn: "Gợi ý theo số tiền và thời gian, chưa có mã đơn xác nhận. Kế toán kiểm tra trước khi gắn." | "Gợi ý theo số tiền và thời gian. Kiểm tra trước khi gắn." |
+| Các bước đối soát: "Tải đơn hàng, sao kê và sổ kế toán", "Tính số tiền dự kiến nhận theo biểu phí đối tác", "Phân loại chênh lệch, lập đề xuất xử lý" | "Tải dữ liệu", "Tính số tiền dự kiến nhận", "Phân loại chênh lệch" |
+| Toast hoàn thành thiết lập: "Đã hoàn thành thiết lập. Chọn vai trò Kế toán để duyệt." | "Đã hoàn thành thiết lập." |
+
 ## Chưa làm
 
 - Màn chi tiết cho đơn khách còn nợ (ghi nhận khoản nợ theo thỏa thuận, hạn trả, nhắc khách): cần mở thêm 1 mã đơn ngoài 5 mã của đề.
