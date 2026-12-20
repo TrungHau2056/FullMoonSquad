@@ -1,12 +1,14 @@
 # Sequence Diagram
 
-AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.1, 19 December 2026
+AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.2, 20 December 2026
 
 These diagrams show how the user, the app, the rules, the AI, the data and the mocked systems work together. The detailed flow covers cash on delivery (COD). The same engine runs on all 2,400 orders, and the duplicate payment and order mapping cases use the same path.
 
 Sources: BRD V1 (rules, API, audit events), BPMN To-Be for COD (steps), team data analysis sheet (expected values).
 
 V1.1 syncs the diagrams with the backend on branch `feat/hau-mvp` (`docs/tech/backend/api-spec.md`, `architecture.md`, `docs/tech/ai-agent-setup.md`) and the UI on branch `feat/ui-demo`. Changes from V1: sign-in and gateway checks, the two AI agents (Investigator, Advisor) and the validator, "request more information" on approval, a second approver role, the receipt entry when money arrives, journal lines for book fixes, consent purposes and the RM pull. What the code and the UI still do differently is listed in "To confirm".
+
+V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added by API sync or by file upload with a template, column mapping and a preview; a re-run takes a date range and a scope and shows the order count first; fee changes keep history and list the orders they affect; Ask AI is a chat per order with a daily limit; the no-accountant approval rule is set in System › Staff and permissions. The database is SQLite (`store.db`). Endpoints marked "Planned" are the names the UI expects; the backend has not built them yet.
 
 ## How to read the diagrams
 
@@ -21,7 +23,7 @@ V1.1 syncs the diagrams with the backend on branch `feat/hau-mvp` (`docs/tech/ba
 | Rules engine | Calculates amounts, dates, matches, exposure and priority. Same data gives the same result |
 | AI gateway and agents | Masks buyer data, sends only allowlisted fields of one merchant. Investigator suggests a cause when evidence conflicts; Advisor writes the explanation and the draft. Model: `claude-sonnet-5-5`, no tools. Never sets an amount or a date |
 | Validator | Checks every AI output against the rule result (numbers, source IDs, PII, codes). Retries once, then blocks |
-| Database | Source records, contracts, findings and actions (CSV loaded into SQLite; buyer data tokenised in a separate vault) |
+| Database | SQLite `store.db`: source records, contracts with their history, sync state per source, uploads, runs, findings and actions. Buyer data tokenised in a separate vault |
 | Audit log | Append-only record of every finding, AI draft and decision, chained with SHA-256 so a change is detected |
 | Accounting software | The shop's own software (MISA, Fast, Excel). A person enters book entries there; the app never posts |
 | Partner (mocked) | Carrier, payment gateway or bank |
@@ -106,31 +108,52 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     autonumber
-    actor ACC as Accountant
+    actor ACC as Accountant or owner
     participant UI as Web UI
     participant API as Backend API
     participant ORC as Orchestrator
     participant RUL as Rules engine
-    participant DB as Database
+    participant DB as Database (store.db)
     participant AUD as Audit log
 
-    ACC->>UI: Connect each source or upload a file
-    UI->>API: POST /imports
-    API->>API: Gateway checks
-    API->>DB: Check columns, mask buyer data,<br/>remove duplicate rows
-    API-->>UI: Tables loaded, missing sources, duplicates removed
-    ACC->>UI: Run reconciliation
-    UI->>API: POST /reconcile/merchant (merchant_id, cut_off)
+    alt Source linked by API
+        ACC->>UI: Thêm dữ liệu › Đồng bộ ngay (or the daily job)
+        UI->>API: POST /sources/{id}/sync
+        API->>DB: Read the last successful sync time
+        API->>DB: Save only records changed since then.<br/>A transaction already stored is not saved again
+        API->>AUD: Data synced (source, rows, time)
+        API-->>UI: New rows, last sync time
+    else Upload a file
+        ACC->>UI: Tải file lên, or download the template first
+        UI->>API: POST /uploads (file, source)
+        API->>API: Gateway checks, file type and size
+        API-->>UI: Suggested column mapping.<br/>Dates and amounts normalised
+        ACC->>UI: Check or change the mapping
+        UI->>API: POST /uploads/{id}/preview (mapping)
+        API->>DB: Compare with stored records
+        API-->>UI: Rows, valid, duplicates skipped, error rows
+        ACC->>UI: Fix error rows, confirm
+        UI->>API: POST /uploads/{id}/confirm
+        API->>DB: Mask buyer data, save valid rows once
+        API->>AUD: File imported (name, rows, skipped)
+    end
+
+    ACC->>UI: Đối soát lại: date range and scope
+    UI->>API: POST /runs/preview (from, to, scope)
+    API->>DB: Count new orders, unmatched orders,<br/>matched orders hit by a new record, refund or fee change
+    API-->>UI: Orders to run, orders skipped
+    ACC->>UI: Start
+    UI->>API: POST /runs (from, to, scope)
     API->>ORC: Start run
-    ORC->>DB: Read orders, payments, COD shipments, payouts,<br/>bank, books, refunds and contracts
+    ORC->>DB: Read orders, payments, COD shipments, payouts,<br/>bank, books, refunds and contracts in force on each date
     DB-->>ORC: Records of this merchant only
 
-    alt A whole source file is missing
+    alt A whole source is missing
         ORC->>DB: Save DATA_MISSING, open no case
         ORC-->>API: Missing source
         API-->>UI: Name the missing source
-    else All source files are present
-        loop Each order
+    else All sources are present
+        loop Each order in scope
             ORC->>RUL: Forecast
             RUL-->>ORC: Contractual net and expected payout date
             ORC->>RUL: Match order, payment or COD, payout, bank, books
@@ -143,22 +166,28 @@ sequenceDiagram
             else Clear exception
                 RUL-->>ORC: OPEN, root cause, exposure, owner team, priority
             else Evidence conflicts and no rule fits
-                RUL-->>ORC: NEEDS_REVIEW
+                RUL-->>ORC: NEEDS_REVIEW, documents to check
             else This order has no valid contract
                 RUL-->>ORC: DATA_MISSING, other orders continue
             end
         end
-        ORC->>DB: Save findings with source record IDs
-        ORC->>AUD: Finding generated
+        ORC->>DB: Save findings with source record IDs, close the run
+        ORC->>AUD: Re-run (range, scope, orders, result)
         ORC-->>API: Measures and queue
-        API-->>UI: P0 customer money, then P1, P2 and Wait
-        UI-->>ACC: Show the queue
+        API-->>UI: GET /overview: counts, then per channel<br/>match rate, fee, payout days, receivables
+        UI-->>ACC: Tổng quan, then Việc cần làm
     end
 ```
 
-In the MVP the backend loads the dataset once at start-up (`DATA_DIR`), and `POST /imports` reports what was loaded. Uploading a file and connecting a partner by API are on the roadmap; in the UI both are mocked. The UI says the run is daily; the code runs it at start-up only.
+The backend MVP loads the dataset once at start-up (`DATA_DIR`) and `POST /imports` reports what was loaded. Sync, upload and run are mocked in the UI with the names above.
 
-An order is overdue only when the cut-off date is later than the expected payout date plus 1 business day. An order still in delivery, with no money collected yet, has no payout date and stays in WAIT.
+After each sync or file import the run starts on its own with scope "new and unmatched orders" (UI: Tổng quan › Cập nhật dữ liệu). The manual re-run with a date range and scope is on Kết nối dữ liệu, used after a fee change.
+
+Rules the UI shows on Kết nối dữ liệu: API takes only changes since the last successful sync; a file fills a missing period or corrects data; a transaction is recorded once.
+
+Payout dates: COD is forecast only once the carrier confirms collection. Count from the order date; an order at or after the cut-off time or on a day off starts on the next business day; add 7 business days. An order is overdue only after 1 business day of grace. Money still in a platform wallet only gets a withdraw reminder. ORD-02186 shows "Dự kiến 02/12" and "Ân hạn đến hết 03/12" on the list and the detail.
+
+Fee changes: `PUT /contracts/{id}` saves a new rate with start date, optional end date and source. Orders before the start date keep the old rate. The response lists the orders affected, which the next re-run includes. MoMo: 1.1% until 14/10/2026, 1.5% from 15/10. When a card fee matches neither the domestic nor the international rate, the domestic rate is used and labelled "Giả định thẻ nội địa".
 
 ## 3. Explain a case and propose an action
 
@@ -215,6 +244,10 @@ The UI shows the draft with an "AI soạn" label, and the journal lines (debit, 
 
 A suggested cause on a NEEDS_REVIEW case is never final. The accountant confirms the cause together with the approval in diagram 4.
 
+Ask AI (UI, mentor V2): a chat per order with two suggested questions, "Vì sao thiếu tiền?" and "Cần xem chứng từ nào?". Answers use only that order's masked records and rule results. Limit 5 questions per order per day; at the limit the UI shows the reopen time and a "Liên hệ kinh doanh" button (backend 429). When the AI is down the UI shows a grey "AI tạm ngừng" label with "Thử lại"; amounts and proposals stay. When evidence conflicts (ORD-00219) the UI labels the case "Cần kiểm tra" and lists the documents to check; VND 178,000 is counted once.
+
+Drafted messages show the recipient taken from the profile the shop allowed (partner profile, or the customer record in the sales software). The approver must tick "Đã kiểm tra người nhận". While the ORD-00373 refund waits for approval the customer message says the shop is checking the duplicate transaction; the "refunded" message is used only after approval.
+
 ## 4. Approve or reject
 
 ```mermaid
@@ -269,6 +302,8 @@ sequenceDiagram
     API-->>UI: Updated status
     Note over ACC,AUD: Approval changes the status only. The app cannot move money or post to the books. An agent or the system can never approve.
 ```
+
+Approval rule (mentor V2): one approver by default. Above the limit or any book fix: accountant first, owner second. A shop with no accountant: owner first, then the person designated in Hệ thống › Nhân viên và phân quyền. A refund that succeeds is deducted once.
 
 ## 5. Act outside the app, track and close
 
@@ -432,7 +467,15 @@ Base URL `/api/v1`. Full list and error codes: `docs/tech/backend/api-spec.md` o
 | Endpoint | Diagram | In BRD V1? |
 |---|---|---|
 | POST /auth/login, GET /me | 1 | No, added in the code |
-| POST /imports | 2. Reports the loaded dataset; file upload is on the roadmap | No, added here |
+| POST /imports | 2. Reports the loaded dataset (MVP) | No, added here |
+| GET /sources, POST /sources/{id}/sync | 2. Sources with last sync time; sync takes only changes | Planned (mentor V2) |
+| POST /uploads, /uploads/{id}/preview, /uploads/{id}/confirm | 2. Template, mapping, preview with duplicate and error rows, confirm | Planned (mentor V2) |
+| POST /runs/preview, POST /runs | 2. Re-run by date range and scope | Planned (mentor V2) |
+| GET /overview | 2. Counts and per channel measures for Tổng quan | Planned (mentor V2) |
+| GET /contracts, PUT /contracts/{id} | 2, 6. Fee schedule, history and orders affected | Planned (mentor V2) |
+| POST /findings/{id}/questions | 3. Ask AI about one order. 5 questions per order per day; 429 gives turns left and the reopen time | Planned (mentor V2) |
+| POST /assistant/questions | 3. Shop-wide assistant (UI: Trợ lý AI). Reads this merchant's findings, measures and channel fees only; never approves or sends. Same masking and AI-down fallback as Ask AI | Planned |
+| POST /proposals/{id}/decisions | 4. Same as /actions/{id}/approve under the mentor's name | Planned (mentor V2) |
 | POST /reconcile/merchant | 1, 2 | Yes |
 | POST /reconcile/order | Same steps as 2, for one order | Yes |
 | GET /findings, GET /findings/{id} | 3 | Yes |
@@ -472,12 +515,12 @@ Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus tw
 | # | What differs or is assumed | Confirm with |
 |---|---|---|
 | 1 | Who gives the first approval. BPMN and the UI: the accountant. Code: the accountant or the owner. If the owner approves first, the second approver must be someone else (`approver2`) | Hậu, An Nguyên |
-| 2 | A shop with no accountant (owner reconciles alone, case mentions it): who is the second approver for book fixes? The code allows an `approver2` user; the UI has no screen to invite one | An Nguyên, Khuê |
+| 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Quản lý). The code calls this role `approver2` | Hậu |
 | 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
 | 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |
 | 5 | Daily run. BPMN and the UI: reconcile every day. Code: once at start-up | Hậu |
-| 6 | Connecting sources. UI: connect or upload per source, mocked. Code: loads the dataset folder. Both say file upload and partner API are roadmap | Hậu, Quỳnh |
-| 7 | Channel to send a claim (email, partner support, Zalo) and attached evidence (UX Feedback Log UX-25). Not in the code or the UI yet | Dũng, Quỳnh |
+| 6 | Connecting sources. UI: API sync and file upload with mapping and preview, mocked. Code: loads the dataset folder. The planned endpoints above are not built | Hậu |
+| 7 | Channel to send a claim and attached evidence (UX-25). The UI now shows the recipient from the partner or customer profile and asks the approver to confirm it. Attachments are not in the code or the UI yet | Dũng |
 | 8 | COD counts from the order time, moved to the next business day if at or after 17:00 or on a day off, then plus 7 business days (case Appendix A, matches all 146 shipments). The BPMN note says delivery date | An Nguyên |
 | 9 | The VND 1,000,000 limit applies to each action (BRD and code). The BPMN note adds amounts together | An Nguyên |
 | 10 | ORD-02400 is WAIT, so the run gives 1,813 and 220. The team sheet labels it NONE and gives 1,814 and 219 | Dũng |

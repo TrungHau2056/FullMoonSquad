@@ -59,6 +59,24 @@ pay_by_id = {r["payment_id"]: r for r in read(DS / "data" / "payments.csv")}
 stl_by_id = {r["settlement_id"]: r for r in read(DS / "data" / "settlements.csv")}
 bank_by_id = {r["statement_line_id"]: r for r in read(DS / "data" / "bank_statement.csv")}
 ref_by_id = {r["refund_id"]: r for r in read(DS / "data" / "refunds.csv")}
+stl_lines = group(read(DS / "data" / "settlement_lines.csv"), "provider_txn_id")
+fee_booked = {}
+for _g in read(DS / "data" / "gl_journal.csv"):
+    if _g["account_code"] == "642" and _g["order_id"]:
+        fee_booked[_g["order_id"]] = fee_booked.get(_g["order_id"], 0) + int(_g["debit_vnd"] or 0)
+
+
+def fee_check(i, plist, calc):
+    """Fee by contract (from the calculation), fee the partner actually deducted, fee booked in the ledger (account 642).
+    None means the partner has not paid out yet, so nothing was deducted."""
+    by_contract = -sum(x[1] for x in calc if x[1] < 0)
+    cod = cods.get(i)
+    if cod:
+        deducted = int(cod["carrier_fee_vnd"]) if cod["remittance_status"] == "remitted" else None
+    else:
+        lines = [x for p in plist for x in stl_lines.get(p["provider_txn_id"], []) if x["line_type"] != "sale" and int(x["amount_vnd"]) < 0]
+        deducted = -sum(int(x["amount_vnd"]) for x in lines) if lines else (0 if plist else None)
+    return [by_contract, deducted, fee_booked.get(i, 0)]
 first_order = {}
 for _o in orders.values():
     first_order[_o["merchant_id"]] = min(first_order.get(_o["merchant_id"], _o["order_time"]), _o["order_time"])
@@ -82,9 +100,11 @@ def contract_for(r, pay):
     return r["contract_id"]
 
 
-def act(i, kind, name, amount, to, note="", msg="", entry=None, later=""):
+def act(i, kind, name, amount, to, note="", msg="", entry=None, later="", msg2=""):
     """entry: drafted journal lines [side, account, name, order, amount]; debits equal credits."""
     out = {"id": i, "kind": kind, "name": name, "amt": int(amount), "to": to, "note": note, "msg": msg}
+    if msg2:  # customer message after the refund is done; msg is the one shown while it waits for approval
+        out["msg2"] = msg2
     if entry:
         assert sum(x[4] for x in entry if x[0] == "Nợ") == sum(x[4] for x in entry if x[0] == "Có"), name
         out.update(entry=entry, later=later)
@@ -143,7 +163,8 @@ def story(r, o, pay, partner, due, grace):
                 f"Đơn có 2 giao dịch thành công, mỗi giao dịch {n(gross)}, tiền đều đã về shop. Sau phí, shop thu thừa {n(-exp)}. Chưa có bản ghi hoàn tiền.",
                 f"Hoàn khách {n(gross)}, gồm cả {n(gross + exp)} phí {partner} đã trừ.",
                 [act("A1", "refund", "Hoàn tiền cho khách", gross, "Khách hàng", f"Qua {partner}, giao dịch thứ 2",
-                     f"Shop chào anh/chị, đơn {i} bị trừ tiền 2 lần. Shop xin lỗi anh/chị và đang hoàn {n(gross)} VND qua {partner}. Shop sẽ báo khi hoàn tiền xong."),
+                     f"Shop chào anh/chị, đơn {i} ghi nhận 2 giao dịch {n(gross)} VND. Shop đang kiểm tra giao dịch trùng và sẽ báo lại anh/chị.",
+                     msg2=f"Shop chào anh/chị, shop đã hoàn {n(gross)} VND cho giao dịch trùng của đơn {i} qua {partner}. Thời gian tiền về tài khoản tùy theo ngân hàng của anh/chị. Shop xin lỗi vì sự bất tiện."),
                  act("A2", "book", "Ghi sổ khoản phải trả khách", -exp, "Sổ kế toán",
                      entry=[["Nợ", "112", "Tiền gửi ngân hàng", i, -exp], ["Có", "3387", "Tiền thừa chưa phân loại", i, -exp]],
                      later=f"Khi hoàn khách xong, ghi tiếp: Nợ 3387: {n(-exp)}; Nợ 642: {n(gross + exp)}; Có 112: {n(gross)}.")])
@@ -282,7 +303,7 @@ def chain_steps(r, o, pay, partner):
     return out
 
 
-rows, cells = [], {}
+rows, cells, days = [], {}, {}
 for r in results:
     if r["merchant_id"] not in SHOPS:
         continue
@@ -292,6 +313,8 @@ for r in results:
     pay = plist[0] if plist else None
     code = pay["provider_code"] if pay else ("VIETQR" if rc == "ORDER_MAPPING_ERROR" else "CASH")
     partner = PARTNER[code]
+    _st = "ok" if rc == "NONE" else "wait" if rc == "IN_TRANSIT" else "issue"
+    days.setdefault(r["merchant_id"], []).append([o["order_time"][:10], _st, partner])  # order date, state, partner: re-run preview and fee-change impact
     due = day(r["expected_payout_date"])
     grace = next_bd(due) if due else None
     exp = r["open_exposure_vnd"]
@@ -340,6 +363,7 @@ for r in results:
             if not int(c["commission_bps"]) and fee:
                 row["rate"] = f"{rate:g}%".replace(".", ",") + (f" + {n(c['fixed_fee_vnd'])}" if int(c["fixed_fee_vnd"]) else "")
         row["calc"] = base
+        row["fee3"] = fee_check(i, plist, base)
         row["grace"] = vn(grace)
         row["review"] = vn(next_bd(grace)) if grace else ""
         ref = due or day(o["order_time"])
@@ -399,11 +423,15 @@ def fee_rows(mid):
         prev = [x for x in contracts.values() if x["merchant_id"] == mid and x["rail_code"] == c["rail_code"] and x["provider_code"] == c["provider_code"] and x["effective_to"] and x["effective_to"] < c["effective_from"]]
         rows_.append({"g": GROUP.get(c["method_code"], "Khác"), "p": name, "fee": ", ".join(parts) or "Không mất phí", "pay": pay,
                       "chg": f"Đổi từ {vn(dt.date.fromisoformat(c['effective_from']))}, trước đó {pct(prev[-1]['percent_bps'])}" if prev else "", "id": c["contract_id"]})
+        if prev:  # fee history: old and new rate, start date, contract ids
+            rows_[-1]["hist"] = {"old": f"Phí {pct(prev[-1]['percent_bps'])}", "new": ", ".join(parts), "from": c["effective_from"], "ct": c["contract_id"], "prev": prev[-1]["contract_id"]}
     order = ["Sàn", "Giao hàng thu hộ", "Thanh toán online", "Ngân hàng", "Khác"]
     return sorted(rows_, key=lambda r: (order.index(r["g"]), r["p"]))
 for k in shops:
     shops[k]["fees"] = fee_rows(k)
 
-out = {"cutoff": vn(CUTOFF), "shops": {k: shops[k] for k in SHOPS}, "orders": rows, "cells": list(cells.values())}
+for k in days:
+    days[k].sort()
+out = {"cutoff": vn(CUTOFF), "shops": {k: shops[k] for k in SHOPS}, "orders": rows, "cells": list(cells.values()), "days": days}
 (HERE / "data.js").write_text("// Generated by build_data.py. Do not edit by hand.\nwindow.DATA = " + json.dumps(out, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
 print(len(rows), "orders,", sum(c["n"] for c in cells.values()), "more in channel totals")
