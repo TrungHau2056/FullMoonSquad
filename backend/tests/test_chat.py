@@ -206,7 +206,7 @@ def test_buyer_phone_in_the_question_is_masked(ask):
     s = Script("Tôi không có thông tin người mua.")
     ask(s, "Khách 0912345678 mua đơn nào?")
     assert "0912345678" not in json.dumps(s.seen)
-    assert not C().conn.execute("SELECT COUNT(*) FROM chat_turns WHERE data LIKE '%0912345678%'").fetchone()[0]
+    assert not C().conn.execute("SELECT COUNT(*) FROM chat_turns WHERE CAST(details AS TEXT) LIKE '%0912345678%'").fetchone()[0]
 
 
 def test_ai_failure_is_reported_and_not_charged(ask):

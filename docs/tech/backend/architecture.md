@@ -30,14 +30,14 @@ flowchart LR
 | 1 | Giao diện theo vai trò | xử lý | `frontend/src/pages/*` (Overview, Orders, OrderDetail, Approvals, Channels, Consent, Audit, Security, Dataset, Architecture, RmHome, Login), `frontend/src/lib/auth.tsx` | Không chứa logic phân quyền; nút hành động hiện theo `allowed_events` do backend trả |
 | 2 | API gateway + orchestrator | bảo mật | `backend/app/api/security.py` (`Gate.check`), `backend/app/api/main.py`; orchestrator pha 1 `services/reconciliation.py`, pha 2 `agents/runner.py` | Middleware `authenticate_first` (xác thực trước khi đọc body), handler 422 có audit, `Gate.check` (RBAC → cô lập merchant → tần suất), `_check_order_access` (đơn khác merchant, phạm vi approver2). Thứ tự: `docs/api-spec.md` mục 1.1 |
 | 3 | Nạp dữ liệu | xử lý | `ingest/loader.py`, `ingest/pii.py`, `adapters/sources.py` (`CsvDataSource`) | Kiểm file và cột bắt buộc (`missing_source_data`), strip mã tham chiếu, bỏ dòng trùng khóa (`duplicate_source_row` → bảng `ingest_issues`), token hóa PII lúc nạp, quét chữ tự do |
-| 4 | Dữ liệu merchant | dữ liệu | `db.py` (`MerchantScope`, `owner_of_record`), `repository.py` | SQLite `var/store.db`; kho token PII tách riêng `var/vault.db` |
+| 4 | Dữ liệu merchant | dữ liệu | `db.py` (`MerchantScope`, `owner_of_record`), `repository.py` | SQLite `var/store.db`; đặt `DATABASE_URL` thì phần trạng thái nằm ở Postgres (`adapters/postgres.py`, [schema](../../data/schema.md)); kho token PII tách riêng `var/vault.db` |
 | 5 | Rule engine | xử lý | `rules/calendar.py`, `money.py`, `context.py`, `classifiers.py`, `evaluate.py`, `metrics.py`, `routing.py`, `channels.py` | Hàm thuần, chạy cho 100% đơn, không gọi AI |
 | 6 | AI gateway | bảo mật | `ai_gateway/gateway.py` | Điểm duy nhất giữ đối tượng LLM |
 | 7 | Investigator | AI | `agents/specs.py` (`AGENTS["investigator"]`), `agents/prompts/investigator.md` | Output nội bộ, được đọc chữ tự do đã bọc |
 | 8 | Advisor | AI | `agents/specs.py` (`AGENTS["advisor"]`), `agents/prompts/advisor.md` | Output có thể ra ngoài, không đọc chữ tự do |
 | 9 | Validator | bảo mật | `validator/validator.py` | 6 nhóm kiểm (7 check), thử lại 1 lần |
 | 10 | Đề xuất + duyệt + theo dõi | bảo mật | `rules/routing.py` (`recommended_actions`), `approvals/fsm.py`, `approvals/service.py`, `approvals/consent.py` | Maker-checker 2 lượt, kiểm lại bằng rule sau lượt cuối, theo dõi tới khi có bằng chứng tiền về, consent |
-| 11 | Audit log | bảo mật | `events.py` (EventBus), `audit/log.py` | Chỉ ghi thêm (trigger SQLite chặn UPDATE/DELETE) + chuỗi băm SHA-256 |
+| 11 | Audit log | bảo mật | `events.py` (EventBus), `audit/log.py` | Chỉ ghi thêm (trigger chặn UPDATE/DELETE) + chuỗi băm SHA-256 |
 | 12 | Làm việc thật ngoài app | người | `POST /actions/{id}/outcome` | App không gửi gì cho đối tác, không chuyển tiền, không ghi sổ. Người làm ở ngoài rồi nhập mã tham chiếu; ca chỉ đóng khi dữ liệu nguồn cho thấy tiền về, có bản ghi hoàn hoặc bút toán đã vào sổ |
 
 Nối các khối duy nhất ở composition root `backend/app/container.py`.

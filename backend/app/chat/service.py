@@ -100,7 +100,7 @@ class ChatService:
         turn = dict(turn_id=f"CHT-{uuid.uuid4().hex[:10]}", conversation_id=conversation_id or f"CNV-{uuid.uuid4().hex[:10]}",
                     user_id=principal.user_id, merchant_id=principal.merchant_id, order_id=order_id,
                     question=redact(question.strip()), answer=None, status="PENDING",
-                    created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"), prompt_version=PROMPT_VERSION, calls=[])
+                    created_at=datetime.now(VN_TZ).isoformat(timespec="milliseconds"), prompt_version=PROMPT_VERSION, calls=[])
         history = repo.chat_history(self.conn, principal.user_id, principal.merchant_id, conversation_id,
                                     HISTORY_TURNS) if conversation_id else []
         with db.transaction(self.conn):  # đếm và giữ lượt trước khi gọi AI: gửi nhiều câu cùng lúc cũng không vượt hạn mức

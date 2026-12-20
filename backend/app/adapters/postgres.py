@@ -1,34 +1,43 @@
-"""Kho trạng thái trên Postgres (Supabase), bật bằng DATABASE_URL.
+"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql (33 bảng, có khóa ngoại).
 
-Chỉ giữ những gì mất đi là không dựng lại được: đề xuất, lượt duyệt, consent, lượt chạy AI, hỏi đáp, khóa chống gửi trùng,
-tin đối tác, nhật ký. Dữ liệu nguồn và kết quả đối soát vẫn ở SQLite cạnh server, dựng lại khi khởi động, nên đọc nhanh.
-Kho PII gốc (vault.db) không bao giờ lên đây.
+- Trạng thái (đề xuất, lượt duyệt, consent, lượt chạy AI, hỏi đáp, khóa chống gửi trùng, tin đối tác, nhật ký): đọc và
+  ghi thẳng ở Postgres.
+- Dữ liệu nguồn và kết quả đối soát: mirror() chép lên Postgres khi có thay đổi, làm đích cho khóa ngoại và để truy vấn.
+  Ứng dụng đọc bản SQLite cạnh server cho nhanh; bản đó dựng lại từ file nguồn mỗi lần khởi động.
+- Kho PII gốc (vault.db) không bao giờ lên đây: mọi cột tên, số điện thoại, số tài khoản chỉ có mã thay thế.
 
 Code nghiệp vụ không biết có hai kho: SplitStore nhìn tên bảng trong câu SQL để chọn nơi chạy.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import threading
 import time
 from contextlib import contextmanager
+from datetime import datetime
 from functools import lru_cache
+from pathlib import Path
 from typing import Iterator
 
 import psycopg
+from psycopg.types.string import TextLoader
 
 from .. import repository as repo
-from ..audit import log as audit
+from ..audit.log import VN_TZ
+from ..rules.channels import PROVIDER_NAMES
 
 SCHEMA = "fms"  # không dùng public: API tự động của Supabase mặc định chỉ mở schema public
 WRITE_LOCK = 20261220  # mọi giao dịch ghi xếp hàng qua một khóa, giống BEGIN IMMEDIATE của SQLite
 PING_AFTER = 20  # giây không dùng thì thử lại kết nối: Vercel đóng băng máy chủ, pooler đóng kết nối rảnh
 BATCH = 500
 
-_AUDIT_TABLE = audit.SCHEMA[:audit.SCHEMA.index("CREATE TRIGGER")]
-DDL = repo.STATE_SCHEMA + _AUDIT_TABLE
-TABLES = tuple(re.findall(r"CREATE TABLE IF NOT EXISTS (\w+)", DDL))
-_TABLE = re.compile(r"\b(FROM|INTO|UPDATE|JOIN|ON|TABLE IF NOT EXISTS)(\s+)(" + "|".join(TABLES) + r")\b")
+TABLES = repo.STATE_TABLES + ("audit_log",)  # bảng mà ứng dụng đọc và ghi ở Postgres
+_TABLE = re.compile(r"\b(FROM|INTO|UPDATE|JOIN)(\s+)(" + "|".join(TABLES) + r")\b")
+PROVIDER_KIND = {"CASH": "cash", "BANK_TRANSFER": "bank", "VIETQR": "bank", "GHN": "carrier", "GHTK": "carrier", "JNT": "carrier",
+                 "SHOPEE": "marketplace", "LAZADA": "marketplace", "TIKTOK": "marketplace", "GRABFOOD": "marketplace",
+                 "SHOPEEFOOD": "marketplace"}
 
 
 @lru_cache(maxsize=512)
@@ -37,23 +46,11 @@ def _pg(sql: str) -> str:
     return _TABLE.sub(rf"\1\2{SCHEMA}.\3", sql).replace("%", "%%").replace("?", "%s")
 
 
-def _ddl() -> str:
-    """Cùng một định nghĩa bảng với SQLite, đổi kiểu cho Postgres. Chạy lại bao nhiêu lần cũng được."""
-    body = _TABLE.sub(rf"\1\2{SCHEMA}.\3", DDL).replace("INTEGER PRIMARY KEY AUTOINCREMENT",
-                                                        "BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY").replace(" INTEGER", " BIGINT")
-    rls = "\n".join(f"ALTER TABLE {SCHEMA}.{t} ENABLE ROW LEVEL SECURITY;" for t in TABLES)
-    return f"""
-CREATE SCHEMA IF NOT EXISTS {SCHEMA};
-{body}
-{rls}
-CREATE UNIQUE INDEX IF NOT EXISTS ux_audit_prev ON {SCHEMA}.audit_log (prev_hash);
-CREATE OR REPLACE FUNCTION {SCHEMA}.audit_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
-BEGIN RAISE EXCEPTION 'audit_log chỉ cho ghi thêm'; END $$;
-CREATE OR REPLACE TRIGGER audit_no_change BEFORE UPDATE OR DELETE ON {SCHEMA}.audit_log
-  FOR EACH ROW EXECUTE FUNCTION {SCHEMA}.audit_append_only();
-CREATE OR REPLACE TRIGGER audit_no_truncate BEFORE TRUNCATE ON {SCHEMA}.audit_log
-  FOR EACH STATEMENT EXECUTE FUNCTION {SCHEMA}.audit_append_only();
-"""
+class _Time(TextLoader):
+    """Thời điểm đọc ra dạng chữ ISO 8601 giờ Việt Nam, như khi ở SQLite."""
+
+    def load(self, data):
+        return datetime.fromisoformat(super().load(data)).astimezone(VN_TZ).isoformat()
 
 
 class Result(list):
@@ -94,14 +91,17 @@ class PgState:
         self._conn: psycopg.Connection | None = None
         with self.transaction() as tx:
             if tx._run("SELECT to_regclass(%s)", (f"{SCHEMA}.once_marks",)).fetchone()[0] is None:
-                tx._conn.execute(_ddl())
+                tx._conn.execute((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
 
     def _connect(self) -> psycopg.Connection:
         # Pooler của Supabase ở chế độ transaction không hỗ trợ prepared statement.
         given = psycopg.conninfo.conninfo_to_dict(self.url)
         ssl = {} if given.get("sslmode") or given.get("host") in ("127.0.0.1", "localhost") else {"sslmode": "require"}
-        return psycopg.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=10,
+        conn = psycopg.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=10,
                                row_factory=_row_factory, **ssl)
+        conn.adapters.register_loader("timestamptz", _Time)
+        conn.adapters.register_loader("jsonb", TextLoader)  # giữ dạng chữ: repository tự đọc JSON
+        return conn
 
     def _ready(self) -> None:
         """Bảo đảm kết nối còn sống TRƯỚC khi chạy. Không tự chạy lại câu lệnh đã gửi: có thể nó đã có tác dụng rồi."""
@@ -128,10 +128,29 @@ class PgState:
 
     def executemany(self, sql: str, seq) -> None:
         """Gộp nhiều dòng vào một câu INSERT: một lượt đi về mạng cho mỗi lô, và giữ đúng thứ tự dòng."""
-        rows, head, tail = [tuple(r) for r in seq], *_pg(sql).rsplit("VALUES", 1)
+        rows, (head, tail) = [tuple(r) for r in seq], _pg(sql).rsplit("VALUES", 1)
+        values, _, rest = tail.partition(")")
         for i in range(0, len(rows), BATCH):
             part = rows[i:i + BATCH]
-            self._run(f"{head}VALUES {', '.join([tail.strip()] * len(part))}", [v for r in part for v in r])
+            self._run(f"{head}VALUES {', '.join([values.strip() + ')'] * len(part))}{rest}", [v for r in part for v in r])
+
+    def load(self, tables: dict[str, list[dict]]) -> dict[str, int]:
+        """Chép các bảng (đã xếp theo thứ tự khóa ngoại). Dòng đã có thì cập nhật, nên chạy lại không sinh bản trùng."""
+        done = {}
+        for name, rows in tables.items():
+            key = [r[0] for r in self._run("SELECT a.attname FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid "
+                                           "AND a.attnum = ANY(i.indkey) WHERE i.indisprimary AND i.indrelid = %s::regclass",
+                                           (f"{SCHEMA}.{name}",))]
+            types = repo.COLUMNS[name]
+            cols = [k for k in types if rows and k in rows[0]]
+            if not rows or not set(key) <= set(cols):
+                continue
+            update = ", ".join(f"{k} = excluded.{k}" for k in cols if k not in key)
+            self.executemany(f"INSERT INTO {SCHEMA}.{name} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)}) "
+                             f"ON CONFLICT ({', '.join(key)}) DO " + (f"UPDATE SET {update}" if update else "NOTHING"),
+                             [[_value(r[k], types[k]) for k in cols] for r in rows])
+            done[name] = len(rows)
+        return done
 
     @contextmanager
     def transaction(self) -> Iterator["PgState"]:
@@ -163,8 +182,17 @@ class PgState:
             self._conn.close()
 
 
+def _value(v, kind: str):
+    """Ô trống trong file nguồn là NULL; cờ 0/1 hoặc Y/N là BOOLEAN."""
+    if v is None or v == "":
+        return None
+    return v in (1, "1", "Y", True) if kind == "BOOLEAN" else v
+
+
 class SplitStore:
-    """Kho chia đôi: bảng trạng thái ở Postgres, còn lại ở SQLite. Không câu SQL nào được dùng bảng của cả hai bên."""
+    """Kho chia đôi: bảng trạng thái ở Postgres, bản đọc của dữ liệu nguồn ở SQLite.
+
+    Không câu SQL nào được dùng bảng của cả hai bên."""
 
     def __init__(self, local, state: PgState):
         self.local, self.state = local, state
@@ -180,6 +208,27 @@ class SplitStore:
 
     def executescript(self, sql: str):
         return self.local.executescript(sql)
+
+    def mirror(self, users: dict[str, dict]) -> dict[str, int]:
+        """Chép dữ liệu nguồn và kết quả đối soát lên Postgres. Không đổi gì so với lần trước thì bỏ qua."""
+        def read(table: str) -> list[dict]:
+            return [dict(r) for r in self.local.execute(f"SELECT * FROM {table}")]
+        local = {r[0] for r in self.local.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+        tables = {t: read(t) if t in local else [] for t in repo.COLUMNS if t not in TABLES}
+        tables["findings"] = [json.loads(r["data"]) | dict(details=r["data"]) for r in tables["findings"]]
+        tables["analysis"] = [dict(merchant_id=r["merchant_id"], details=r["data"]) for r in tables["analysis"]]
+        used = {r[k] for t, k in (("sla_policies", "provider"), ("merchant_provider_contracts", "provider"),
+                                  ("payments", "provider"), ("settlements", "provider"), ("cod_shipments", "carrier"))
+                for r in tables[t] if r.get(k)}
+        tables["providers"] = [dict(provider=p, name_vi=PROVIDER_NAMES.get(p, p), kind=PROVIDER_KIND.get(p, "gateway"))
+                               for p in sorted(used)]
+        shops = {m["merchant_id"] for m in tables["merchants"]}
+        tables["users"] = [dict(user_id=k) | u for k, u in users.items() if u["merchant_id"] in shops | {None}]
+        digest = hashlib.sha256(json.dumps(tables, ensure_ascii=False).encode()).hexdigest()
+        with self.transaction():
+            if not repo.first_time(self, f"mirror:{digest}", datetime.now(VN_TZ).isoformat(timespec="seconds")):
+                return {}
+            return self.state.load(tables)
 
     def commit(self) -> None:
         self.local.commit()  # phía Postgres đã tự lưu từng câu

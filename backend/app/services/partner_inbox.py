@@ -11,12 +11,13 @@ from __future__ import annotations
 import re
 import time
 from dataclasses import dataclass
+from datetime import datetime
 
 from .. import db, telemetry
 from .. import events as ev
 from .. import repository as repo
 from ..approvals.fsm import Actor
-from ..approvals.service import now
+from ..audit.log import VN_TZ
 from ..ingest.pii import token_for
 from ..partners import ghn, sepay, vnpay
 from ..partners.common import BadPayload, BadSignature
@@ -114,7 +115,7 @@ class PartnerInbox:
             n = self.conn.execute("INSERT INTO partner_events (partner, event_key, kind, merchant_id, order_id, amount_vnd, "
                                   "outcome, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
                                   "ON CONFLICT (partner, event_key) DO NOTHING",
-                                  (partner, key, kind, mid, order, amount, outcome, now())).rowcount
+                                  (partner, key, kind, mid, order, amount, outcome, datetime.now(VN_TZ).isoformat(timespec="milliseconds"))).rowcount
             if not n:
                 return "duplicate"
             self.bus.publish(ev.PARTNER_EVENT, actor=f"partner:{partner}", merchant_id=mid,
@@ -154,4 +155,4 @@ class PartnerInbox:
 
 def events_of(conn, merchant_id: str, limit: int = 20) -> list[dict]:
     return db.rows(conn, "SELECT partner, kind, order_id, amount_vnd, outcome, received_at FROM partner_events "
-                         "WHERE merchant_id = ? ORDER BY seq DESC LIMIT ?", (merchant_id, limit))
+                         "WHERE merchant_id = ? ORDER BY received_at DESC LIMIT ?", (merchant_id, limit))

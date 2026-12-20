@@ -29,6 +29,23 @@ def _clean_postgres():
             c.execute("DROP SCHEMA IF EXISTS fms CASCADE")
             c.execute("DROP DATABASE IF EXISTS fms_race")  # kho riêng cho test_concurrency, được xóa giữa các test
             c.execute("CREATE DATABASE fms_race")
+        for url in (PG, psycopg.conninfo.make_conninfo(PG, dbname="fms_race")):
+            _relaxed_schema(url)
+
+
+def _relaxed_schema(url):
+    """Fixture tự dựng thiếu nhiều cột mà dataset BTC có. Bỏ NOT NULL ở các bảng nguồn; bảng trạng thái giữ nguyên mọi ràng buộc.
+    Dataset BTC được thử trên schema nguyên bản ở test_postgres.py."""
+    from app.adapters.postgres import TABLES, PgState
+    PgState(url).close()
+    with psycopg.connect(url, autocommit=True) as c:
+        for t, col in c.execute("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'fms' "
+                                "AND is_nullable = 'NO'").fetchall():
+            if t not in TABLES:
+                try:
+                    c.execute(f"ALTER TABLE fms.{t} ALTER COLUMN {col} DROP NOT NULL")
+                except psycopg.Error:
+                    pass  # cột khóa chính
 
 
 from app.api.main import app  # noqa: E402

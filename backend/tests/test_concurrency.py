@@ -60,7 +60,12 @@ def path(tmp_path, monkeypatch):
 def _wipe(conn):
     raw = conn.state._conn
     raw.execute("ALTER TABLE fms.audit_log DISABLE TRIGGER ALL")
-    raw.execute("TRUNCATE fms.actions, fms.idempotency, fms.demo_receipts, fms.audit_log")
+    raw.execute("TRUNCATE fms.merchants, fms.idempotency, fms.audit_log CASCADE")
+    conn.state.load(dict(merchants=[dict(merchant_id="MCH-001", trade_name="Thử")],
+                         users=[dict(user_id=u, name=u, role=r, merchant_id="MCH-001")
+                                for u, r in (("u-a", "accountant"), ("u-o", "owner"), ("u-k2", "accountant"))],
+                         sales_orders=[dict(order_id="ORD-1", merchant_id="MCH-001")],
+                         findings=[F | dict(root_cause_code=None, status="NEEDS_REVIEW", details="{}")]))
     raw.execute("ALTER TABLE fms.audit_log ENABLE TRIGGER ALL")
 
 

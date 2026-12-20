@@ -17,12 +17,12 @@ needs_pg = pytest.mark.skipif(not URL, reason="chưa đặt TEST_DATABASE_URL")
 
 
 def test_every_state_table_goes_to_postgres_and_source_tables_stay_local():
-    assert set(pg.TABLES) == {"actions", "consents", "ai_runs", "demo_receipts", "idempotency", "partner_events", "chat_turns",
-                              "once_marks", "audit_log"}
-    assert pg._pg("SELECT data FROM actions WHERE a = ? AND b LIKE 'x%'") == "SELECT data FROM fms.actions WHERE a = %s AND b LIKE 'x%%'"
+    assert set(pg.TABLES) == {"actions", "action_approvals", "consents", "ai_runs", "demo_receipts", "idempotency", "partner_events",
+                              "chat_turns", "once_marks", "audit_log"}
+    assert pg._pg("SELECT details FROM actions WHERE a = ? AND b LIKE 'x%'") == "SELECT details FROM fms.actions WHERE a = %s AND b LIKE 'x%%'"
     for t in db.SOURCE_TABLES + db.REFERENCE_TABLES + ("findings", "analysis", "ingest_issues"):
         assert not pg._TABLE.search(f"SELECT * FROM {t}")
-    assert "vault" not in pg._ddl()
+    assert len(repo.COLUMNS) == 33 and "vault" not in repo.COLUMNS
 
 
 @pytest.fixture()
@@ -75,7 +75,7 @@ def test_failed_transaction_leaves_nothing_and_connection_still_works(state):
 def test_reconnects_after_the_server_drops_the_connection(state, monkeypatch):
     with pg.psycopg.connect(URL, autocommit=True) as admin:
         admin.execute("SELECT pg_terminate_backend(%s)", (state._conn.info.backend_pid,))
-    monkeypatch.setattr(pg, "PING_AFTER", 0)
+    monkeypatch.setattr(pg, "PING_AFTER", -1)
     audit.append(state, "X", "u", "MCH-T", "sau khi mất kết nối", {})
     assert audit.verify(state)["ok"]
 
@@ -101,3 +101,82 @@ def test_work_survives_a_restart(tmp_path, monkeypatch):
     assert c.conn.execute("SELECT COUNT(*) FROM audit_log WHERE event_type = 'FINDING_GENERATED'").fetchone()[0] == generated
     assert repo.findings(c.conn, "MCH-015") == findings
     c.conn.close()
+
+
+# ------------------------------------------------------------------ dataset BTC trên schema nguyên bản
+OFFICIAL = config.ROOT / "dataset" / "ai-merchant-revenue-assurance"
+
+
+@pytest.fixture(scope="module")
+def official(tmp_path_factory):
+    """Một máy chủ chạy dataset BTC, database trống, không nới ràng buộc nào."""
+    with pg.psycopg.connect(URL, autocommit=True) as admin:
+        admin.execute("DROP DATABASE IF EXISTS fms_official WITH (FORCE)")
+        admin.execute("CREATE DATABASE fms_official")
+    tmp, mp = tmp_path_factory.mktemp("official"), pytest.MonkeyPatch()
+    for name, value in (("VAR_DIR", tmp), ("STORE_DB", tmp / "store.db"), ("VAULT_DB", tmp / "vault.db"), ("DATA_DIR", OFFICIAL),
+                        ("DATABASE_URL", pg.psycopg.conninfo.make_conninfo(URL, dbname="fms_official"))):
+        mp.setattr(config, name, value)
+    mp.setenv("DATA_SOURCE", "official")
+    c = container.build()
+    yield c
+    c.conn.close()
+    mp.undo()
+
+
+@needs_pg
+def test_official_dataset_loads_completely_and_identically(official):
+    """Mỗi bảng đủ dòng, và từng ô bằng bản mà rule đã dùng để tính."""
+    pgc, total = official.conn.state, 0
+    for t in db.SOURCE_TABLES + db.REFERENCE_TABLES + ("chart_of_accounts",):
+        types = repo.COLUMNS[t]
+        local = [dict(r) for r in official.conn.local.execute(f"SELECT * FROM {t}")]
+        cols = list(local[0])
+        assert set(cols) <= set(types), t
+        there = {tuple(map(_same, r)) for r in pgc._run(f"SELECT {', '.join(cols)} FROM fms.{t}")}
+        here = {tuple(_same(pg._value(r[k], types[k])) for k in cols) for r in local}
+        assert there == here, t
+        total += len(local)
+    assert total > 36_000
+    n = {t: pgc._run(f"SELECT COUNT(*) FROM fms.{t}").fetchone()[0] for t in ("findings", "analysis", "providers", "users")}
+    assert n == dict(findings=2400, analysis=40, providers=n["providers"], users=11) and n["providers"] >= 10
+
+
+def _same(v):
+    """So theo nghĩa: số và chữ số như nhau, thời điểm không phụ thuộc cách viết múi giờ."""
+    return None if v is None else str(v)
+
+
+@needs_pg
+def test_second_start_copies_nothing(official):
+    from app.api.security import USERS
+    assert official.conn.mirror(USERS) == {}
+
+
+@needs_pg
+def test_approvals_become_rows_and_the_database_refuses_bad_ones(official):
+    c, shop = official, "MCH-018"
+    acct, owner = Actor("u-018-acct", "accountant", "Anh Tú"), Actor("u-018-owner", "owner", "Chị Lan")
+    appr2 = Actor("u-018-appr2", "approver2", "Chị Hằng")
+    a = c.approvals.draft(shop, "FND-ORD-00047", acct, manual=dict(action_type="LEDGER_FIX", amount_vnd=418_460))["action"]
+    c.approvals.decide(shop, a["action_id"], owner, "approve")
+    c.approvals.decide(shop, a["action_id"], appr2, "request_info", "thiếu biên bản")
+    c.approvals.decide(shop, a["action_id"], owner, "approve")
+    c.approvals.decide(shop, a["action_id"], appr2, "approve")
+    rows = c.conn.execute("SELECT level, decision, decided_by, voided_at IS NOT NULL FROM action_approvals ORDER BY approval_id")
+    assert [tuple(r) for r in rows] == [(1, "approve", "u-018-owner", True), (2, "request_info", "u-018-appr2", False),
+                                        (1, "approve", "u-018-owner", False), (2, "approve", "u-018-appr2", False)]
+    got = c.conn.execute("SELECT status, amount_vnd, requested_by FROM actions WHERE action_id = ?", (a["action_id"],)).fetchone()
+    assert tuple(got) == ("APPROVED", 418_460, "u-018-acct")
+    bad = (
+        ("một người ký cả hai lượt", "INSERT INTO action_approvals (action_id, level, decision, decided_by, decided_at) "
+                                    f"VALUES ('{a['action_id']}', 2, 'approve', 'u-018-owner', now())"),
+        ("đề xuất cho đơn của shop khác", "UPDATE actions SET order_id = 'ORD-00373'"),
+        ("trạng thái lạ", "UPDATE actions SET status = 'PAID'"),
+        ("số tiền âm", "UPDATE actions SET amount_vnd = -1"),
+        ("thanh toán trỏ sang đơn shop khác", "UPDATE fms.payments SET order_id = 'ORD-00373' WHERE payment_id = 'PAY-000045'"),
+        ("xóa đơn đang có chứng từ", "DELETE FROM fms.sales_orders WHERE order_id = 'ORD-00047'"))
+    for why, sql in bad:
+        with pytest.raises(pg.psycopg.errors.IntegrityError):
+            c.conn.state.execute(sql)
+            pytest.fail("database không chặn: " + why)

@@ -10,7 +10,7 @@
 -- Dùng schema riêng thay cho public: API tự động của Supabase mặc định chỉ mở schema public.
 
 CREATE SCHEMA IF NOT EXISTS fms;
-SET search_path TO fms;
+SET LOCAL search_path TO fms;
 
 -- ============================================================ 1. Danh mục
 CREATE TABLE merchants (
@@ -88,7 +88,7 @@ CREATE TABLE merchant_provider_contracts (
   withholding_bps    INTEGER NOT NULL,
   cutoff_hour        INTEGER NOT NULL,
   sla_business_days  INTEGER NOT NULL,
-  effective_from     DATE NOT NULL,
+  effective_from     DATE,              -- trống thì vẫn nạp, rule báo DATA_MISSING và không đoán ngày
   effective_to       DATE,
   notes              TEXT,
   CHECK (effective_to IS NULL OR effective_to >= effective_from)
@@ -346,7 +346,7 @@ CREATE TABLE findings (
   finding_id            TEXT PRIMARY KEY,
   merchant_id           TEXT NOT NULL,
   order_id              TEXT NOT NULL UNIQUE,
-  root_cause_code       TEXT NOT NULL REFERENCES root_causes (code),
+  root_cause_code       TEXT REFERENCES root_causes (code),  -- trống khi chưa rõ nguyên nhân
   contract_id           TEXT REFERENCES merchant_provider_contracts (contract_id),
   status                TEXT NOT NULL CHECK (status IN ('OPEN', 'WAIT', 'MATCHED', 'NEEDS_REVIEW', 'DATA_MISSING')),
   priority              TEXT,
@@ -362,6 +362,7 @@ CREATE TABLE findings (
   rule_version          TEXT NOT NULL,
   cutoff_date           DATE NOT NULL,
   details               JSONB NOT NULL,   -- chứng từ, lý do, cách tính
+  CHECK (root_cause_code IS NOT NULL OR status IN ('NEEDS_REVIEW', 'DATA_MISSING')),
   UNIQUE (finding_id, merchant_id),
   FOREIGN KEY (order_id, merchant_id) REFERENCES sales_orders (order_id, merchant_id)
 );
@@ -517,6 +518,11 @@ CREATE TABLE analysis (                   -- kết quả tổng hợp sẵn củ
   details      JSONB NOT NULL
 );
 
+CREATE TABLE once_marks (                 -- việc chỉ làm một lần: nạp dữ liệu nguồn, ghi kết quả đối soát vào nhật ký
+  mark        TEXT PRIMARY KEY,
+  created_at  TIMESTAMPTZ NOT NULL
+);
+
 CREATE TABLE ingest_issues (              -- dòng nguồn bị lỗi khi nạp, có thể mang mã không tồn tại
   issue_id      BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   source_table  TEXT NOT NULL,
@@ -533,3 +539,11 @@ BEGIN
 END $$;
 CREATE TRIGGER audit_no_change BEFORE UPDATE OR DELETE ON audit_log FOR EACH ROW EXECUTE FUNCTION audit_append_only();
 CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit_log FOR EACH STATEMENT EXECUTE FUNCTION audit_append_only();
+
+-- Khóa đường vào từ API tự động của Supabase: không có quyền nào được mở. Ứng dụng là chủ bảng nên không bị ảnh hưởng.
+DO $$ DECLARE t TEXT;
+BEGIN
+  FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'fms' LOOP
+    EXECUTE format('ALTER TABLE fms.%I ENABLE ROW LEVEL SECURITY', t);
+  END LOOP;
+END $$;

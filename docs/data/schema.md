@@ -1,8 +1,8 @@
 # Schema dữ liệu
 
-File tạo bảng: [schema.sql](schema.sql) (Postgres 15 trở lên, dùng được cho Supabase). Gồm 32 bảng và 42 khóa ngoại.
+File tạo bảng: [schema.sql](../../backend/app/adapters/schema.sql) (Postgres 15 trở lên, dùng cho Supabase). Gồm 33 bảng và 42 khóa ngoại.
 
-Ứng dụng hiện chạy trên SQLite và **chưa dùng schema này**. Đây là thiết kế cho bước chuyển sang Postgres.
+Đặt `DATABASE_URL` thì ứng dụng tự tạo schema này trong lần chạy đầu và dùng nó. Để trống thì chạy trên SQLite với cùng định nghĩa bảng trạng thái, không có khóa ngoại.
 
 ## 1. Đường đi của tiền
 
@@ -276,19 +276,33 @@ Năm bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner_
 | Từ chối mà không ghi lý do | `CHECK` trên `action_approvals` |
 | Sửa hoặc xóa nhật ký | Trigger trên `audit_log` |
 
-## 6. Khác gì với database đang chạy
+## 6. Dữ liệu nằm ở đâu khi chạy với Supabase
 
-| Hiện tại (SQLite) | Schema này |
-|---|---|
-| Bảng dữ liệu nguồn không có khóa chính | Bảng nào cũng có khóa chính |
-| Không có khóa ngoại | 42 khóa ngoại |
-| Số tiền, người duyệt nằm trong cột JSON | Có cột riêng, lọc và cộng được bằng SQL |
-| Người dùng và đối tác nằm trong code | Bảng `users`, `providers` |
-| Chữ ký duyệt nằm trong `actions.data` | Bảng `action_approvals` |
-| Ngày giờ lưu dạng chữ | `DATE`, `TIMESTAMPTZ` |
+| Dữ liệu | Ghi ở | Ứng dụng đọc từ |
+|---|---|---|
+| Đề xuất, chữ ký duyệt, consent, lượt chạy AI, hỏi đáp, tin đối tác, nhật ký | Supabase | Supabase |
+| Đơn hàng, thanh toán, sao kê, sổ sách, hợp đồng, kết quả đối soát | Supabase (chép lên khi có thay đổi) | Bản SQLite cạnh server, dựng lại từ file nguồn mỗi lần khởi động |
+| Giá trị thật của dữ liệu đã che (`vault.db`) | Chỉ ở server | Server |
 
-Bảng `vault` giữ giá trị thật của dữ liệu đã che không nằm trong schema này và không nên đưa lên cùng database.
+- **Sửa một đơn hàng ngay trên Supabase không làm thay đổi ứng dụng**, vì ứng dụng tính từ file nguồn.
+- Trong các bảng trạng thái, cột `details` là bản ghi đầy đủ mà ứng dụng đọc lại. Các cột khác được ghi cùng lúc để database kiểm và để truy vấn. Không sửa tay một bên.
+- Mọi giao dịch ghi xếp hàng qua một khóa (`pg_advisory_xact_lock`), nên hai máy chủ không ghi chen nhau và chuỗi nhật ký không bị rẽ nhánh.
+- Schema tên `fms`, không phải `public`, và bật Row Level Security không kèm quyền nào, nên API tự động của Supabase không đọc được.
 
-## 7. Đã kiểm tra
+## 7. Nối với Supabase
 
-Dựng bảng bằng SQLite với khóa ngoại bật, nạp toàn bộ 40 shop và 2.400 đơn cùng chứng từ (41.577 dòng): không dòng nào vi phạm khóa. Tám trường hợp phải bị chặn đều bị chặn. Trigger nhật ký và kiểu ngày giờ của Postgres chưa được chạy thử trên Postgres thật.
+1. Tạo project ở Supabase, chọn vùng Singapore.
+2. Bấm **Connect**, chọn **Transaction pooler**, chép chuỗi kết nối (cổng 6543) và thay mật khẩu vào.
+3. Thêm dòng `DATABASE_URL=...` vào `.env` để chạy ở máy, và vào biến môi trường Production trên Vercel để chạy trên web. Không đưa chuỗi này lên git hay vào chat.
+4. Chạy lại ứng dụng. `GET /api/v1/system` trả `"state_store": "postgres"` là đã nối.
+
+Gói miễn phí giới hạn 500 MB và tạm dừng project khi ít hoạt động trong 7 ngày. Khi project bị dừng, web không khởi động được cho tới khi bấm khôi phục trên Supabase.
+
+## 8. Đã kiểm tra
+
+Chạy trên Postgres 17 thật: dữ liệu BTC nạp đủ, từng ô bằng bản mà rule dùng để tính; khởi động lại không mất việc đã làm và không ghi trùng nhật ký; hai máy chủ ghi cùng lúc không rẽ nhánh nhật ký; mất kết nối thì tự nối lại. Các phép thử nằm ở `backend/tests/test_postgres.py` và `test_concurrency.py`.
+
+```
+docker run -d --rm -e POSTGRES_PASSWORD=x -p 127.0.0.1:55432:5432 postgres:17-alpine
+TEST_DATABASE_URL=postgresql://postgres:x@127.0.0.1:55432/postgres python -m pytest
+```

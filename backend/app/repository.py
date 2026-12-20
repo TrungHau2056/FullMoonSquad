@@ -3,12 +3,16 @@
 Mọi hàm đọc theo merchant đều nhận merchant_id bắt buộc.
 
 RESULT_SCHEMA: kết quả đối soát, tính lại được từ dữ liệu nguồn mỗi lần khởi động.
-STATE_SCHEMA: việc người dùng đã làm, mất là không dựng lại được. Đặt DATABASE_URL thì nhóm này nằm ở Postgres
-(adapters/postgres.py), nên SQL ở đây phải chạy được trên cả SQLite và Postgres.
+Trạng thái (STATE_TABLES): việc người dùng đã làm, mất là không dựng lại được. Đặt DATABASE_URL thì nhóm này nằm ở Postgres
+(adapters/postgres.py). Cả hai nơi dùng chung một định nghĩa bảng: adapters/schema.sql. Cột `details` giữ nguyên bản ghi
+đầy đủ để đọc lại; các cột còn lại được ghi cùng lúc để database tự kiểm và để truy vấn.
 """
 from __future__ import annotations
 
 import json
+import re
+from datetime import date, timedelta
+from pathlib import Path
 
 RESULT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS findings (finding_id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL, order_id TEXT,
@@ -17,37 +21,41 @@ CREATE TABLE IF NOT EXISTS analysis (merchant_id TEXT PRIMARY KEY, data TEXT NOT
 CREATE INDEX IF NOT EXISTS ix_findings_merchant ON findings(merchant_id, order_id);
 CREATE INDEX IF NOT EXISTS ix_findings_order ON findings(order_id);
 """
-STATE_SCHEMA = """
-CREATE TABLE IF NOT EXISTS actions (action_id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL, order_id TEXT,
-  status TEXT, data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS consents (consent_id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL, purpose TEXT,
-  scope TEXT, granted_by TEXT, granted_at TEXT, expires_at TEXT, revoked_at TEXT);
-CREATE TABLE IF NOT EXISTS ai_runs (run_id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL, order_id TEXT,
-  agent TEXT, kind TEXT, status TEXT, created_at TEXT, data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS demo_receipts (seq INTEGER PRIMARY KEY AUTOINCREMENT, merchant_id TEXT NOT NULL,
-  order_id TEXT NOT NULL, kind TEXT NOT NULL, amount_vnd INTEGER NOT NULL, created_at TEXT, created_by TEXT);
-CREATE TABLE IF NOT EXISTS idempotency (user_id TEXT NOT NULL, idem_key TEXT NOT NULL, method TEXT, path TEXT,
-  body_hash TEXT, status INTEGER, response TEXT, created_at TEXT, PRIMARY KEY (user_id, idem_key));
-CREATE TABLE IF NOT EXISTS partner_events (seq INTEGER PRIMARY KEY AUTOINCREMENT, partner TEXT NOT NULL,
-  event_key TEXT NOT NULL, kind TEXT, merchant_id TEXT, order_id TEXT, amount_vnd INTEGER, outcome TEXT,
-  received_at TEXT, UNIQUE (partner, event_key));
-CREATE TABLE IF NOT EXISTS chat_turns (seq INTEGER PRIMARY KEY AUTOINCREMENT, turn_id TEXT NOT NULL UNIQUE,
-  conversation_id TEXT NOT NULL, user_id TEXT NOT NULL, merchant_id TEXT NOT NULL, status TEXT, created_at TEXT,
-  data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS once_marks (mark TEXT PRIMARY KEY, created_at TEXT NOT NULL);
-CREATE INDEX IF NOT EXISTS ix_chat_turns_user ON chat_turns(user_id, created_at);
-CREATE INDEX IF NOT EXISTS ix_chat_turns_conversation ON chat_turns(conversation_id, seq);
-CREATE INDEX IF NOT EXISTS ix_actions_merchant ON actions(merchant_id, order_id);
-CREATE INDEX IF NOT EXISTS ix_ai_runs_order ON ai_runs(merchant_id, order_id);
-CREATE INDEX IF NOT EXISTS ix_consents_merchant ON consents(merchant_id);
-CREATE INDEX IF NOT EXISTS ix_demo_receipts_order ON demo_receipts(merchant_id, order_id);
-"""
+STATE_TABLES = ("ai_runs", "actions", "action_approvals", "consents", "chat_turns", "partner_events", "idempotency",
+                "demo_receipts", "once_marks")
+SCHEMA_SQL = re.sub(r"--[^\n]*", "", (Path(__file__).parent / "adapters" / "schema.sql").read_text(encoding="utf-8"))
+# Bảng → {cột: kiểu}, theo đúng thứ tự trong file (bảng được trỏ tới đứng trước).
+COLUMNS: dict[str, dict[str, str]] = {
+    m[1]: dict(re.findall(r"^  (\w+)\s+(TEXT|BIGINT|INTEGER|DATE|TIMESTAMPTZ|BOOLEAN|JSONB)\b", m[2], re.M))
+    for m in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", SCHEMA_SQL, re.S)}
+
+
+def _state_ddl() -> str:
+    """Bảng trạng thái cho SQLite, lấy từ schema.sql. Bỏ khóa ngoại vì bảng nguồn ở SQLite được nạp dạng thô, không có khóa."""
+    out = []
+    for stmt in SCHEMA_SQL.split(";\n"):
+        m = re.match(r"\s*CREATE (?:TABLE (\w+)|(?:UNIQUE )?INDEX \w+ ON (\w+))", stmt)
+        if not m or (m[1] or m[2]) not in STATE_TABLES:
+            continue
+        stmt = re.sub(r"\n\s*FOREIGN KEY[^\n]*|\s+REFERENCES \w+ \([^)]*\)", "", stmt)
+        stmt = re.sub(r",(\s*\))$", r"\1", stmt.rstrip())
+        stmt = stmt.replace("BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY", "INTEGER PRIMARY KEY AUTOINCREMENT")
+        out.append(re.sub(r"CREATE (TABLE|INDEX|UNIQUE INDEX) ", r"CREATE \1 IF NOT EXISTS ", stmt))
+    return ";\n".join(out) + ";"
 
 
 def init(conn) -> None:
     conn.executescript(RESULT_SCHEMA)
     if not hasattr(conn, "state"):  # kho chia đôi: phần trạng thái do adapter Postgres tự tạo
-        conn.executescript(STATE_SCHEMA)
+        conn.executescript(_state_ddl())
+
+
+def _put(conn, table: str, key: str, record: dict) -> None:
+    """Thêm hoặc cập nhật một bản ghi: cột nào có trong bảng thì ghi riêng, cả bản ghi nằm ở `details`."""
+    row = record | dict(details=json.dumps(record, ensure_ascii=False))
+    cols = [c for c in COLUMNS[table] if c in row]
+    conn.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)}) ON CONFLICT ({key}) "
+                 f"DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in cols if c != key)}", [row[c] for c in cols])
 
 
 def first_time(conn, mark: str, created_at: str) -> bool:
@@ -85,22 +93,32 @@ def finding_owner(conn, finding_or_order_id: str) -> str | None:
 
 # ---------------------------------------------------------------- actions
 def save_action(conn, a: dict) -> None:
-    conn.execute("INSERT INTO actions VALUES (?, ?, ?, ?, ?) "
-                 "ON CONFLICT (action_id) DO UPDATE SET status = excluded.status, data = excluded.data",
-                 (a["action_id"], a["merchant_id"], a["order_id"], a["status"], json.dumps(a, ensure_ascii=False)))
+    maker = a["maker"]  # người, hoặc agent:advisor / system:rule-engine
+    _put(conn, "actions", "action_id", a | dict(requested_by=maker if ":" not in maker else
+                                                (a.get("maker_info") or {}).get("requested_by")))
+
+
+def save_decision(conn, action_id: str, stamp: dict) -> None:
+    """Ghi một lượt quyết định. Database tự chặn hai chữ ký cùng lượt và một người ký hai lượt."""
+    if stamp["decision"] == "request_info":  # trả về người lập: các chữ ký đã có hết hiệu lực
+        conn.execute("UPDATE action_approvals SET voided_at = ? WHERE action_id = ? AND voided_at IS NULL",
+                     (stamp["at"], action_id))
+    conn.execute("INSERT INTO action_approvals (action_id, level, decision, decided_by, decided_at, comment) "
+                 "VALUES (?, ?, ?, ?, ?, ?)",
+                 (action_id, stamp["level"], stamp["decision"], stamp["user_id"], stamp["at"], stamp["comment"] or None))
 
 
 def actions(conn, merchant_id: str, order_id: str | None = None) -> list[dict]:
     if order_id:
-        rows = conn.execute("SELECT data FROM actions WHERE merchant_id = ? AND order_id = ? ORDER BY action_id",
+        rows = conn.execute("SELECT details FROM actions WHERE merchant_id = ? AND order_id = ? ORDER BY action_id",
                             (merchant_id, order_id))
     else:
-        rows = conn.execute("SELECT data FROM actions WHERE merchant_id = ? ORDER BY action_id", (merchant_id,))
+        rows = conn.execute("SELECT details FROM actions WHERE merchant_id = ? ORDER BY action_id", (merchant_id,))
     return _load(rows)
 
 
 def action(conn, merchant_id: str, action_id: str) -> dict | None:
-    r = conn.execute("SELECT data FROM actions WHERE merchant_id = ? AND action_id = ?",
+    r = conn.execute("SELECT details FROM actions WHERE merchant_id = ? AND action_id = ?",
                      (merchant_id, action_id)).fetchone()
     return json.loads(r[0]) if r else None
 
@@ -136,35 +154,31 @@ def consents(conn, merchant_id: str | None = None) -> list[dict]:
 
 # ---------------------------------------------------------------- ai runs
 def save_ai_run(conn, run: dict) -> None:
-    conn.execute("INSERT INTO ai_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                 "ON CONFLICT (run_id) DO UPDATE SET status = excluded.status, data = excluded.data",
-                 (run["run_id"], run["merchant_id"], run["order_id"], run["agent"], run["kind"], run["status"],
-                  run["created_at"], json.dumps(run, ensure_ascii=False)))
+    _put(conn, "ai_runs", "run_id", run)
 
 
 def ai_runs(conn, merchant_id: str, order_id: str) -> list[dict]:
-    return _load(conn.execute("SELECT data FROM ai_runs WHERE merchant_id = ? AND order_id = ? ORDER BY created_at DESC",
+    return _load(conn.execute("SELECT details FROM ai_runs WHERE merchant_id = ? AND order_id = ? ORDER BY created_at DESC",
                               (merchant_id, order_id)))
 
 
 # ---------------------------------------------------------------- hỏi đáp
 def save_chat_turn(conn, t: dict) -> None:
-    conn.execute("INSERT INTO chat_turns (turn_id, conversation_id, user_id, merchant_id, status, created_at, data) "
-                 "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (turn_id) DO UPDATE SET status = excluded.status, data = excluded.data",
-                 (t["turn_id"], t["conversation_id"], t["user_id"], t["merchant_id"], t["status"], t["created_at"],
-                  json.dumps(t, ensure_ascii=False)))
+    _put(conn, "chat_turns", "turn_id", t)
 
 
 def chat_used(conn, user_id: str, day: str) -> int:
     """Số lượt đã dùng trong ngày (giờ Việt Nam). Lượt mà AI không trả lời được thì không tính."""
-    return conn.execute("SELECT COUNT(*) FROM chat_turns WHERE user_id = ? AND substr(created_at, 1, 10) = ? "
-                        "AND status != 'UNAVAILABLE'", (user_id, day)).fetchone()[0]
+    next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+    return conn.execute("SELECT COUNT(*) FROM chat_turns WHERE user_id = ? AND created_at >= ? AND created_at < ? "
+                        "AND status != 'UNAVAILABLE'",
+                        (user_id, f"{day}T00:00:00+07:00", f"{next_day}T00:00:00+07:00")).fetchone()[0]
 
 
 def chat_history(conn, user_id: str, merchant_id: str, conversation_id: str, limit: int) -> list[dict]:
     """Các lượt đã trả lời của đúng người này trong cuộc trò chuyện, cũ trước."""
-    return _load(conn.execute("SELECT data FROM chat_turns WHERE conversation_id = ? AND user_id = ? AND merchant_id = ? "
-                              "AND status = 'ANSWERED' ORDER BY seq DESC LIMIT ?",
+    return _load(conn.execute("SELECT details FROM chat_turns WHERE conversation_id = ? AND user_id = ? AND merchant_id = ? "
+                              "AND status = 'ANSWERED' ORDER BY created_at DESC LIMIT ?",
                               (conversation_id, user_id, merchant_id, limit)))[::-1]
 
 

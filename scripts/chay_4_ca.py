@@ -64,6 +64,7 @@ def main() -> int:
         REPORT = ROOT / "reports" / "bon-ca-demo-dataset.md"
     data_label = ("dataset 2.400 đơn của BTC" if args.data == "official"
                   else "`data/fixture/` (tự dựng theo đề, chưa phải dataset chính thức)")
+    os.environ["DATABASE_URL"] = ""  # chạy thử thì không ghi vào Supabase
     os.environ["LLM_PROVIDER"] = args.ai
     if args.model:
         os.environ["ANTHROPIC_MODEL" if args.ai == "anthropic" else "CLAUDE_CLI_MODEL"] = args.model

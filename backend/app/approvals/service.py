@@ -12,7 +12,7 @@ from .. import events as ev
 from .. import repository as repo
 from ..audit.log import VN_TZ
 from ..ingest.pii import redact
-from ..rules.context import REFUND_DONE
+from ..rules.context import REFUND_DONE, vnd
 from ..rules.routing import ACTION_LABELS, MANUAL_TYPES, recommended_actions, required_approvals
 from . import fsm
 from .fsm import Actor, DomainError
@@ -191,11 +191,11 @@ class ApprovalService:
         others = sum(x["amount_vnd"] for x in repo.actions(self.conn, f["merchant_id"], f["order_id"])
                      if x["action_type"] == "REFUND" and x["status"] not in (fsm.REJECTED, fsm.CANCELLED))
         left = max(0, paid - done - others)
-        if not 0 < amount <= left:
-            raise DomainError("refund_over_limit" if amount > 0 else "refund_amount_required",
-                              f"Đơn này chỉ còn hoàn được tối đa {left:,} ₫: khách đã trả {paid:,} ₫, đã hoàn hoặc đang "
-                              f"chờ hoàn {done + others:,} ₫.".replace(",", ".") if amount > 0
-                              else "Số tiền hoàn phải lớn hơn 0.", 422)
+        if amount <= 0:
+            raise DomainError("refund_amount_required", "Số tiền hoàn phải lớn hơn 0.", 422)
+        if amount > left:
+            raise DomainError("refund_over_limit", f"Đơn này chỉ còn hoàn được tối đa {vnd(left)}: khách đã trả {vnd(paid)}, "
+                              f"đã hoàn hoặc đang chờ hoàn {vnd(done + others)}.", 422)
 
     def _no_duplicate(self, f: dict, atype: str) -> None:
         dup = self._live_same_type(f["merchant_id"], f["order_id"], atype)
@@ -244,6 +244,7 @@ class ApprovalService:
                          subject_id=a["action_id"],
                          payload=dict(decision=decision, level=lv, approver=actor.user_id, comment=stamp["comment"]))
         self._save(a, actor.user_id, before, decision)
+        repo.save_decision(self.conn, a["action_id"], stamp)
         if a["action_type"] == "WRITE_OFF" and a["status"] == fsm.APPROVED:
             self._close_write_off(a, actor)
 
