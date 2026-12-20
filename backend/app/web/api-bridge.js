@@ -2,7 +2,8 @@
    1. Trước khi app.js chạy: lấy mọi đơn của từng shop từ backend (GET /findings?detail=true) và ghi vào window.DATA.
       Đơn demo có sẵn trong data.js giữ lời mô tả, chỉ thay số; các đơn khác dựng từ kết quả rule.
    2. Ô "Hỏi AI" ở trang đơn có thêm nút gọi Advisor thật (Claude) qua POST /api/v1/ai/advisor/run.
-   3. Nạp chat.js: khung hỏi đáp về đơn hàng.
+   3. Đề xuất ở màn Kênh bán lấy từ POST /channels/recommend, thay câu viết sẵn trong app.js.
+   4. Nạp chat.js: khung hỏi đáp về đơn hàng.
    Nếu API lỗi, giao diện chạy tiếp bằng data.js như cũ. */
 "use strict";
 (() => {
@@ -12,7 +13,7 @@
   const tokens = {};
   const dmy = s => (s ? s.slice(0, 10).split("-").reverse().join("/") : "");
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const bridge = (window.API_BRIDGE = { ok: false, findings: {}, system: null });
+  const bridge = (window.API_BRIDGE = { ok: false, findings: {}, advice: {}, system: null });
 
   async function token(user) {
     if (!tokens[user]) {
@@ -119,7 +120,8 @@
     const D = window.DATA;
     bridge.system = await fetch(API + "/system").then(r => r.json());
     const shops = Object.keys(D.shops).filter(s => OWNER[s]);
-    const lists = await Promise.all(shops.map(shopFindings));
+    const [lists, recs] = await Promise.all([Promise.all(shops.map(shopFindings)), Promise.all(shops.map(s => post(OWNER[s], "/channels/recommend")))]);
+    shops.forEach((s, i) => { if (recs[i].ok) bridge.advice[s] = recs[i].data.advice; });
     shops.forEach((shop, i) => {
       for (const f of lists[i]) {
         bridge.findings[f.order_id] = f;
@@ -135,10 +137,18 @@
     bridge.ok = true;
   }
 
+  /* ADVICE là bảng câu viết sẵn của app.js. Shop nào backend trả lời thì thay cả bảng của shop đó. */
+  function syncAdvice() {
+    for (const [shop, list] of Object.entries(bridge.advice)) {
+      ADVICE[shop] = Object.fromEntries(list.map(a => [a.channel, { rec: esc(a.headline), why: esc(a.reason), vp: esc(a.vpbank_product), cmp: esc(a.vpbank_condition) }]));
+    }
+    if (route()[0] === "kenh") render(true);
+  }
+
   function loadApp() {
     const s = document.createElement("script");
     s.src = "app.js";
-    s.onload = () => { const c = document.createElement("script"); c.src = "chat.js"; document.body.appendChild(c); };
+    s.onload = () => { syncAdvice(); const c = document.createElement("script"); c.src = "chat.js"; document.body.appendChild(c); };
     document.body.appendChild(s);
   }
 

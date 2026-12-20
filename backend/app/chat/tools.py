@@ -14,10 +14,8 @@ from .. import db
 from .. import repository as repo
 from ..approvals.service import finding_status
 from ..rules import calendar as cal
+from ..rules.channels import PROVIDER_NAMES as PARTNERS
 
-PARTNERS = {"JNT": "J&T", "GHN": "GHN", "GHTK": "GHTK", "MOMO": "MoMo", "ZALOPAY": "ZaloPay", "VNPAY": "VNPAY",
-            "ONEPAY": "OnePay", "VIETQR": "VietQR", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop", "CASH": "Tiền mặt",
-            "BANK_TRANSFER": "Chuyển khoản"}
 CHANNELS = {"WEB": "Website", "POS": "Tại quầy", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop"}
 STATUS = {"MATCHED": "Đã khớp", "WAIT": "Tiền đang về, chưa quá hạn", "OPEN": "Cần xử lý",
           "NEEDS_REVIEW": "Cần kiểm tra", "DATA_MISSING": "Thiếu dữ liệu"}

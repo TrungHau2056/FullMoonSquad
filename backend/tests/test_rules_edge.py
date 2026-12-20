@@ -206,6 +206,34 @@ def test_channel_change_needs_minimum_sample():
     assert recommend(m, [big])["channels"][0]["decision"] == "CHANGE"
 
 
+def _ch(provider, method, channel="WEB", orders=5, overdue=0, codes=()):
+    return dict(channel=channel, provider=provider, method=method, orders=orders, gmv_vnd=1_000_000,
+                overdue_exposure_vnd=overdue, exceptions=len(codes), codes=list(codes))
+
+
+def _advice_of(*chs):
+    return {a["channel"]: a for a in recommend(dict(merchant_id=M, trade_name="Test"), list(chs))["advice"]}
+
+
+def test_channel_advice_follows_the_numbers():
+    """Lời khuyên mỗi kênh phải đổi theo số liệu, không phải câu viết sẵn."""
+    few = _advice_of(_ch("JNT", "COD", overdue=360_000, codes=["COD_NOT_REMITTED"]), _ch("MOMO", "EWALLET"))["WEB"]
+    assert few["decision"] == "ADD" and few["headline"] == "Giữ cách thu tiền hiện tại, thử thêm QR trả trước"
+    assert "36% doanh thu qua J&T (5 đơn)" in few["reason"] and "chưa đủ cơ sở để đổi" in few["reason"]
+    assert few["vpbank_product"] == "MerchantQR"
+    many = _advice_of(_ch("JNT", "COD", orders=MIN_ORDERS_FOR_CHANGE, overdue=360_000, codes=["COD_NOT_REMITTED"]))["WEB"]
+    assert many["decision"] == "CHANGE" and many["headline"].startswith("Xem xét thay J&T") and "chưa đủ cơ sở" not in many["reason"]
+    calm = _advice_of(_ch("ONEPAY", "CARD", "POS"), _ch("CASH", "CASH", "POS"))["POS"]
+    assert (calm["decision"], calm["headline"], calm["reason"]) == ("KEEP", "Giữ nguyên", "Không có đơn cần xử lý.")
+    dup = _advice_of(_ch("VNPAY", "QR_GATEWAY", codes=["DUPLICATE_CAPTURE"]))["WEB"]
+    assert "chặn thanh toán trùng" in dup["headline"] and dup["vpbank_product"] == "EcomPay"
+
+
+def test_marketplace_advice_never_suggests_another_gateway():
+    a = _advice_of(_ch("SHOPEE", "ESCROW", "SHOPEE", orders=50, overdue=900_000, codes=["SETTLEMENT_LATE"]))["SHOPEE"]
+    assert a["headline"] == "Giữ nguyên" and a["vpbank_product"] is None and "không đổi được cổng" in a["reason"]
+
+
 # ------------------------------------------------------------------ nạp dữ liệu
 def test_duplicate_source_row_is_dropped_and_flagged(tmp_path):
     """BRD 14 "dòng nguồn trùng": payment lặp không được biến thành thu trùng giả."""

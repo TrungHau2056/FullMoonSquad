@@ -136,7 +136,7 @@ Hỏi đáp chỉ đọc: không lập đề xuất, không đổi trạng thái
 
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
-| `POST /channels/recommend` | `channels` | `{merchant_id?}` | `{channels[{decision KEEP/CHANGE, rationale, metrics, vpbank_nearest, …}], additions[], vpbank_fee_note, …}` |
+| `POST /channels/recommend` | `channels` | `{merchant_id?}` | `{advice[{channel, decision KEEP/ADD/CHANGE, headline, reason, vpbank_product, vpbank_condition}], channels[{decision KEEP/CHANGE, rationale, metrics, vpbank_nearest, …}], additions[], vpbank_fee_note, …}`. `advice` là câu hiển thị cho từng kênh bán; `channels` là chi tiết từng đối tác. |
 | `GET /consent` | `consent` | – | `[consent]` |
 | `POST /consent` | owner | `{purpose: FINANCING / RM_VIEW, scope?, days? (1–365)}`. Header `Idempotency-Key`. | `201` consent |
 | `POST /consent/{id}/revoke` | owner | – | consent đã thu hồi |
