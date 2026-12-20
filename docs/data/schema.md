@@ -262,7 +262,7 @@ erDiagram
   }
 ```
 
-Năm bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner_events` (tin từ đối tác), `ingest_issues` (dòng nguồn bị lỗi) không có khóa ngoại vì phải ghi được cả mã không tồn tại. `analysis` (số tổng hợp của shop), `demo_receipts` (giả lập cho demo) chỉ nối tới shop hoặc đơn.
+Sáu bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner_events` (tin từ đối tác), `ingest_issues` (dòng nguồn bị lỗi) không có khóa ngoại vì phải ghi được cả mã không tồn tại. `analysis` (số tổng hợp của shop), `demo_receipts` (giả lập cho demo) chỉ nối tới shop hoặc đơn. `once_marks` ghi những việc chỉ làm một lần, như nạp dữ liệu nguồn.
 
 ## 5. Database tự chặn những gì
 
