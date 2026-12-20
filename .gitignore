@@ -6,8 +6,8 @@ __pycache__/
 .env
 reports/
 
-# Dataset chính thức của BTC (tải riêng, xem README)
-dataset/
+# Bản SQLite trong gói dữ liệu BTC trùng nội dung với các file CSV nên không đưa lên git
+dataset/**/*.sqlite
 output/
 
 .vercel

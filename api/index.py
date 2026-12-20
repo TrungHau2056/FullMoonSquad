@@ -15,6 +15,8 @@ DATASET = ROOT / "dataset" / "ai-merchant-revenue-assurance"
 if DATASET.exists():
     os.environ.setdefault("DATA_SOURCE", "official")
     os.environ.setdefault("DATA_DIR", str(DATASET))
+elif os.environ.get("VERCEL"):
+    raise RuntimeError("Gói deploy thiếu dataset của BTC")  # báo lỗi, không âm thầm chạy trên dữ liệu mẫu
 else:
     os.environ.setdefault("DATA_SOURCE", "csv")
 

@@ -52,7 +52,7 @@ Bấm đúp `kiem-thu.cmd` để chạy 45 kịch bản và mở báo cáo trong
 
 ### Chạy trên dataset của BTC
 
-Gói dữ liệu của BTC không lên git vì có tên khách hàng. Chép gói vào `dataset/ai-merchant-revenue-assurance/` (thư mục có `data/`, `reference/`, `practice_set/`). Không sửa file trong gói.
+Gói dữ liệu giả lập của BTC nằm sẵn ở `dataset/ai-merchant-revenue-assurance/` (thiếu file `revenue_assurance.sqlite` vì trùng nội dung với các file CSV). Không sửa file trong gói. Giữ repo ở chế độ riêng tư.
 
 ```powershell
 # Kiểm số trên 2.400 đơn: trạng thái, tập luyện tập 50 đơn, bảng mã nguyên nhân, bốn ca demo
