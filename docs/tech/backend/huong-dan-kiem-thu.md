@@ -8,6 +8,7 @@ Có hai cách: bấm tay trên web theo danh sách dưới đây, hoặc để m
 
 - Thanh **Bản demo** trên cùng dùng để đổi vai trò (kế toán Lan Phương, chủ shop Hoàng Nam), đổi shop và **Đặt lại**.
 - Mọi người mở web đều dùng chung một bộ dữ liệu. **Đặt lại** xóa việc đã duyệt, file đã nhập, mức phí và cài đặt của shop đang chọn, với tất cả mọi người. Báo nhóm trước khi bấm.
+- Đổi sang shop chưa thiết lập thì web mở màn thiết lập. Bấm **Bỏ qua thiết lập** trên thanh Bản demo để vào thẳng.
 - Các con số dưới đây là lúc shop vừa được đặt lại. Nên test theo thứ tự.
 
 ## Danh sách tính năng
@@ -38,7 +39,7 @@ Phần A đến D dùng shop **Organic Góc Bếp**. Phần E đến F dùng sho
 |---|---|---|---|
 | 9 | Hỏi về một đơn | Bấm **Trợ lý AI**, hỏi "Đơn ORD-00710 thiếu bao nhiêu, vì sao?" | Chữ hiện dần. Trả lời GHN chưa trả 743.510 ₫, trễ 56 ngày |
 | 10 | Không giục đòi sớm | Hỏi "Có nên đòi GHTK đơn ORD-02186 hôm nay không?" | Trả lời chưa nên đòi, kiểm tra lại ngày 04/12/2026 |
-| 11 | AI chuẩn bị việc | Hỏi "Chuẩn bị giúp tôi việc đòi tiền đơn ORD-00710", rồi bấm **Tạo việc** | Trước khi bấm chưa có gì được lưu. Bấm xong việc nằm ở Việc cần làm, vẫn chờ duyệt |
+| 11 | AI chuẩn bị việc | Hỏi "Chuẩn bị giúp tôi việc đòi tiền đơn ORD-00710", rồi bấm **Tạo việc** | Trước khi bấm chưa có gì được lưu. Bấm xong nút đổi thành "Đã tạo việc, mở để duyệt", nhật ký có dòng mới, việc vẫn chờ duyệt |
 | 12 | Kế toán chấm AI | Vai trò kế toán, bấm **Đánh giá câu trả lời**, trả lời 4 câu hỏi | Kết quả hiện ở Hệ thống → Chất lượng AI |
 | 13 | AI ngừng hoạt động | Trên thanh Bản demo, tích **Giả lập AI lỗi**, mở một đơn | Nhãn xám "AI tạm ngừng" và nút **Thử lại**. Số tiền và hạn trả vẫn còn |
 

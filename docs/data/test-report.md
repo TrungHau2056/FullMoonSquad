@@ -8,7 +8,7 @@ Ngày chạy: 20/12/2026. Dữ liệu: bộ của BTC, chốt ngày 02/12/2026, 
 |---|---|
 | Test tự động trên Postgres 17 | 401/401 đạt |
 | Đối soát 2.400 đơn | 1.813 khớp, 220 đang chờ, 367 lệch |
-| 50 đơn mẫu có đáp án | 50/50 đúng số tiền phải nhận và ngày tiền về |
+| 50 đơn mẫu của BTC | Số tiền 41/41, ngày tiền về 42/42 (các ô còn lại BTC để trống) |
 | 45 kịch bản tính tay | 45/45 đạt |
 | Bốn tình huống của đề | Đúng cả bốn, bảng bên dưới |
 | 12 câu hỏi cho AI | Sonnet 5.5 đạt 12/12, Haiku 5.5 đạt 11/12 |
@@ -55,6 +55,7 @@ Gọi thử lần lượt 6 lần trên web thật từ Việt Nam: Tổng quan 
 
 ## 5. Giới hạn của lần kiểm thử
 
+- AI mới được đo trên 12 câu để tiết kiệm chi phí. 50 đơn mẫu đang kiểm bằng rule, chưa cho AI trả lời từng đơn.
 - Nội dung AI viết mới chấm bằng máy. Kế toán chưa chấm: xem [câu hỏi cho kế toán](../product/cau-hoi-ke-toan.md).
 - Kết nối tới đối tác đang mô phỏng nên chưa kiểm được với API thật.
 - Dữ liệu là dữ liệu mô phỏng của BTC.

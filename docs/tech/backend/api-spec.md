@@ -213,7 +213,7 @@ Consent: `{consent_id, merchant_id, purpose, scope, granted_by, granted_at, expi
 | `GET /audit/verify` | `audit` | `{ok, checked, broken_at}` |
 | `POST /demo/audit/tamper` | `audit`, `DEMO_MODE=1` | Mô phỏng người có quyền DB sửa một dòng |
 | `POST /demo/receipts` | `act`, `DEMO_MODE=1` | `{order_id, kind: bank_credit / refund / journal, amount_vnd}`. Giả lập dữ liệu mới về và trả các hành động vừa đổi trạng thái |
-| `POST /demo/reset` | `act`, `DEMO_MODE=1` | Không có body. Xóa đề xuất, chữ ký, tiền giả lập và consent của shop để làm lại demo; giữ nguyên nhật ký. Trả `{merchant_id, removed_actions}` |
+| `POST /demo/reset` | `act`, `DEMO_MODE=1` | Không có body. Xóa đề xuất, chữ ký, tiền giả lập, consent, file đã nhập, mức phí, các lần đối soát lại và cài đặt của shop để làm lại demo; giữ nguyên nhật ký. Trả `{merchant_id, removed_actions}` |
 | `GET /scenarios` | `view_orders` | So kết quả rule với `data/scenarios/kich_ban_kiem_thu.csv` |
 | `GET /dataset/root-causes` | không | Bảng tổng hợp toàn dataset của đội |
 
