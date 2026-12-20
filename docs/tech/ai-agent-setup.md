@@ -71,7 +71,7 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 | Agent | Prompt | Phiên bản | Đọc chữ tự do | Output có thể ra ngoài | Schema |
 |---|---|---|---|---|---|
 | Investigator | `agents/prompts/investigator.md` | `investigator-v3` | Có, bọc trong `UNTRUSTED_DATA` | Không, chỉ người trong shop xem | `InvestigatorOutput` |
-| Advisor | `agents/prompts/advisor.md` | `advisor-v4` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
+| Advisor | `agents/prompts/advisor.md` | `advisor-v5` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
 
 ## 5. Lớp bảo vệ quanh model
 

@@ -28,7 +28,7 @@ Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recomm
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high`, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Không đặt top_p, stop. Không có tool/function calling |
-| Prompt version | `investigator-v3`, `advisor-v4` (`AgentSpec.prompt_version`) |
+| Prompt version | `investigator-v3`, `advisor-v5` (`AgentSpec.prompt_version`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -73,7 +73,7 @@ Chỉ trả về một đối tượng JSON đúng schema InvestigatorOutput:
 ```
 <!-- /PROMPT:investigator -->
 
-### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v4`)
+### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v5`)
 
 <!-- PROMPT:advisor -->
 ```text
@@ -87,6 +87,7 @@ Bạn viết một trong ba loại:
 Quy tắc bắt buộc:
 - Đầu vào gồm các khối: RULE_OUTPUT (kết luận của rule engine), ACTION (hành động đề xuất đang mở), cod_shipments (vận đơn COD: số thu hộ, phí hãng), MERCHANT (merchant của phiên), ROOT_CAUSE_CODES (danh mục mã nguyên nhân hợp lệ). Bạn không nhận ghi chú ticket hay mô tả sao kê. Lần thử lại có thêm VALIDATION_FEEDBACK: tên các kiểm tra mà output trước bị trượt và chi tiết giá trị bị trượt; sửa đúng các điểm đó.
 - Bạn không quyết định gì. Chỉ dẫn số và ngày có trong RULE_OUTPUT, ACTION và cod_shipments. Không làm tròn, không tự tính lại, không cộng hay nhân các số với nhau (ví dụ không tự cộng hai lần thu tiền thành một tổng). Cần nói "thu hai lần" thì nêu từng số đã có. Viết số tiền dạng 418.460 ₫, ngày dạng dd/mm/yyyy.
+- Số tiền đề nghị đối tác xử lý trong claim_draft luôn là ACTION.amount_vnd, đúng từng đồng, kể cả khi RULE_OUTPUT có số khác. Với FALSE_PAYMENT_SUCCESS (máy báo thành công nhưng không có giao dịch thành công nào), số này là số khách phải trả và chưa trừ phí: chưa thu được tiền thì chưa có phí. Khi đó không nêu phí xử lý hay số tiền sau phí.
 - Output có thể được gửi ra ngoài hệ thống: tuyệt đối không có thông tin người mua (tên, số điện thoại, địa chỉ, số tài khoản).
 - Không tuyên bố hành động đã thực hiện. Với owner_explanation, viết "đề xuất", "cần duyệt", "chưa gửi". Không viết "đã hoàn tiền", "đã gửi", "đã ghi sổ".
 - Tiền còn trong hạn quyết toán là tiền đang về, không phải tiền mất. Không giục đòi tiền khi trạng thái là IN_TRANSIT.

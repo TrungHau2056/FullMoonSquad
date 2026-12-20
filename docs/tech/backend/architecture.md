@@ -92,7 +92,7 @@ sequenceDiagram
   FE->>API: POST /api/v1/findings/ORD-00047/draft (Idempotency-Key)
   API->>RUN: (kiểm rate limit 20/60s) Advisor cho hành động ứng viên
   RUN->>AIG: 9. build_pack → chỉ trường trong allowlist, 1 merchant, bỏ UNTRUSTED_DATA với Advisor, quét PII
-  AIG->>LLM: 10. complete(system prompt advisor-v4, payload)
+  AIG->>LLM: 10. complete(system prompt advisor-v5, payload)
   LLM-->>AIG: JSON AdvisorOutput (claim_draft gửi JNT, dẫn 418.460 ₫)
   RUN->>VAL: 11. validate: schema, số, ngày, mã, record, PII, câu "đã thực hiện"
   alt trượt (sau 1 lần thử lại có VALIDATION_FEEDBACK)

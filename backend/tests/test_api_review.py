@@ -170,7 +170,7 @@ def test_system_ingest_issues_do_not_expose_records(client):
     s = client.get("/api/v1/system").json()
     assert s["ingest_issues"] == []
     assert s["agents"]["investigator"]["prompt_version"] == "investigator-v3"
-    assert s["agents"]["advisor"]["prompt_version"] == "advisor-v4"
+    assert s["agents"]["advisor"]["prompt_version"] == "advisor-v5"
 
 
 # ------------------------------------------------------------------ prompt injection qua Investigator
