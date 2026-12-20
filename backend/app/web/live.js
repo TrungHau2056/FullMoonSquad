@@ -15,6 +15,7 @@
 .dtop{overflow-y:hidden} .dtop,.snav,.tabs{scrollbar-width:none} .dtop::-webkit-scrollbar,.snav::-webkit-scrollbar,.tabs::-webkit-scrollbar{display:none}
 .sheet{max-height:calc(100dvh - 32px)} #toast{z-index:8}
 @media (min-width:861px){.main{padding-bottom:96px}}
+@media (max-width:860px){.info.sm{width:32px;height:32px}}
 </style>`);
   /* trên điện thoại, thanh mục và thanh thẻ cuộn ngang: đưa mục đang mở vào giữa, nếu không người dùng không biết đang ở mục nào */
   const centre = () => document.querySelectorAll("#main .snav [aria-current], #main .tabs [aria-selected=true]").forEach(x => { const p = x.parentElement; if (p.scrollWidth > p.clientWidth) p.scrollLeft = x.offsetLeft - p.offsetLeft - (p.clientWidth - x.offsetWidth) / 2; });
