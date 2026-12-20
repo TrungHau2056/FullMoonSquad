@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field
 SESSION, IMPORT, CASE, APPROVAL, AI, CHANNEL, TRACE, DEMO = (
     "1. Phiên và hệ thống", "2. Nạp dữ liệu và đối soát", "3. Ca cần xử lý", "4. Duyệt và theo dõi", "5. AI",
     "6. Kênh bán, consent và vốn", "7. Nhật ký và trace", "8. Demo và kiểm thử")
-PARTNER = "9. Đối tác (mô phỏng)"
+SETTINGS = "9. Biểu phí, đối soát lại và cài đặt"
+PARTNER = "10. Đối tác (mô phỏng)"
 
 TAGS = [
     dict(name=SESSION, description="Đăng nhập, người dùng hiện tại, cấu hình đang chạy."),
@@ -19,6 +20,7 @@ TAGS = [
     dict(name=CHANNEL, description="Gợi ý kênh thu tiền, đồng ý chia sẻ dữ liệu, doanh thu đã xác minh."),
     dict(name=TRACE, description="Nhật ký chỉ ghi thêm, kiểm tra chuỗi băm, dòng thời gian của từng đơn."),
     dict(name=DEMO, description="Chỉ dùng khi trình diễn và kiểm thử. Nhóm `/demo` tắt khi `DEMO_MODE=0`."),
+    dict(name=SETTINGS, description="Mức phí shop nhập và xác nhận, chạy lại đối soát, hạn mức duyệt, kênh bán, nhân viên, nguồn dữ liệu."),
 ]
 
 PARTNER_TAG = dict(name=PARTNER, description="Webhook theo định dạng của ngân hàng, cổng thanh toán, hãng giao. "
@@ -88,7 +90,7 @@ def doc(tag: str, summary: str, errors: dict[int, str] | None = None, *, auth: b
     if idempotency:
         out[400] = BAD_KEY
     out |= errors or {}
-    res = dict(tags=[tag], summary=summary,
+    res = dict(tags=[tag], summary=summary if auth else f"{summary} (công khai)",
                responses={c: dict(description=d, content={"application/problem+json": {"schema": PROBLEM_REF}})
                           for c, d in sorted(out.items())})
     if idempotency:

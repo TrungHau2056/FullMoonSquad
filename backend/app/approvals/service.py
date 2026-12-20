@@ -116,15 +116,21 @@ class ApprovalService:
             merchant_id=f["merchant_id"], order_id=f["order_id"], action_type=rec["action_type"],
             label=action_label(rec["action_type"], f.get("root_cause_code")), amount_vnd=int(rec["amount_vnd"]), currency="VND",
             owner=rec.get("owner") or f.get("owner") or "", recipient=rec.get("recipient"),
-            required_approvals=required_approvals(rec["action_type"], int(rec["amount_vnd"])),
+            required_approvals=self._approvals_needed(f["merchant_id"], rec["action_type"], int(rec["amount_vnd"])),
             priority=f["priority"], status=fsm.PROPOSED, source=source, maker=maker, maker_info=maker_info,
             draft=None, ai_run_id=None, approval_1=None, approval_2=None, rejection=None, cancel_reason=None,
             info_requests=[], outcome=None, replies=[], recovered_vnd=0, write_off_for=None,
             evidence_refs=list(f["evidence_refs"]), recheck_date=f.get("recheck_date"), created_at=now())
 
+    def _approvals_needed(self, merchant_id: str, action_type: str, amount: int) -> int:
+        return required_approvals(action_type, amount, repo.approval_limit(self.conn, merchant_id))
+
     # ------------------------------------------------------------ sơ đồ 3: lập đề xuất
-    def recommendations(self, f: dict) -> list[dict]:
-        return recommended_actions(f) if finding_status(f) in ("OPEN", "NEEDS_REVIEW", "DATA_MISSING") else []
+    def recommendations(self, f: dict, limit: int | None = None) -> list[dict]:
+        """limit: hạn mức một người duyệt của shop. Dựng cả danh sách đơn thì đọc một lần rồi truyền vào."""
+        if finding_status(f) not in ("OPEN", "NEEDS_REVIEW", "DATA_MISSING"):
+            return []
+        return recommended_actions(f, repo.approval_limit(self.conn, f["merchant_id"]) if limit is None else limit)
 
     def draft(self, *args, **kw) -> dict:
         return drive(self.draft_steps(*args, **kw))
@@ -288,6 +294,31 @@ class ApprovalService:
         if kind and kind != "journal" and self._evidence_total(a, kind) >= a["amount_vnd"] > 0:
             return dict(code="money_arrived", message=f"Đã thấy {EVIDENCE_LABEL[kind]} đủ số tiền trước khi làm.")
         return None
+
+    def recalculated(self, merchant_id: str, order_ids: set[str], actor: Actor) -> int:
+        """Đơn vừa đối soát lại ra số khác: đề xuất còn chờ duyệt phải theo số mới. Đã duyệt xong thì giữ nguyên.
+
+        Rule không còn đề xuất việc đó thì hủy; số tiền đổi thì xóa chữ ký và lời nhắn cũ, duyệt lại từ lượt 1."""
+        n = 0
+        for a in repo.actions(self.conn, merchant_id):
+            if a["order_id"] not in order_ids or a["status"] not in fsm.PENDING_APPROVAL or a["source"] == "manual" \
+                    or a["action_type"] in ("WRITE_OFF", "RECEIPT_ENTRY"):
+                continue
+            rec = next((r for r in self.recommendations(self._finding(merchant_id, a["finding_id"]))
+                        if r["action_type"] == a["action_type"]), None)
+            before = a["status"]
+            if rec and rec["amount_vnd"] == a["amount_vnd"]:
+                continue
+            if rec:
+                a |= dict(status=fsm.PROPOSED, amount_vnd=rec["amount_vnd"], required_approvals=rec["required_approvals"],
+                          draft=None, approval_1=None, approval_2=None)
+                repo.void_approvals(self.conn, a["action_id"], now())
+            else:
+                a |= dict(status=fsm.CANCELLED, cancel_reason=dict(
+                    code="resolved", message="Đối soát lại theo biểu phí mới: đơn không còn cần việc này."))
+            self._save(a, actor.user_id, before, "recalculated")
+            n += 1
+        return n
 
     # ------------------------------------------------------------ sơ đồ 5: làm ngoài app, theo dõi, đóng
     def outcome(self, merchant_id: str, action_id: str, actor: Actor, kind: str, *, note: str = "",

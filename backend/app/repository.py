@@ -4,7 +4,7 @@ Mọi hàm đọc theo merchant đều nhận merchant_id bắt buộc.
 
 RESULT_SCHEMA: kết quả đối soát, tính lại được từ dữ liệu nguồn mỗi lần khởi động.
 Trạng thái (STATE_TABLES): việc người dùng đã làm, mất là không dựng lại được. Đặt DATABASE_URL thì nhóm này nằm ở Postgres
-(adapters/postgres.py). Cả hai nơi dùng chung một định nghĩa bảng: adapters/schema.sql. Cột `details` giữ nguyên bản ghi
+(adapters/postgres.py). Cả hai nơi dùng chung định nghĩa bảng: adapters/schema.sql và schema_v2.sql. Cột `details` giữ nguyên bản ghi
 đầy đủ để đọc lại; các cột còn lại được ghi cùng lúc để database tự kiểm và để truy vấn.
 """
 from __future__ import annotations
@@ -14,6 +14,8 @@ import re
 from datetime import date, timedelta
 from pathlib import Path
 
+from . import config
+
 RESULT_SCHEMA = """
 CREATE TABLE IF NOT EXISTS findings (finding_id TEXT PRIMARY KEY, merchant_id TEXT NOT NULL, order_id TEXT,
   priority TEXT, root_cause_code TEXT, data TEXT NOT NULL);
@@ -22,18 +24,28 @@ CREATE INDEX IF NOT EXISTS ix_findings_merchant ON findings(merchant_id, order_i
 CREATE INDEX IF NOT EXISTS ix_findings_order ON findings(order_id);
 """
 STATE_TABLES = ("ai_runs", "actions", "action_approvals", "consents", "chat_turns", "partner_events", "idempotency",
-                "demo_receipts", "once_marks", "feedback")
-SCHEMA_SQL = re.sub(r"--[^\n]*", "", (Path(__file__).parent / "adapters" / "schema.sql").read_text(encoding="utf-8"))
+                "demo_receipts", "once_marks", "feedback",
+                "fee_versions", "reconciliation_runs", "reconciliation_run_items", "approval_settings", "merchant_channels",
+                "staff_invitations", "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews")
+SHOP_TABLES = ("reconciliation_runs", "fee_versions", "approval_settings", "merchant_channels", "staff_invitations",
+               "source_connections", "shop_setup", "import_rows", "import_batches", "ai_reviews")  # cài đặt của shop, theo thứ tự xóa được
+
+
+def _sql(name: str) -> str:
+    return re.sub(r"--[^\n]*", "", (Path(__file__).parent / "adapters" / name).read_text(encoding="utf-8"))
+
+
+SCHEMA_SQL, SCHEMA_V2_SQL = _sql("schema.sql"), _sql("schema_v2.sql")
 # Bảng → {cột: kiểu}, theo đúng thứ tự trong file (bảng được trỏ tới đứng trước).
 COLUMNS: dict[str, dict[str, str]] = {
     m[1]: dict(re.findall(r"^  (\w+)\s+(TEXT|BIGINT|INTEGER|DATE|TIMESTAMPTZ|BOOLEAN|JSONB)\b", m[2], re.M))
-    for m in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", SCHEMA_SQL, re.S)}
+    for m in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", SCHEMA_SQL + SCHEMA_V2_SQL, re.S)}
 
 
 def _state_ddl() -> str:
     """Bảng trạng thái cho SQLite, lấy từ schema.sql. Bỏ khóa ngoại vì bảng nguồn ở SQLite được nạp dạng thô, không có khóa."""
     out = []
-    for stmt in SCHEMA_SQL.split(";\n"):
+    for stmt in (SCHEMA_SQL + SCHEMA_V2_SQL).split(";\n"):
         m = re.match(r"\s*CREATE (?:TABLE (\w+)|(?:UNIQUE )?INDEX \w+ ON (\w+))", stmt)
         if not m or (m[1] or m[2]) not in STATE_TABLES:
             continue
@@ -55,7 +67,8 @@ def _put(conn, table: str, key: str, record: dict) -> None:
     row = record | dict(details=json.dumps(record, ensure_ascii=False))
     cols = [c for c in COLUMNS[table] if c in row]
     conn.execute(f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)}) ON CONFLICT ({key}) "
-                 f"DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in cols if c != key)}", [row[c] for c in cols])
+                 f"DO UPDATE SET {', '.join(f'{c} = excluded.{c}' for c in cols if c != key)}",
+                 [json.dumps(row[c]) if isinstance(row[c], list) else row[c] for c in cols])
 
 
 def first_time(conn, mark: str, created_at: str) -> bool:
@@ -76,7 +89,9 @@ def save_findings(conn, findings: list[dict]) -> None:
 
 
 def findings(conn, merchant_id: str) -> list[dict]:
-    return _load(conn.execute("SELECT data FROM findings WHERE merchant_id = ? ORDER BY order_id", (merchant_id,)))
+    """Các đơn thuộc phạm vi sản phẩm (xem config.in_scope). Kho vẫn giữ kết quả của mọi đơn."""
+    rows = _load(conn.execute("SELECT data FROM findings WHERE merchant_id = ? ORDER BY order_id", (merchant_id,)))
+    return [f for f in rows if config.in_scope(f)]
 
 
 def finding(conn, merchant_id: str, finding_or_order_id: str) -> dict | None:
@@ -101,8 +116,7 @@ def save_action(conn, a: dict) -> None:
 def save_decision(conn, action_id: str, stamp: dict) -> None:
     """Ghi một lượt quyết định. Database tự chặn hai chữ ký cùng lượt và một người ký hai lượt."""
     if stamp["decision"] == "request_info":  # trả về người lập: các chữ ký đã có hết hiệu lực
-        conn.execute("UPDATE action_approvals SET voided_at = ? WHERE action_id = ? AND voided_at IS NULL",
-                     (stamp["at"], action_id))
+        void_approvals(conn, action_id, stamp["at"])
     conn.execute("INSERT INTO action_approvals (action_id, level, decision, decided_by, decided_at, comment) "
                  "VALUES (?, ?, ?, ?, ?, ?)",
                  (action_id, stamp["level"], stamp["decision"], stamp["user_id"], stamp["at"], stamp["comment"] or None))
@@ -167,6 +181,11 @@ def save_chat_turn(conn, t: dict) -> None:
     _put(conn, "chat_turns", "turn_id", t)
 
 
+def chat_turn(conn, merchant_id: str, turn_id: str) -> dict | None:
+    r = conn.execute("SELECT details FROM chat_turns WHERE merchant_id = ? AND turn_id = ?", (merchant_id, turn_id)).fetchone()
+    return json.loads(r[0]) if r else None
+
+
 def chat_used(conn, user_id: str, day: str) -> int:
     """Số lượt đã dùng trong ngày (giờ Việt Nam). Lượt mà AI không trả lời được thì không tính."""
     next_day = (date.fromisoformat(day) + timedelta(days=1)).isoformat()
@@ -194,6 +213,68 @@ def demo_receipts(conn, merchant_id: str, order_id: str) -> list[dict]:
     return [dict(zip(cols, r)) for r in conn.execute(
         "SELECT seq, merchant_id, order_id, kind, amount_vnd, created_at, created_by FROM demo_receipts "
         "WHERE merchant_id = ? AND order_id = ? ORDER BY seq", (merchant_id, order_id))]
+
+
+# ---------------------------------------------------------------- cài đặt của shop: biểu phí, lần đối soát lại, duyệt, kênh, nhân viên
+SHOP_KEYS = {"fee_versions": "fee_version_id", "reconciliation_runs": "run_id", "reconciliation_run_items": "run_id, order_id",
+             "approval_settings": "merchant_id", "merchant_channels": "merchant_id, channel", "staff_invitations": "invitation_id",
+             "source_connections": "merchant_id, source_type", "shop_setup": "merchant_id", "import_batches": "import_id",
+             "import_rows": "merchant_id, source_type, row_key", "ai_reviews": "subject_id, reviewed_by"}
+
+
+def save_shop(conn, table: str, record: dict) -> None:
+    _put(conn, table, SHOP_KEYS[table], record)
+
+
+def shop_rows(conn, table: str, merchant_id: str) -> list[dict]:
+    assert table in SHOP_TABLES
+    return _load(conn.execute(f"SELECT details FROM {table} WHERE merchant_id = ?", (merchant_id,)))
+
+
+def add_import_rows(conn, rows: list[dict]) -> None:
+    cols = list(COLUMNS["import_rows"])
+    conn.executemany(f"INSERT INTO import_rows ({', '.join(cols)}) VALUES ({', '.join('?' for _ in cols)})",
+                     [[json.dumps(r, ensure_ascii=False) if c == "details" else r[c] for c in cols] for r in rows])
+
+
+def imported_bank_rows(conn, merchant_id: str) -> list[dict]:
+    return _load(conn.execute("SELECT details FROM import_rows WHERE merchant_id = ? AND source_type = 'bank' ORDER BY record_date, row_key",
+                              (merchant_id,)))
+
+
+def shop_row(conn, table: str, merchant_id: str) -> dict:
+    """Bảng có đúng một dòng cho mỗi shop. Chưa có thì trả dict rỗng."""
+    return next(iter(shop_rows(conn, table, merchant_id)), {})
+
+
+def latest_run_id(conn, merchant_id: str) -> str | None:
+    r = conn.execute("SELECT run_id FROM reconciliation_runs WHERE merchant_id = ? ORDER BY run_no DESC LIMIT 1",
+                     (merchant_id,)).fetchone()
+    return r[0] if r else None
+
+
+def merchants_with_runs(conn) -> list[str]:
+    return [r[0] for r in conn.execute("SELECT DISTINCT merchant_id FROM reconciliation_runs")]
+
+
+def run_items(conn, run_id: str) -> list[dict]:
+    return _load(conn.execute("SELECT details FROM reconciliation_run_items WHERE run_id = ? ORDER BY order_id", (run_id,)))
+
+
+def approval_limit(conn, merchant_id: str) -> int:
+    r = conn.execute("SELECT single_approver_limit_vnd FROM approval_settings WHERE merchant_id = ?", (merchant_id,)).fetchone()
+    return r[0] if r else config.TWO_APPROVER_THRESHOLD_VND
+
+
+def void_approvals(conn, action_id: str, at: str) -> None:
+    conn.execute("UPDATE action_approvals SET voided_at = ? WHERE action_id = ? AND voided_at IS NULL", (at, action_id))
+
+
+def clear_shop(conn, merchant_id: str) -> None:
+    conn.execute("DELETE FROM reconciliation_run_items WHERE run_id IN (SELECT run_id FROM reconciliation_runs WHERE merchant_id = ?)",
+                 (merchant_id,))
+    for table in SHOP_TABLES:
+        conn.execute(f"DELETE FROM {table} WHERE merchant_id = ?", (merchant_id,))
 
 
 def clear_demo(conn, merchant_id: str) -> int:

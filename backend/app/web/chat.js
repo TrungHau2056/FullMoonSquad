@@ -19,7 +19,7 @@
   const css = el("style");
   css.textContent = `
 .cb{position:fixed;right:24px;bottom:24px;z-index:6;display:flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border:0;border-radius:26px;background:linear-gradient(90deg,#1b6aa0,var(--green-d));color:#fff;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px rgba(20,60,50,.28)}
-.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px} .cb[hidden]{display:none} body .fb{right:154px;bottom:28px}
+.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px} .cb[hidden]{display:none} body .fb{right:176px;bottom:28px}
 .cp{position:fixed;right:24px;bottom:24px;z-index:6;width:min(420px,calc(100vw - 48px));height:min(680px,calc(100vh - 48px));display:flex;flex-direction:column;background:#f5f7f8;border-radius:20px;box-shadow:0 20px 60px rgba(20,28,36,.32);overflow:hidden}
 .cp header{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 16px;color:#fff;background:linear-gradient(90deg,#1b6aa0,var(--green-d))}
 .cp-id{flex:1;min-width:0} .cp-id h2{font-size:16px;line-height:1.35} .cp-id span{display:block;font-size:13px;opacity:.92}
@@ -42,19 +42,23 @@
 .cp form{display:flex;gap:6px;align-items:flex-end;margin:4px 12px 0;padding:4px 4px 4px 6px;background:#fff;border:1px solid #cdd3d9;border-radius:26px} .cp form:focus-within{border-color:var(--green-d);box-shadow:0 0 0 3px var(--green-l)}
 .cp textarea{flex:1;min-width:0;resize:none;border:0;outline:0!important;background:none;padding:9px 10px;min-height:42px;max-height:120px;line-height:1.5}
 .cp-go{flex:none;display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:var(--green-d);color:#fff} .cp-go svg{width:20px;height:20px} .cp-go:hover{background:#00632c} .cp-go:disabled{background:#c3cbd1;cursor:default}
+.cp-task{display:grid;gap:4px;border:1px solid #b9dcc6;background:#f3faf5;border-radius:12px;padding:10px 12px;font-size:14px} .cp-task span{color:var(--sub);font-size:13px} .cp-task .btn{justify-self:start;margin-top:4px}
+.cp-rv{border:0;background:none;padding:0;font:inherit;font-size:13px;color:var(--green-d);text-align:left;justify-self:start;text-decoration:underline;text-underline-offset:3px}
+.aibar{display:grid;gap:12px;border:1px solid #b9dcc6;background:linear-gradient(100deg,#eef6fb,#f3faf5)} .aibar>div:first-child{display:flex;align-items:center;gap:12px} .aibar .cp-av{width:40px;height:40px} .aibar .cp-av svg{width:26px;height:26px} .aibar h2{font-size:16px} .aibar p{font-size:13.5px;color:var(--sub)}
+.aibar form{display:flex;gap:8px} .aibar form .in{flex:1;min-width:0;background:#fff} .aibar .asks{display:flex;flex-wrap:wrap;gap:8px} .aibar .pill{background:#fff}
 .cp-f{padding:7px 18px 10px;font-size:13px;color:var(--sub);display:flex;justify-content:space-between;gap:10px}
-@media (max-width:860px){.cb{right:14px;bottom:84px} body .fb{right:142px;bottom:88px}.cp{inset:0;width:auto;height:auto;border-radius:0}}
+@media (max-width:860px){.cb{right:14px;bottom:84px} .cp{inset:0;width:auto;height:auto;border-radius:0}}
 @media (prefers-reduced-motion:reduce){.cp-wait i,.cp-live .cp-a *::after{animation:none!important}}`;
   document.head.appendChild(css);
 
-  const btn = el("button", "cb", BOT + "<span>Hỏi AI</span>"), box = el("section", "cp");
+  const btn = el("button", "cb", BOT + "<span>Trợ lý AI</span>"), box = el("section", "cp");
   btn.type = "button";
   btn.title = "Hỏi trợ lý AI";
   btn.setAttribute("aria-label", "Hỏi trợ lý AI");
   box.hidden = true;
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-labelledby", "cp-t");
-  box.innerHTML = `<header><div class="cp-av">${BOT}</div><div class="cp-id"><h2 id="cp-t">Trợ lý đối soát</h2><span>AI trả lời từ số liệu của shop</span></div><button type="button" data-c="new" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${PEN}</button><button type="button" data-c="close" aria-label="Đóng">✕</button></header>
+  box.innerHTML = `<header><div class="cp-av">${BOT}</div><div class="cp-id"><h2 id="cp-t">Trợ lý AI</h2><span>AI trả lời từ số liệu của shop</span></div><button type="button" data-c="new" aria-label="Cuộc trò chuyện mới" title="Cuộc trò chuyện mới">${PEN}</button><button type="button" data-c="close" aria-label="Đóng">✕</button></header>
     <div class="cp-log" aria-live="polite"></div>
     <form><textarea rows="1" maxlength="500" aria-label="Câu hỏi" placeholder="Hỏi về đơn hàng, tiền về, phí"></textarea><button class="cp-go" type="submit" aria-label="Gửi" disabled>${UP}</button></form>
     <div class="cp-f"><span data-c="ctx"></span><span data-c="left"></span></div>`;
@@ -88,7 +92,22 @@
     if (m.live) return m.n ? `<div class="cp-a">${answer(m.a.slice(0, m.n))}</div>` : `<div class="cp-wait"><i></i><i></i><i></i><span>${esc(m.step)}</span></div>`;
     if (m.limit) return `<div class="cp-off"><b>Hết lượt hỏi hôm nay</b><span>Mở lại lúc ${day(m.limit)}.</span><button class="btn sm" type="button" data-sales>Liên hệ kinh doanh</button></div>`;
     if (m.off) return `<div class="cp-off"><b>AI tạm ngừng</b><span>${esc(m.off)}</span><button class="btn sm" type="button" data-retry="${i}">Thử lại</button></div>`;
-    return `<div class="cp-a">${answer(m.a)}${m.src.length ? `<span class="cp-n">Nguồn: ${esc(m.src.join(", ").toLowerCase())}</span>` : ""}</div>`;
+    return `<div class="cp-a">${answer(m.a)}${(m.tasks || []).map((t, j) => task(t, i, j)).join("")}${S.role === "acc" && m.turn ? (m.rated ? '<span class="cp-n">Đã đánh giá câu trả lời này.</span>' : `<button class="cp-rv" type="button" data-rate="${i}">Đánh giá câu trả lời</button>`) : ""}${m.src.length ? `<span class="cp-n">Nguồn: ${esc(m.src.join(", ").toLowerCase())}</span>` : ""}</div>`;
+  }
+
+  /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Tạo việc" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
+  const task = (t, i, j) => `<div class="cp-task"><b>${esc(t.label)}</b><span>${t.order_id}, ${t.amount_vnd.toLocaleString("en-US")} VND${t.partner ? `, ${esc(t.partner)}` : ""}. Cần ${t.approvals_needed} người duyệt.</span>${t.done
+    ? `<a href="#/don/${t.order_id}">Đã tạo việc, mở để duyệt</a>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
+  async function create(key, b) {
+    const [i, j] = key.split("."), t = thread().items[i].tasks[j], u = user();
+    b.disabled = true;
+    const a = Object.values(S.acts).find(x => x.oid === t.order_id && x.type === t.action_type);
+    const r = await bridge.post(u, `/findings/${t.order_id}/draft`, { action_type: t.action_type, rule_text: (a && a.msg) || "" }).catch(() => null);
+    const had = r && r.data.code === "duplicate_action";
+    if (!r || (!r.ok && !had)) { b.disabled = false; return toast((r && r.data.detail) || "Chưa tạo được việc. Thử lại sau."); }
+    t.done = true;
+    draw();
+    await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã tạo việc. Việc chờ duyệt ở mục Việc cần làm.");
   }
 
   function draw() {
@@ -177,7 +196,7 @@
         else if (event === "text") show(live, d.text);
       }), d = r.data;
       if (d.usage) t.usage = d.usage;
-      if (r.ok) { t.id = d.conversation_id; show(live, d.answer); await typing.finish(); m = { a: live.a, src: d.looked_up }; }
+      if (r.ok) { t.id = d.conversation_id; show(live, d.answer); await typing.finish(); m = { a: live.a, src: d.looked_up, turn: d.turn_id, tasks: d.tasks }; }
       else if (d.code === "daily_limit") m = { limit: d.usage.resets_at };
       else m = { off: d.detail || "Chưa gọi được AI.", q0: q, o0: order };
     } catch {
@@ -213,6 +232,19 @@
   }
   function close() { box.hidden = true; draw(); btn.focus(); }
 
+  /* Ô hỏi ngay trên Tổng quan: gõ hoặc bấm câu gợi ý là mở khung trò chuyện. */
+  const home0 = window.home;
+  window.home = () => {
+    if (!user() || !bridge.ok) return home0();
+    const bar = `<section class="card aibar" aria-label="Trợ lý AI"><div><div class="cp-av">${BOT}</div><div><h2>Trợ lý AI</h2><p>Hỏi về tiền thiếu, tiền sắp về, phí. Trợ lý chuẩn bị sẵn việc, bạn bấm tạo và duyệt.</p></div></div>
+      <form data-aibar><input class="in" name="q" maxlength="500" placeholder="Ví dụ: J&T còn nợ shop bao nhiêu?" aria-label="Câu hỏi cho trợ lý AI" autocomplete="off"><button class="btn p">Hỏi</button></form>
+      <div class="asks">${ASK_SHOP.map(q => `<button class="pill" type="button" data-aiq="${esc(q)}">${esc(q)}</button>`).join("")}</div></section>`;
+    return home0().replace('<div class="two">', bar + '<div class="two">');
+  };
+  const quick = q => { if (q.trim().length < 2) return; open(); ask(q, null); };
+  document.addEventListener("click", e => { const b = e.target.closest("[data-aiq]"); if (b) quick(b.dataset.aiq); });
+  document.addEventListener("submit", e => { if ("aibar" in e.target.dataset) { e.preventDefault(); quick(e.target.elements.q.value); } });
+
   btn.addEventListener("click", open);
   box.addEventListener("click", e => {
     e.stopPropagation(); // app.js nghe click trên toàn trang
@@ -221,6 +253,8 @@
     if (b.dataset.c === "close") close();
     else if (b.dataset.c === "new") { if (!thread().busy) { Object.assign(thread(), { id: null, items: [] }); draw(); ta.focus(); } }
     else if ("sales" in b.dataset) sales();
+    else if (b.dataset.task) create(b.dataset.task, b);
+    else if (b.dataset.rate) { const m = thread().items[b.dataset.rate]; window.REVIEW("chat", m.turn, () => { m.rated = true; draw(); }); }
     else if (b.dataset.askQ) ask(b.dataset.askQ, pageOrder());
     else if (b.dataset.retry) { const t = thread(), m = t.items[+b.dataset.retry]; t.items.splice(+b.dataset.retry - 1, 2); ask(m.q0, m.o0); }
     else if (b.tagName === "A" && innerWidth <= 860) close();
@@ -241,5 +275,6 @@
   ta.addEventListener("input", () => { lock(); ta.style.height = ""; ta.style.height = Math.min(ta.scrollHeight + 2, 120) + "px"; });
   /* app.js vẽ lại #head mỗi lần đổi trang, shop hoặc vai trò. */
   new MutationObserver(draw).observe(document.getElementById("head"), { childList: true });
+  render(true);
   draw();
 })();

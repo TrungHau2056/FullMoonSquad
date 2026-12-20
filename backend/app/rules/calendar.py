@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta
 
 HOLIDAYS: frozenset[date] = frozenset({date(2026, 9, 2)})
+FIRST_DATE = date(2026, 9, 1)  # ngày đầu của kỳ dữ liệu
 CUTOFF_DATE = date(2026, 12, 2)
 GRACE_BUSINESS_DAYS = 1
 

@@ -1,0 +1,452 @@
+/* Phần shop tự làm: thiết lập lần đầu, nguồn dữ liệu, nhập file, biểu phí, đối soát lại, quy tắc duyệt, nhân viên, đánh giá AI.
+   Nạp sau live.js. Thay các hàm cùng tên trong app.js (bản mẫu chỉ lưu trong trình duyệt) bằng bản đọc và ghi qua API v1.
+   Không tính toán gì ở đây: số đơn bị ảnh hưởng, dòng trùng, dòng lỗi và kết quả đối soát đều do backend trả về. */
+"use strict";
+(() => {
+  const bridge = window.API_BRIDGE, L = window.LIVE;
+  const API_KEY = { market: "marketplace" }, UI_KEY = { marketplace: "market" };
+  const toApi = k => API_KEY[k] || k, toUi = k => UI_KEY[k] || k;
+  const CHANNEL = { WEB: "Website", SHOPEE: "Shopee", TIKTOK: "TikTok Shop", LAZADA: "Lazada", FACEBOOK: "Facebook" };
+  const FEED = { oms: "Phần mềm bán hàng", marketplace: "Sàn thương mại điện tử", file: "Tải file lên" };
+  const STAFF = { accountant: ["Kế toán", "Lập yêu cầu, duyệt trong hạn mức"], approver2: ["Người duyệt thay", "Duyệt lần 2 khi shop không có kế toán"], viewer: ["Người xem", "Chỉ xem"] };
+  const FROM = { CONTRACT: "Hợp đồng", PARTNER_NOTICE: "Thông báo của đối tác", MANUAL: "Nhập tay" };
+  const SHARE = "Xem xét hạn mức thấu chi, ứng tiền trước", MAX_MB = 3;
+  const stamp = iso => (iso ? `${iso.slice(11, 16)} ngày ${dmy(iso.slice(0, 10))}` : "");
+  const data = () => L.store[S.shop] || {};
+  const own = () => S.role === "own" || route()[0] === "bat-dau";
+  const me = () => L.uid(own() ? "own" : "acc");
+  const get = (q, root = sheet) => root.querySelector(q);
+  const wait = fn => { let t; return () => { clearTimeout(t); t = setTimeout(fn, 350); }; };
+
+  document.head.insertAdjacentHTML("beforeend", `<style>
+.sheet label,.sheet .in,.fg2>*{min-width:0} .sheet label>.in{width:100%}
+.err.busy{color:var(--sub)}
+.termb{border:1px solid var(--line);border-radius:12px;padding:4px 16px;margin:14px 0} .terms{font-size:14px;line-height:1.6;color:#3d454d} .terms summary{cursor:pointer;font-weight:600;color:var(--green-d);padding:10px 0} .terms li{margin:6px 0 6px 18px;list-style:disc}
+.agree{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.5;cursor:pointer;margin-top:16px} .agree input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:var(--green-d)}
+.rul{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:4px} .rul th,.rul td{text-align:left;padding:11px 8px 11px 0;border-top:1px solid var(--line);vertical-align:top} .rul th{font-weight:500;color:var(--sub);font-size:13px;border-top:0}
+.mapw td:first-child{width:38%} .prevt{width:100%;font-size:13.5px;border-collapse:collapse} .prevt th,.prevt td{padding:7px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:top} .prevt th{font-size:12.5px;color:var(--sub);font-weight:500;border-top:0} .prevt .num{text-align:right;white-space:nowrap} .prevt td:not(.num){overflow-wrap:anywhere}
+.cnts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px} .cnts div{background:#f5f7f8;border-radius:10px;padding:10px 12px;font-size:13px;color:var(--sub)} .cnts b{display:block;font-size:20px;color:var(--ink)} .cnts .bad b{color:var(--red)} .cnts .good b{color:var(--green-d)}
+.sub .chip{margin-left:0} .line.ver{padding-left:16px;border-top-style:dashed} .qrow{display:grid;gap:6px;padding:12px 0;border-top:1px solid var(--line)} .qrow:first-child{border-top:0} .qrow>div{display:flex;gap:18px} .sheet .qrow label{display:flex;gap:8px;align-items:center;font-weight:400} .qrow p{font-weight:500;font-size:14.5px}
+.rvl{margin-top:10px;font-size:13.5px} .meter{height:6px;border-radius:3px;background:#e9edf0;overflow:hidden;margin-top:6px} .meter i{display:block;height:100%;background:var(--green-d)}
+.pcard .btn.sm[disabled]{opacity:.5} .pcard .more{font-size:13px}
+@media (max-width:860px){#toast{bottom:148px} .main{padding-bottom:164px} .bare .main{padding-bottom:110px} body .fb{display:none} body .fb.low{display:flex;right:14px;bottom:20px} .line.fee .num{flex-basis:100%} .sheet .line>.in{width:130px}}
+@media (max-width:520px){.sheet .fg2{grid-template-columns:minmax(0,1fr)} .cnts{gap:6px} .cnts div{padding:8px} .rul td:first-child{width:46%}}
+</style>`);
+
+  /* ---------- đọc cài đặt đã lưu vào trạng thái của app.js ---------- */
+  const SHOP = (window.SHOP = { fill });
+  function fill(shop, { settings, contracts, sources }) {
+    if (!settings) return;
+    S.lim[shop] = settings.approval.single_approver_limit_vnd;
+    S.mem[shop] = settings.staff;
+    S.newch[shop] = settings.channels.map(c => ({ c: CHANNEL[c.channel] || c.channel, s: FEED[c.data_source] }));
+    const ok = settings.setup && settings.setup.fee_confirmed_at;
+    S.feeok[shop] = ok ? dmy(ok.slice(0, 10)) : "";
+    S.off[shop] = {}; S.sync[shop] = {}; S.fresh[shop] = {};
+    for (const s of sources) if (s.imports[0]) S.fresh[shop][toUi(s.source_type)] = stamp(s.imports[0].created_at);
+    const on = {}, by = {};
+    for (const s of settings.sources) {
+      const k = toUi(s.source_type);
+      if (s.status !== "ACTIVE") S.off[shop][k] = true;
+      if (s.last_synced_at) S.sync[shop][k] = stamp(s.last_synced_at);
+      if (s.status === "DISCONNECTED") continue;
+      on[k] = s.status === "ACTIVE";
+      if (s.mode !== "sample") by[k] = { kind: s.mode, name: s.partner_names.join(", "), names: s.partner_names };
+    }
+    if (shop === S.shop) { S.on = on; S.how = by; if (settings.setup && settings.setup.completed_at) S.ready = true; }
+  }
+  const saveSources = (rows, say) => L.commit(() => {}, async () => { await L.api(bridge.put(L.uid("own"), "/settings/sources", { sources: rows })); return say; });
+  const srcBody = (k, status) => { const h = how(k); return { source_type: toApi(k), mode: h ? h.kind : "sample", partner_names: (h && h.names) || [], status }; };
+
+  /* Hộp thoại có bước gửi: giữ nguyên hộp thoại tới khi backend trả lời. Backend từ chối thì báo ngay trong hộp, không mất chữ đã nhập. */
+  function form(title, body, label, check, send) {
+    ask(title, body, label, q => {
+      const bad = check && check(q);
+      if (bad) { get(".err").classList.remove("busy"); return bad; }
+      const b = get("form>.btn"), err = get(".err");
+      b.disabled = true;
+      err.classList.add("busy");
+      send(q).then(async say => { sheet.close(); await L.after(say); },
+        e => { b.disabled = false; err.classList.remove("busy"); err.textContent = e.message; });
+      return "Đang lưu…";
+    });
+  }
+  const post = (path, body) => L.api(bridge.post(me(), path, body));
+
+  /* ---------- thiết lập lần đầu: điều khoản, nhập dữ liệu, đối soát ---------- */
+  const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary><ul>
+      <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
+      <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
+      <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
+      <li>VPBank nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
+      <li>Đồng ý có hạn 12 tháng. Chủ shop rút lại được bất cứ lúc nào tại Hệ thống, mục Điều khoản và chia sẻ dữ liệu. Rút lại không làm mất kết quả đối soát.</li>
+      <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul></details>`;
+  const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
+  const STEPS = ["Điều khoản", "Nhập dữ liệu", "Đối soát lần đầu"];
+  const FILES = `CSV hoặc Excel (.xlsx), tối đa ${MAX_MB} MB`;
+
+  window.srcStat = k => {
+    const h = S.on[k] && how(k);
+    const st = !S.on[k] ? `<button class="btn sm" data-do="upl" data-s="${k}">${ic("up", 16, 2)}Tải lên</button>`
+      : `<span class="chip ${h ? (h.kind === "file" ? "s" : "g") : ""}">${h ? (h.kind === "file" ? "File" : "API") : "Dữ liệu mẫu"}</span>${h ? `<span class="swt on">${esc(h.kind === "file" ? "Đã tải lên" : h.name)}</span>` : ""}<button class="link" data-do="unlink" data-s="${k}">Gỡ</button>`;
+    return `<div class="line src"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div></div><div class="srcact">${st}</div></div>`;
+  };
+  window.setupView = () => {
+    const n = Math.min(S.step, 2), all = used(), on = all.filter(k => S.on[k]), api = all.filter(k => S.on[k] && how(k) && how(k).kind === "api").length, fin = S.fin[S.shop];
+    const body = n === 0 ? `<h1>Điều khoản và chia sẻ dữ liệu</h1><p class="sub">Khi đồng ý, ${esc(D.shops[S.shop].name)} chia sẻ doanh thu đã xác minh với VPBank.</p>
+        <div class="termb">${shared()}</div>${TERMS}
+        ${fin ? `<p class="note g">Đã đồng ý ngày ${fin.at}.</p>` : `<label class="agree"><input type="checkbox" id="agree"><span>Tôi là chủ shop, đồng ý với điều khoản sử dụng và việc chia sẻ doanh thu nêu trên.</span></label>`}
+        <div class="acts"><button class="btn p" data-do="${fin ? "next" : "agree"}" ${fin ? "" : "disabled"}>${fin ? "Tiếp tục" : "Đồng ý và tiếp tục"}</button></div>`
+      : n === 1 ? `<h1>Nhập dữ liệu</h1>
+        <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${api ? `Đã kết nối API ${api}/${all.length} nguồn` : "Kết nối API"}</b><small>Mỗi nguồn nối được nhiều đối tác, ví dụ cả GHN và J&T</small></div><button class="btn p" data-do="apiwin">${api ? "Quản lý" : "Kết nối"}</button></div>
+        <h2 class="runh">Hoặc tải file lên</h2><div class="box">${all.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${on.length}/${all.length} nguồn. ${FILES}. Nguồn chưa nối sẽ dùng dữ liệu mẫu.</p>
+        <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
+      : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn bán online từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
+        <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
+        <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
+    return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
+      <section class="card big">${body}</section></div>`;
+  };
+  document.addEventListener("change", e => { if (e.target.id === "agree") { const b = document.querySelector("[data-do=agree]"); if (b) b.disabled = !e.target.checked; } });
+  const consent = say => async () => { await L.api(bridge.post(L.uid("own"), "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); return say; };
+  CMD.agree = () => { if (!L.busy()) L.commit(() => {}, async () => { await consent()(); S.step = 1; return "Đã lưu đồng ý."; }); };
+  CMD.unshare = () => {
+    const fin = S.fin[S.shop]; if (!fin || L.busy()) return;
+    form("Rút lại đồng ý", "<p>VPBank sẽ không xem được doanh thu của shop nữa. Kết quả đối soát và lịch sử duyệt giữ nguyên.</p>", "Rút lại đồng ý", null,
+      async () => { await L.api(bridge.post(L.uid("own"), `/consent/${fin.id}/revoke`)); return "Đã rút lại đồng ý."; });
+  };
+  CMD.share = () => form("Điều khoản và chia sẻ dữ liệu", `${shared()}${TERMS}`, "Đồng ý", null, consent("Đã lưu đồng ý."));
+  CMD.first = () => {
+    if (L.busy()) return;
+    document.querySelectorAll(".setup button").forEach(b => { b.disabled = true; });
+    const go = document.querySelector('[data-do="first"]');
+    go.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang đối soát…';
+    const shop = S.shop, lo = iso(D.shops[shop].from), hi = iso(D.cutoff), u = L.uid("own", shop);
+    run(() => L.commit(() => {}, async () => {
+      const gone = data().settings.sources.filter(s => s.status === "DISCONNECTED");
+      if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
+      const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
+      await L.api(bridge.put(u, "/settings/setup"));
+      S.role = "own"; S.ready = true; S.step = 0; S.ckshut[shop] = true;
+      open_("#/hom-nay");
+      return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;
+    }));
+  };
+  CMD.unlink = el => { if (!L.busy()) saveSources([srcBody(el.dataset.s, "DISCONNECTED")], "Đã gỡ nguồn dữ liệu."); };
+
+  /* Việc nên làm sau khi đã đối soát lần đầu. Không gọi là "hoàn tất thiết lập" vì thiết lập đã xong. */
+  window.checklist = () => {
+    if (S.role !== "own") return "";
+    const u = used(), n = u.filter(k => S.on[k] && how(k)).length;
+    const list = [["src", "Kết nối nguồn dữ liệu thật", `Đã kết nối ${n}/${u.length} nguồn, còn lại dùng dữ liệu mẫu.`, n === u.length, "Kết nối dữ liệu"],
+      ["fee", "Kiểm tra biểu phí đối tác", "Đối chiếu với hợp đồng.", !!S.feeok[S.shop], "Xem biểu phí"],
+      ["noti", "Nhận thông báo qua Zalo", "Tóm tắt hằng ngày, cảnh báo quá hạn.", !!notiOf().zalo, "Cài thông báo"],
+      ["security", "Bật xác thực 2 bước", "Mã OTP khi đăng nhập thiết bị mới.", !!S.mfa.own, "Bật xác thực"]];
+    const done = list.filter(x => x[3]).length; if (done === list.length) return "";
+    const cur = list.find(x => x[0] === S.ck && !x[3]) || list.find(x => !x[3]), shut = !S.ckshut[S.shop];
+    return `<section class="card ck"><button class="ckh" data-do="ckfold" aria-expanded="${!shut}"><span><b>Việc nên làm tiếp</b><small>Đã xong ${done}/${list.length}</small></span>${ic(shut ? "go" : "back", 18)}</button>
+      <div class="ckbar"><i style="width:${done / list.length * 100}%"></i></div>
+      ${shut ? "" : `<ol class="cklist">${list.map(([k, h, d, ok, b]) => `<li class="${ok ? "y" : ""}${k === cur[0] ? " open" : ""}"><button class="cki" data-do="ckopen" data-k="${k}" ${ok ? "disabled" : ""}><i>${ok ? ic("ok", 13, 3) : ""}</i><span>${h}</span></button>${k === cur[0] ? `<div class="ckd"><p class="sub small">${d}</p><button class="btn p sm" data-do="ckgo" data-k="${k}">${b}</button></div>` : ""}</li>`).join("")}</ol>`}</section>`;
+  };
+  CMD.ckgo = el => { const k = el.dataset.k; if (k === "src") return open_("#/ket-noi"); if (k === "fee") { S.kt = "phi"; return open_("#/kenh"); } S.st = k; open_("#/cai-dat"); };
+
+  /* ---------- cửa sổ kết nối API: nhiều đối tác cho mỗi nguồn, giữ nguyên vị trí đang xem ---------- */
+  window.apiWin = focus => {
+    if (route()[0] === "bat-dau" && S.step !== 1) return; // app.js tự mở cửa sổ này ở bước đầu, bản mới bước đầu là điều khoản
+    const list = used(), bank = D.shops[S.shop].bank;
+    const opts = k => (k === "bank" ? (isVP() ? ["VPBank NEO"] : []) : k === "market" ? Object.keys(D.shops[S.shop].ch).filter(c => ["SHOPEE", "TIKTOK"].includes(c)).map(c => CH[c]) : pick(k));
+    const now_ = k => (S.on[k] && how(k) && how(k).kind === "api" ? how(k).names : []);
+    const was = Object.fromEntries(list.map(k => [k, now_(k).join()])), set = Object.fromEntries(list.map(k => [k, new Set(now_(k))]));
+    const group = k => {
+      const n = set[k].size, file = S.on[k] && how(k) && how(k).kind === "file";
+      return `<section class="pgrp" id="api-${k}"><div class="ghd"><div><b>${SRC[k][0]}</b><small>${SRC[k][1]}</small></div>${n ? `<span class="chip g">${ic("ok", 14, 2.4)}Đã chọn ${n}</span>` : file ? '<span class="chip s">Đang dùng file</span>' : ""}</div><div class="pgrid">${opts(k).map(name => {
+        const on = set[k].has(name);
+        return `<div class="pcard ${on ? "on" : ""}">${plogo(name)}<div><b>${esc(name)}</b><small>${on ? "Chỉ đọc, đồng bộ 23:59 hằng ngày" : "Chỉ đọc"}</small></div><button class="${on ? "link" : "btn sm"}" data-k="${k}" data-n="${esc(name)}" aria-pressed="${on}" aria-label="${on ? "Ngắt" : "Kết nối"} ${esc(name)}">${on ? "Ngắt" : "Kết nối"}</button></div>`;
+      }).join("") || `<div class="pcard off">${plogo(bank)}<div><b>${esc(bank)}</b><small>Chưa có kết nối API. Tải sao kê lên thay thế.</small></div><button class="btn sm" data-file="${k}">Tải sao kê</button></div>`}</div></section>`;
+    };
+    sheet.className = "sheet wide api";
+    sheet.innerHTML = `<header><div><h2>Kết nối API</h2><p class="sub small">Bản demo mô phỏng kết nối, không gọi tới đối tác thật.</p></div><button class="link" data-x>Đóng</button></header><div class="body"></div>
+      <footer class="pfoot"><span class="sub small">${ic("lock", 15, 2)}Quyền chỉ đọc</span><span class="pcount"></span><button class="btn p" data-done>Xong</button></footer>`;
+    const body = get(".body"), draw = () => { const at = body.scrollTop; body.innerHTML = list.map(group).join(""); body.scrollTop = at; get(".pcount").textContent = `${list.filter(k => set[k].size).length}/${list.length} nguồn`; };
+    body.onclick = e => {
+      const b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.file) { save(); return wizard(b.dataset.file); }
+      const { k, n } = b.dataset;
+      set[k].has(n) ? set[k].delete(n) : set[k].add(n);
+      draw();
+      const again = [...body.querySelectorAll("button")].find(x => x.dataset.k === k && x.dataset.n === n); if (again) again.focus({ preventScroll: true });
+    };
+    const save = () => {
+      sheet.classList.remove("api"); sheet.removeEventListener("close", save);
+      const rows = list.filter(k => [...set[k]].join() !== was[k]).map(k => ({ source_type: toApi(k), mode: set[k].size ? "api" : "sample", partner_names: [...set[k]], status: set[k].size ? "ACTIVE" : "DISCONNECTED" }));
+      if (rows.length) saveSources(rows, "Đã lưu kết nối."); else render(true);
+    };
+    get("[data-x]").onclick = get("[data-done]").onclick = () => sheet.close();
+    sheet.addEventListener("close", save);
+    draw();
+    if (!sheet.open) sheet.showModal();
+    if (typeof focus === "string") { const el = document.getElementById("api-" + focus); if (el) body.scrollTop = el.offsetTop - body.offsetTop; }
+  };
+  CMD.apiwin = () => apiWin();
+  CMD.link = el => apiWin(el.dataset.s);
+  CMD.pause = el => { if (!L.busy()) saveSources([srcBody(el.dataset.s, "PAUSED")], "Đã tạm dừng."); };
+  CMD.resume = el => { if (!L.busy()) saveSources([srcBody(el.dataset.s, "ACTIVE")], "Đã bật lại."); };
+  const syncNow = k => { if (L.busy()) return; const u = me(); sheet.close(); L.commit(() => {}, async () => { const r = await L.api(bridge.post(u, `/sources/${toApi(k)}/sync`)); return r.rows_new ? `${SRC[k][0]}: ${r.rows_new} dòng mới.` : `${SRC[k][0]}: không có dữ liệu mới${r.since ? ` từ ${stamp(r.since)}` : ""}.`; }); };
+
+  const isApi = k => S.on[k] && how(k) && how(k).kind === "api";
+  CMD.add = el => {
+    const k = el.dataset.s, api = isApi(k), can = k !== "bank" || isVP();
+    sheet.className = "sheet";
+    sheet.innerHTML = `<header><h2>Thêm dữ liệu: ${SRC[k][0].toLowerCase()}</h2><button class="link" data-x>Đóng</button></header><div class="body opts">
+      ${can ? `<button class="opt" data-o="api">${ic("plug", 22)}<span><b>${api ? "Đồng bộ ngay" : "Kết nối API"}</b><small>${api ? `Chỉ lấy dữ liệu mới sau ${lastSync(k)}` : "Tự đồng bộ hằng ngày"}</small></span></button>` : ""}
+      <button class="opt" data-o="file">${ic("up", 22)}<span><b>Tải file lên</b><small>${FILES}</small></span></button></div>`;
+    get("[data-x]").onclick = () => sheet.close();
+    sheet.querySelectorAll(".opt").forEach(b => { b.onclick = () => { if (b.dataset.o === "file") return wizard(k); if (api) return syncNow(k); sheet.close(); if (S.role !== "own") return toast("Chỉ chủ shop kết nối được API."); apiWin(k); }; });
+    sheet.showModal();
+  };
+  CMD.upd = () => {
+    sheet.className = "sheet wide";
+    sheet.innerHTML = `<header><h2>Cập nhật dữ liệu</h2><button class="link" data-x>Đóng</button></header><div class="body"><div class="box">${used().map(k => { const api = isApi(k), h = how(k);
+      return `<div class="line src"><div><b>${SRC[k][0]}</b> ${h ? `<span class="chip ${api ? "g" : "s"}">${api ? "API" : "File"}</span>` : '<span class="chip">Dữ liệu mẫu</span>'}<div class="sub small">${api ? `Đồng bộ lần cuối ${lastSync(k)}` : (S.fresh[S.shop] || {})[k] ? `Tải lên lúc ${S.fresh[S.shop][k]}` : `Dữ liệu đến ${D.cutoff}`}</div></div><div class="srcact"><button class="btn sm" data-${api ? "us" : "uf"}="${k}">${ic(api ? "sync" : "up", 15, 2)}${api ? "Đồng bộ ngay" : "Tải file lên"}</button></div></div>`; }).join("")}</div></div>`;
+    get("[data-x]").onclick = () => sheet.close();
+    sheet.querySelectorAll("[data-uf]").forEach(b => { b.onclick = () => wizard(b.dataset.uf); });
+    sheet.querySelectorAll("[data-us]").forEach(b => { b.onclick = () => syncNow(b.dataset.us); });
+    if (!sheet.open) sheet.showModal();
+  };
+  const connView0 = connView;
+  window.connView = () => {
+    const rows = (data().sources || []).flatMap(s => s.imports).sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, 10);
+    return `${connView0()}${rows.length ? `<section class="card"><h2>File đã nhập</h2><div class="wrap"><table class="prevt"><thead><tr><th>File</th><th>Nguồn</th><th class="num">Dòng mới</th><th class="num">Trùng</th><th class="num">Lỗi</th><th>Lúc</th></tr></thead><tbody>${rows.map(b => `<tr><td>${esc(b.file_name)}</td><td>${SRC[toUi(b.source_type)][0]}</td><td class="num">${f(b.rows_new)}</td><td class="num">${f(b.rows_duplicate)}</td><td class="num">${f(b.rows_error)}</td><td>${stamp(b.created_at)}</td></tr>`).join("")}</tbody></table></div></section>` : ""}`;
+  };
+
+  /* ---------- nhập file: chọn file, ghép cột, kiểm tra rồi nhập ---------- */
+  const b64 = file => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(",")[1] || ""); r.onerror = () => no(new Error("Không đọc được file.")); r.readAsDataURL(file); });
+  function down(name, text) { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + text], { type: "text/csv" })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+  /* File ví dụ để thử: một khoản đối tác đang nợ vừa về, chính dòng đó lặp lại, và một dòng thiếu số tiền. */
+  function example() {
+    const o = whole().filter(x => x.state === "issue" && OWED.includes(x.rc) && openAmt(x) > 0).sort((a, b) => openAmt(b) - openAmt(a))[0]; if (!o) return "";
+    const line = `01/12/2026,${openAmt(o)},,${o.p} tra tien don ${o.id},FT-${o.id.slice(4)}`;
+    return [TPL.bank.join(","), line, line, "02/12/2026,,,Dong nay thieu so tien,FT-THIEU-TIEN"].join("\n") + "\n";
+  }
+  window.wizard = (k0, choose) => {
+    const W = { k: k0, step: 1, name: "", raw: "", map: null, fix: {}, p: null, busy: false, who: me() };
+    const send = confirm => L.api(bridge.post(W.who, `/sources/${toApi(W.k)}/uploads`, { filename: W.name, content_base64: W.raw, mapping: W.map, fixes: W.fix, confirm }));
+    const work = async (fn, label) => {
+      if (W.busy) return;
+      W.busy = true;
+      const b = get("[data-nx]"); if (b) { b.disabled = true; b.textContent = label; }
+      let bad = "";
+      try { await fn(); } catch (e) { bad = e.message; }
+      W.busy = false;
+      if (!sheet.open) return;
+      if (W.done) { const say = W.done; sheet.close(); return L.after(say); }
+      draw();
+      if (bad) { const p = get(".err"); p.textContent = bad; p.hidden = false; }
+    };
+    const check = async () => { W.p = await send(false); W.map = W.p.mapping; };
+
+    const one = () => `${choose ? `<label>Nguồn dữ liệu<select class="in" data-pick>${used().map(x => `<option value="${x}" ${x === W.k ? "selected" : ""}>${SRC[x][0]}</option>`).join("")}</select></label>` : ""}
+      <label>${W.raw ? `File đã chọn: ${esc(W.name)}` : "File CSV hoặc Excel"}<input class="in" type="file" data-file accept=".csv,.xlsx"></label><p class="sub small">${FILES}, 5,000 dòng. File có tên cột khác vẫn nhập được, hệ thống sẽ hỏi cách ghép cột.</p>
+      <div class="lh"><button type="button" class="link" data-tpl>${ic("copy", 15, 2)} Tải file mẫu</button>${W.k === "bank" && example() ? '<button type="button" class="link" data-ex>Tải file ví dụ để thử</button>' : ""}</div>`;
+    const two = () => `<p class="sub small">Chọn cột trong file tương ứng với từng trường. Hệ thống đã ghép sẵn các cột nhận ra được.</p>
+      <div class="wrap"><table class="mapt mapw"><thead><tr><th>Trường</th><th>Cột trong file</th></tr></thead><tbody>${W.p.template.map(t => { const x = W.p.examples[t.field];
+        return `<tr><td><b>${t.label}</b>${t.required ? ' <span class="chip o">Cần có</span>' : ""}${x ? `<small>${esc(x.raw)}${t.type === "text" ? "" : ` → ${x.value === null ? "không đọc được" : t.type === "money" ? f(x.value) + " VND" : dmy(String(x.value))}`}</small>` : ""}</td><td><select class="in" data-m="${t.field}" aria-label="Cột cho ${t.label}"><option value="">Không có trong file</option>${W.p.columns.filter(Boolean).map(c => `<option ${W.map[t.field] === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></td></tr>`; }).join("")}</tbody></table></div>`;
+    const three = () => {
+      const p = W.p, bad = p.problems.filter(x => x.status === "error"), dup = p.problems.filter(x => x.status === "duplicate"), label = Object.fromEntries(p.template.map(t => [t.field, t.label]));
+      const fees = W.k === "bank" ? versions().filter(v => v.verified_at && !v.voided_at && !v.applied).length : 0;
+      return `<p class="sub small">Chưa có gì được lưu. Xem các dòng dưới đây, đúng thì bấm nhập.</p>
+      <div class="cnts"><div class="good"><b class="num">${f(p.rows_new)}</b>dòng mới, sẽ nhập</div><div><b class="num">${f(p.rows_duplicate)}</b>dòng trùng, bỏ qua</div><div class="${p.rows_error ? "bad" : ""}"><b class="num">${f(p.rows_error)}</b>dòng lỗi, không nhập</div></div>
+      ${p.records.length ? `<div><h3 class="grp">Dòng sẽ nhập</h3><div class="wrap"><table class="prevt"><thead><tr><th>Dòng</th><th>Ngày</th><th class="num">Số tiền</th><th>Nội dung</th><th>Đơn</th></tr></thead><tbody>${p.records.slice(0, 5).map(r => `<tr><td>${r.line_no}</td><td>${dmy(r.record_date)}</td><td class="num">${r.amount_vnd === null ? "" : sg(r.amount_vnd)}</td><td>${esc(r.description || "")}</td><td>${r.order_id || '<span class="sub">Không có mã</span>'}</td></tr>`).join("")}</tbody></table></div>${p.records.length > 5 ? `<p class="sub small">Và ${f(p.records.length - 5)} dòng khác.</p>` : ""}</div>` : ""}
+      ${bad.length ? `<div><h3 class="grp">Dòng lỗi</h3><div class="box">${bad.slice(0, 20).map(x => `<div class="line"><div><b>Dòng ${x.line_no}</b><div class="sub small">${esc(x.reason)}</div></div>${x.field && x.field !== "code" ? `<input class="in" data-fix="${x.line_no}" data-f="${x.field}" placeholder="${label[x.field]}" aria-label="Sửa ${label[x.field]} dòng ${x.line_no}" value="${esc((W.fix[x.line_no] || {})[x.field] || "")}">` : ""}</div>`).join("")}</div>${bad.length > 20 ? `<p class="sub small">Và ${bad.length - 20} dòng lỗi khác. Sửa trong file rồi tải lại.</p>` : ""}<button class="btn sm" data-re>Kiểm tra lại</button></div>` : ""}
+      ${dup.length ? `<details class="terms"><summary>Dòng trùng (${dup.length})</summary><p class="small">${dup.slice(0, 30).map(x => `Dòng ${x.line_no}: ${esc(x.reason).toLowerCase()}`).join("<br>")}</p></details>` : ""}
+      ${W.k === "bank" ? `<div class="note ${p.changes.length ? "g" : ""}"><b>Sau khi nhập:</b> ${p.changes.length ? p.changes.slice(0, 6).map(c => `${c.order_id} nhận ${f(c.received_after_vnd)} VND${c.missing_after_vnd ? `, còn thiếu ${f(c.missing_after_vnd)}` : ", đủ tiền"}`).join("; ") + "." : "không đơn nào đổi kết quả."}${fees ? ` Lần đối soát này cũng áp dụng ${fees} mức phí đã xác nhận.` : ""}</div>` : '<p class="note">Dữ liệu này dùng để tra cứu theo đơn. Kết quả đối soát chỉ đổi khi có sao kê ngân hàng mới.</p>'}`;
+    };
+    const draw = () => {
+      const at = get(".body") ? get(".body").scrollTop : 0;
+      sheet.className = "sheet wide";
+      sheet.innerHTML = `<header><h2>${choose ? "Tải file lên" : `Tải file lên: ${SRC[W.k][0].toLowerCase()}`}</h2><button class="link" data-x>Đóng</button></header><div class="body"><p class="wz">Bước ${W.step}/3: ${["chọn file", "ghép cột", "kiểm tra các dòng trước khi nhập"][W.step - 1]}</p>
+        ${[one, two, three][W.step - 1]()}<p class="err" role="alert" hidden></p>
+        <div class="acts">${W.step > 1 ? '<button class="btn" data-bk>Quay lại</button>' : ""}<button class="btn p" data-nx ${(W.step === 1 && !W.raw) || (W.step === 3 && !W.p.rows_new) ? "disabled" : ""}>${W.step === 3 ? `Nhập ${f(W.p.rows_new)} dòng` : "Tiếp tục"}</button></div></div>`;
+      if (W.step === W.was) get(".body").scrollTop = at;
+      W.was = W.step;
+      const on = (q, ev, fn) => { const el = get(q); if (el) el[ev] = fn; };
+      on("[data-x]", "onclick", () => sheet.close());
+      on("[data-pick]", "onchange", e => { W.k = e.target.value; W.map = null; draw(); });
+      on("[data-tpl]", "onclick", () => down(`mau-${W.k}.csv`, TPL[W.k].join(",") + "\n"));
+      on("[data-ex]", "onclick", () => down("vi-du-sao-ke.csv", example()));
+      on("[data-file]", "onchange", async e => {
+        const file = e.target.files[0], say = m => { const p = get(".err"); p.textContent = m; p.hidden = false; };
+        W.raw = ""; get("[data-nx]").disabled = true;
+        if (!file) return;
+        if (!/\.(csv|xlsx)$/i.test(file.name)) return say("Chỉ nhận file .csv hoặc .xlsx. File .xls cũ: mở bằng Excel rồi lưu lại thành .xlsx.");
+        if (file.size > MAX_MB * 1e6) return say(`File lớn hơn ${MAX_MB} MB. Tách file theo tháng rồi tải từng file.`);
+        Object.assign(W, { raw: await b64(file), name: file.name, map: null, fix: {} });
+        get("[data-nx]").disabled = !W.raw;
+        if (!W.raw) say("File trống.");
+      });
+      on("[data-bk]", "onclick", () => { W.step = W.step === 3 && W.p.matches_template ? 1 : W.step - 1; draw(); });
+      sheet.querySelectorAll("[data-m]").forEach(x => { x.onchange = () => { x.value ? (W.map[x.dataset.m] = x.value) : delete W.map[x.dataset.m]; const c = Object.values(W.map); if (new Set(c).size === c.length) work(check, "Đang kiểm tra…"); }; });
+      sheet.querySelectorAll("[data-fix]").forEach(x => { x.oninput = () => { (W.fix[x.dataset.fix] ||= {})[x.dataset.f] = x.value.trim(); }; });
+      on("[data-re]", "onclick", () => work(check, "Đang kiểm tra…"));
+      on("[data-nx]", "onclick", () => work(async () => {
+        if (W.step === 1) { await check(); W.step = W.p.matches_template ? 3 : 2; return; }
+        if (W.step === 2) { await check(); if (W.p.missing_fields.length) throw new Error(`Chưa ghép cột: ${W.p.missing_fields.join(", ").toLowerCase()}.`); W.step = 3; return; }
+        const r = await send(true), n = r.run ? r.run.orders_changed : 0;
+        W.done = `Đã nhập ${f(r.rows_new)} dòng.${r.run ? ` ${n ? `${n} đơn đổi kết quả` : "Không đơn nào đổi kết quả"}, còn ${r.run.need_action} đơn cần xử lý.` : ""}`;
+      }, W.step === 3 ? "Đang nhập…" : "Đang đọc file…"));
+    };
+    draw();
+    if (!sheet.open) sheet.showModal();
+  };
+  CMD.upl = el => wizard(el.dataset.s);
+  CMD.uplwin = () => wizard("bank", true);
+
+  /* ---------- biểu phí ---------- */
+  const contracts = () => data().contracts || [];
+  const versions = () => contracts().flatMap(c => c.versions.map(v => ({ ...v, c })));
+  const bps = n => `${String(n / 100).replace(".", ",")}%`;
+  const feeOf = (v, c) => (c.method === "ESCROW" ? `Hoa hồng ${bps(v.commission_bps)}, Phí thanh toán ${bps(c.payment_fee_bps)}` : [v.percent_bps ? `Phí ${bps(v.percent_bps)}` : "", v.fixed_fee_vnd ? `${f(v.fixed_fee_vnd)} VND/đơn` : ""].filter(Boolean).join(", ") || "Không mất phí");
+  const stateOf = v => (v.voided_at ? ["Đã hủy", ""] : !v.verified_at ? ["Chờ chủ shop xác nhận", "o"] : !v.applied ? ["Chờ đối soát lại", "o"] : ["Đang áp dụng", "g"]);
+  const span = v => `từ ${dmy(v.effective_from)}${v.effective_to ? ` đến ${dmy(v.effective_to)}` : ""}`;
+  const person = id => (/-owner$/.test(id) ? WHO.own.name : WHO.acc.name);
+
+  window.feeBlock = mine_ => {
+    const rows = D.shops[S.shop].fees, groups = [...new Set(rows.map(r => r.g))], V = versions(), off = V.filter(v => !v.verified_at && !v.voided_at), todo = V.filter(v => v.verified_at && !v.voided_at && !v.applied);
+    const base = r => contracts().find(c => c.contract_id === r.id);
+    const line = r => `<div class="line fee"><div><b>${esc(r.p)}</b>${r.chg ? ` <span class="chip">${esc(r.chg)}</span>` : ""}<div class="sub small">${r.pay}${r.p === "MoMo" ? ". Giả định thẻ nội địa" : ""}</div></div><span class="num">${esc(r.fee)}</span></div>
+      ${V.filter(v => v.base_contract_id === r.id && !v.voided_at).map(v => `<div class="line fee ver"><div><b>Mức mới</b> <span class="chip ${stateOf(v)[1]}">${stateOf(v)[0]}</span><div class="sub small">Áp dụng ${span(v)}</div></div><span class="num">${feeOf(v, v.c)}</span>${mine_ ? `<button class="link" data-do="feevoid" data-v="${v.fee_version_id}">Hủy</button>` : ""}</div>`).join("")}`;
+    const old = v => { const prev = V.filter(x => x.base_contract_id === v.base_contract_id && !x.voided_at && x.effective_from < v.effective_from).sort((a, b) => b.effective_from.localeCompare(a.effective_from))[0];
+      if (prev) return feeOf(prev, prev.c);
+      const r = rows.find(x => x.id === v.base_contract_id); return r && r.hist && v.effective_from < r.hist.from ? r.hist.old : r ? r.fee : ""; };
+    const hist = [...V].sort((a, b) => b.created_at.localeCompare(a.created_at)).map(v => `<li><b>${esc(v.c.provider_name)}</b>: ${esc(old(v))} → ${feeOf(v, v.c)} <span class="chip ${stateOf(v)[1]}">${stateOf(v)[0]}</span><small>Áp dụng ${span(v)}. Nguồn: ${FROM[v.source].toLowerCase()}. Ảnh hưởng ${v.affected_orders} đơn. ${person(v.created_by)} nhập lúc ${stamp(v.created_at)}${v.voided_at ? `. Hủy vì: ${esc(v.void_reason || "")}` : ""}</small></li>`)
+      .concat(rows.filter(r => r.hist && base(r)).map(r => `<li><b>${esc(r.p)}</b>: ${esc(r.hist.old)} → ${esc(r.hist.new)}<small>Từ ${dmy(r.hist.from)}. Nguồn: hợp đồng ${r.hist.ct}. Giả định thẻ nội địa</small></li>`));
+    return `<div class="dpad">${todo.length ? `<p class="note w">${todo.length} mức phí mới đã xác nhận, chưa tính vào đơn nào. <button class="link" data-do="run">Đối soát lại</button></p>` : ""}
+      ${off.length && !mine_ ? `<p class="note">${off.length} mức phí mới đang chờ chủ shop xác nhận.</p>` : ""}
+      ${mine_ && (!S.feeok[S.shop] || off.length) ? `<div class="fok"><button class="btn p sm" data-do="feeok">Xác nhận biểu phí${off.length ? ` (${off.length} mức mới)` : ""}</button></div>` : S.feeok[S.shop] ? `<p class="sub small">Chủ shop đã xác nhận ngày ${S.feeok[S.shop]}</p>` : ""}
+      ${groups.map(g => `<h3 class="grp">${g}</h3><div class="box">${rows.filter(r => r.g === g).map(line).join("")}</div>`).join("")}
+      <h3 class="grp">Lịch sử thay đổi</h3><ol class="hist">${hist.join("") || '<li class="sub">Chưa có thay đổi.</li>'}</ol></div>`;
+  };
+  CMD.feeok = () => { if (!L.busy()) L.commit(() => {}, async () => { const r = await L.api(bridge.post(L.uid("own"), "/contracts/confirm")); return r.fee_version_ids.length ? "Đã xác nhận biểu phí. Bấm Đối soát lại để áp dụng mức mới." : "Đã xác nhận biểu phí."; }); };
+  CMD.feevoid = el => { const v = versions().find(x => x.fee_version_id === el.dataset.v);
+    form("Hủy mức phí", `<p>${esc(v.c.provider_name)}: ${feeOf(v, v.c)}, ${span(v)}</p><label>Lý do<input class="in" name="w" maxlength="300" placeholder="Ví dụ: nhập nhầm ngày"></label>${v.applied ? '<p class="sub small">Các đơn đã tính theo mức này sẽ đổi lại ở lần đối soát sau.</p>' : ""}`, "Hủy mức phí",
+      q => (q.get("w").trim().length < 3 ? "Nhập lý do." : ""), async q => { await L.api(bridge.post(L.uid("own"), `/contracts/versions/${v.fee_version_id}/void`, { reason: q.get("w").trim() })); return "Đã hủy mức phí."; }); };
+  CMD.feeedit = () => {
+    const rows = D.shops[S.shop].fees.filter(r => contracts().some(c => c.contract_id === r.id)), first = iso(D.cutoff).slice(0, 8) + "01";
+    const read = q => { const r = rows[+q.get("p")], c = contracts().find(x => x.contract_id === r.id), t = String(q.get("r")).trim(), x = String(q.get("x") || "").trim(), n = t === "" ? null : Number(t.replace(",", "."));
+      return { bad: t && !(n >= 0 && n <= (c.method === "ESCROW" ? 50 : 30)) ? `Phí % từ 0 đến ${c.method === "ESCROW" ? 50 : 30}.` : !t && !x ? "Nhập phí mới." : !q.get("d") ? "Chọn ngày áp dụng." : q.get("e") && q.get("e") < q.get("d") ? "Ngày kết thúc phải sau ngày áp dụng." : "",
+        body: { base_contract_id: r.id, [c.method === "ESCROW" ? "commission_bps" : "percent_bps"]: n === null ? null : Math.round(n * 100), fixed_fee_vnd: x ? int(x) : null, effective_from: q.get("d"), effective_to: q.get("e") || null, source: q.get("s") } }; };
+    form("Sửa biểu phí", `<label>Đối tác<select class="in" name="p">${rows.map((r, i) => `<option value="${i}">${esc(r.p)}</option>`).join("")}</select></label><p class="sub small" id="fcur"></p>
+      <div class="fg2"><label><span id="flab"></span><input class="in num" name="r" inputmode="decimal" autocomplete="off"></label><label id="ffix">Phí cố định (VND/đơn)<input class="in num" name="x" inputmode="numeric" autocomplete="off"></label></div>
+      <div class="fg2"><label>Áp dụng từ ngày<input class="in" type="date" name="d" value="${first}"></label><label>Đến ngày (không bắt buộc)<input class="in" type="date" name="e"></label></div>
+      <label>Nguồn<select class="in" name="s">${Object.entries(FROM).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label><p class="note" id="faff"></p>`, "Lưu", q => read(q).bad,
+      async q => { const v = await post("/contracts", read(q).body); return !v.verified_at ? "Đã lưu. Chờ chủ shop xác nhận." : v.affected_orders ? `Đã lưu. Đối soát lại để áp dụng cho ${v.affected_orders} đơn.` : "Đã lưu biểu phí."; });
+    const fm = get("form"), say = t => { const p = get("#faff"); if (p) p.textContent = t; };
+    let turn = 0;
+    const look = wait(async () => {
+      const x = read(new FormData(fm)), n = ++turn;
+      if (x.bad) return say("Nhập phí mới để xem số đơn bị ảnh hưởng. Ô để trống giữ nguyên mức hiện tại.");
+      const r = await bridge.post(me(), "/contracts", { ...x.body, dry_run: true }).catch(() => null);
+      if (n !== turn || !r) return;
+      say(!r.ok ? r.data.detail : r.data.affected_orders ? `Ảnh hưởng ${r.data.affected_orders} đơn đã có. Kết quả chỉ đổi sau khi xác nhận và đối soát lại. Đơn đã được trả theo phí cũ sẽ chuyển sang Cần xử lý.` : "Chưa có đơn trong khoảng ngày này. Áp dụng cho đơn mới.");
+    });
+    const show = () => { const r = rows[+fm.elements.p.value], c = contracts().find(x => x.contract_id === r.id), sale = c.method === "ESCROW";
+      get("#fcur").textContent = `Hiện tại: ${r.fee}`; get("#flab").textContent = sale ? "Hoa hồng sàn (%)" : "Phí theo % giá trị đơn"; get("#ffix").hidden = sale;
+      fm.elements.r.placeholder = String((sale ? c.commission_bps : c.percent_bps) / 100).replace(".", ","); fm.elements.x.placeholder = f(c.fixed_fee_vnd || 0); if (sale) fm.elements.x.value = ""; look(); };
+    fm.elements.p.onchange = () => { fm.elements.r.value = fm.elements.x.value = ""; show(); };
+    fm.addEventListener("input", look); show();
+  };
+
+  /* ---------- đối soát lại ---------- */
+  window.rerun = () => {
+    if (offSrc().oms || offSrc().bank) return toast("Cần bật nguồn phần mềm bán hàng và ngân hàng.");
+    const lo = iso(D.shops[S.shop].from), hi = iso(D.cutoff), body = q => ({ date_from: q.get("a"), date_to: q.get("b"), scope: q.get("s") });
+    const bad = q => (!q.get("a") || !q.get("b") || q.get("a") > q.get("b") ? "Khoảng ngày không hợp lệ." : "");
+    form("Đối soát lại", `<div class="fg2"><label>Từ ngày<input class="in" type="date" name="a" value="${lo}" min="${lo}" max="${hi}"></label><label>Đến ngày<input class="in" type="date" name="b" value="${hi}" min="${lo}" max="${hi}"></label></div>
+      <fieldset class="pick"><legend>Phạm vi</legend><label><input type="radio" name="s" value="CHANGED" checked> Đơn mới, đơn chưa khớp và đơn có thay đổi</label><label><input type="radio" name="s" value="ALL"> Tất cả đơn trong khoảng ngày</label></fieldset><p class="note" id="rprev">Đang đếm số đơn…</p>`, "Bắt đầu đối soát", bad,
+      async q => { const r = await post("/runs", body(q)); return `Đã đối soát ${r.orders_processed} đơn, ${r.orders_changed} đơn đổi kết quả, ${r.need_action} đơn cần xử lý.`; });
+    const fm = get("form");
+    let turn = 0;
+    const look = wait(async () => {
+      const q = new FormData(fm), n = ++turn, b = bad(q), say = t => { const p = get("#rprev"); if (p) p.textContent = t; };
+      if (b) return say(b);
+      const r = await bridge.post(me(), "/runs", { ...body(q), dry_run: true }).catch(() => null);
+      if (n !== turn || !r) return;
+      const x = r.data;
+      say(!r.ok ? x.detail : q.get("s") === "ALL" ? `Sẽ đối soát ${x.orders_total} đơn. ${x.orders_changed} đơn sẽ đổi kết quả.`
+        : `Sẽ đối soát ${x.orders_processed} đơn: ${x.orders_unmatched} đơn chưa khớp${x.orders_fee_changed ? `, ${x.orders_fee_changed} đơn đã khớp nhưng có thay đổi` : ""}. Bỏ qua ${x.orders_skipped} đơn đã khớp. ${x.orders_changed} đơn sẽ đổi kết quả.`);
+    });
+    fm.addEventListener("input", look); look();
+  };
+  CMD.run = rerun;
+
+  /* ---------- kênh bán, nhân viên, quy tắc duyệt ---------- */
+  CMD.chadd = () => {
+    const have = [...Object.keys(D.shops[S.shop].ch), ...(data().settings.channels || []).map(c => c.channel)], opts = Object.entries(CHANNEL).filter(([k]) => !have.includes(k));
+    if (!opts.length) return toast("Shop đã có đủ các kênh online đang hỗ trợ.");
+    form("Thêm kênh bán", `<label>Kênh<select class="in" name="c">${opts.map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label><label>Nguồn dữ liệu đơn hàng<select class="in" name="s">${Object.entries(FEED).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>`, "Thêm kênh", null,
+      async q => { await post("/channels", { channel: q.get("c"), data_source: q.get("s") }); return "Đã thêm kênh bán. Kết nối dữ liệu để bắt đầu đối soát."; });
+  };
+  CMD.invite = () => form("Mời nhân viên", `<label>Họ tên<input class="in" name="n" maxlength="60" autocomplete="off"></label><label>Số điện thoại hoặc email<input class="in" name="c" maxlength="80" autocomplete="off"></label>
+      <label>Vai trò<select class="in" name="r">${Object.entries(STAFF).map(([k, [t, d]]) => `<option value="${k}">${t}: ${d.toLowerCase()}</option>`).join("")}</select></label><p class="sub small">Bản demo chỉ lưu lời mời, không gửi tin nhắn.</p>`, "Lưu lời mời",
+    q => (q.get("n").trim().length < 2 ? "Nhập họ tên." : !/^(\+?\d[\d ]{8,18}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(q.get("c").trim()) ? "Nhập số điện thoại hoặc email hợp lệ." : ""),
+    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); return "Đã lưu lời mời."; });
+  CMD.limedit = () => {
+    const a = data().settings.approval, alt = (S.mem[S.shop] || []).filter(m => m.role === "approver2");
+    form("Quy tắc duyệt", `<label>Kế toán tự duyệt đến (VND)<input class="in num" name="l" inputmode="numeric" value="${f(a.single_approver_limit_vnd)}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Áp dụng cho yêu cầu lập sau khi lưu.</p>
+      <label>Người duyệt thay khi không có kế toán<select class="in" name="s"><option value="">Chưa chỉ định</option>${alt.map(m => `<option value="${m.invitation_id}" ${m.invitation_id === a.second_approver_invite_id ? "selected" : ""}>${esc(m.display_name)}</option>`).join("")}</select></label>${alt.length ? "" : '<p class="sub small">Mời một nhân viên với vai trò người duyệt thay để chỉ định.</p>'}`, "Lưu",
+      q => { const n = int(q.get("l")); return !n || n > MAX ? `Hạn mức từ 1 đến ${f(MAX)} VND.` : ""; },
+      async q => { await L.api(bridge.put(L.uid("own"), "/settings/approval", { single_approver_limit_vnd: int(q.get("l")), second_approver_invite_id: q.get("s") || null })); return "Đã lưu quy tắc duyệt."; });
+  };
+
+  /* ---------- Hệ thống: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
+  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
+    ["Dữ liệu", [["terms", "Điều khoản và chia sẻ dữ liệu"]]], ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
+  window.memTab = mine_ => {
+    const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit());
+    const person_ = (ini, name, chip_, note) => `<div class="line"><i class="av">${esc(ini)}</i><div><b>${esc(name)}</b>${chip_}<div class="sub small">${esc(note)}</div></div></div>`;
+    return `${head("Nhân viên", "", mine_ ? '<button class="btn sm" data-do="invite">Mời nhân viên</button>' : "")}${ro(mine_)}
+      <div class="box">${person_("HN", WHO.own.name, "", "Chủ shop. Toàn quyền")}${person_("LP", WHO.acc.name, "", "Kế toán. Lập yêu cầu, duyệt trong hạn mức")}
+      ${staff.map(m => person_(m.display_name.split(" ").slice(-2).map(x => x[0]).join("").toUpperCase(), m.display_name, ' <span class="chip o">Chờ chấp nhận</span>', `${STAFF[m.role][0]}. ${STAFF[m.role][1]}. ${m.contact_masked}`)).join("")}</div>
+      <div class="rhd"><h3 class="grp">Ai duyệt khoản nào</h3>${mine_ ? '<button class="link" data-do="limedit">Sửa quy tắc</button>' : ""}</div>
+      <table class="rul"><thead><tr><th>Yêu cầu</th><th>Người duyệt</th></tr></thead><tbody>
+      <tr><td>Đến ${lim} VND</td><td>Kế toán</td></tr><tr><td>Trên ${lim} VND</td><td>Kế toán trước, chủ shop sau</td></tr><tr><td>Sửa sổ kế toán, ghi lỗ</td><td>Kế toán trước, chủ shop sau</td></tr>
+      <tr><td>Shop không có kế toán</td><td>Chủ shop trước, ${alt ? `<b>${esc(alt.display_name)}</b> sau` : "người duyệt thay sau. Chưa chỉ định"}</td></tr></tbody></table>`;
+  };
+  const termsTab = mine_ => {
+    const fin = S.fin[S.shop];
+    return `${head("Điều khoản và chia sẻ dữ liệu")}${ro(mine_)}${kv([["Trạng thái", fin ? '<span class="chip g">Đã đồng ý</span>' : '<span class="chip">Chưa đồng ý</span>'], ...(fin ? [["Ngày đồng ý", fin.at], ["Hết hạn", fin.exp]] : []), ["VPBank được xem", fin ? "Doanh thu đã xác minh theo kênh" : "Số lượng đơn"], ["Mục đích", SHARE]])}
+      ${TERMS}${mine_ ? (fin ? '<p class="small"><button class="link" data-do="unshare">Rút lại đồng ý</button></p>' : '<div class="acts"><button class="btn sm p" data-do="share">Đồng ý chia sẻ</button></div>') : ""}
+      <h3 class="grp">Dữ liệu người mua</h3><div class="box"><div class="line"><div><b>Ẩn thông tin người mua</b><div class="sub small">Tên, số điện thoại, địa chỉ</div></div><span class="swt on">Luôn bật</span></div></div>`;
+  };
+  const qaTab = () => {
+    const r = data().reviews; if (!r) return head("Chất lượng AI");
+    const back = { amounts_ok: "số tiền", cause_ok: "nguyên nhân", evidence_ok: "chứng từ", action_ok: "việc đề xuất" };
+    return `${head("Chất lượng AI", "Kế toán chấm câu trả lời và bản nháp của AI bằng 4 câu hỏi")}
+      ${r.reviewed ? `<div class="cnts"><div><b class="num">${r.reviewed}</b>lần đánh giá</div><div class="good"><b class="num">${r.passed}</b>đạt cả 4 câu</div><div class="${r.reviewed - r.passed ? "bad" : ""}"><b class="num">${r.reviewed - r.passed}</b>chưa đạt</div></div>` : '<p class="note">Chưa có đánh giá nào. Vào vai kế toán, bấm “Đánh giá” dưới câu trả lời của trợ lý AI hoặc dưới bản nháp AI viết.</p>'}
+      <h3 class="grp">Bốn câu hỏi</h3><div class="box">${r.questions.map(q => `<div class="line"><div><b>${q.question}</b>${q.total ? `<div class="meter"><i style="width:${q.yes / q.total * 100}%"></i></div>` : ""}</div>${q.total ? `<span class="swt on">${q.yes}/${q.total}</span>` : ""}</div>`).join("")}</div>
+      ${r.not_passed.length ? `<h3 class="grp">Chưa đạt</h3><div class="box">${r.not_passed.map(x => `<div class="line"><div><b>${x.subject_type === "chat" ? "Câu trả lời" : "Bản nháp"}${x.order_id ? ` về ${x.order_id}` : ""}</b><div class="sub small">Sai ${Object.keys(back).filter(k => !x[k]).map(k => back[k]).join(", ")}${x.note ? `. ${esc(x.note)}` : ""}</div></div></div>`).join("")}</div>` : ""}`;
+  };
+  window.settings = (kind, force) => {
+    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Hệ thống";
+    if (force) S[key] = force;
+    const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
+    const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
+    return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}
+      ${acc ? '<h3 class="grp">Khác</h3><button class="out" data-do="logout">Đăng xuất</button>' : ""}</nav><section class="card stab">${body}</section></div>`;
+  };
+
+  /* ---------- đánh giá AI: bốn câu hỏi cho kế toán ---------- */
+  window.REVIEW = (kind, id, then) => form("Đánh giá AI", `<div>${data().reviews.questions.map(q => `<div class="qrow"><p>${q.question}</p><div><label><input type="radio" name="${q.key}" value="1"> Có</label><label><input type="radio" name="${q.key}" value="0"> Không</label></div></div>`).join("")}</div>
+      <label>Ghi chú (không bắt buộc)<textarea class="in" name="note" maxlength="500" placeholder="Sai ở đâu, đúng phải là gì"></textarea></label>`, "Lưu đánh giá",
+    q => (data().reviews.questions.some(x => !q.get(x.key)) ? "Trả lời đủ 4 câu hỏi." : ""),
+    async q => { await post("/ai/reviews", { subject_type: kind, subject_id: id, note: q.get("note").trim(), ...Object.fromEntries(data().reviews.questions.map(x => [x.key, q.get(x.key) === "1"])) }); if (then) then(); return "Đã lưu đánh giá."; });
+  document.addEventListener("click", e => { const b = e.target.closest("[data-review]"); if (b) REVIEW(b.dataset.review, b.dataset.id); });
+
+  /* ---------- nối vào app.js ---------- */
+  S.apiSeen = true; // cửa sổ API không tự mở: bước đầu của thiết lập là điều khoản
+  const reset1 = window.reset;
+  window.reset = () => { reset1(); S.apiSeen = true; };
+  if (sheet.open && sheet.classList.contains("api")) sheet.close();
+  for (const shop of Object.keys(L.store)) fill(shop, L.store[shop]);
+  render(true);
+})();

@@ -18,11 +18,13 @@ needs_pg = pytest.mark.skipif(not URL, reason="chưa đặt TEST_DATABASE_URL")
 
 def test_every_state_table_goes_to_postgres_and_source_tables_stay_local():
     assert set(pg.TABLES) == {"actions", "action_approvals", "consents", "ai_runs", "demo_receipts", "idempotency", "partner_events",
-                              "chat_turns", "once_marks", "feedback", "audit_log"}
+                              "chat_turns", "once_marks", "feedback", "audit_log", "fee_versions", "reconciliation_runs",
+                              "reconciliation_run_items", "approval_settings", "merchant_channels", "staff_invitations",
+                              "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews"}
     assert pg._pg("SELECT details FROM actions WHERE a = ? AND b LIKE 'x%'") == "SELECT details FROM fms.actions WHERE a = %s AND b LIKE 'x%%'"
     for t in db.SOURCE_TABLES + db.REFERENCE_TABLES + ("findings", "analysis", "ingest_issues"):
         assert not pg._TABLE.search(f"SELECT * FROM {t}")
-    assert len(repo.COLUMNS) == 34 and "vault" not in repo.COLUMNS
+    assert len(repo.COLUMNS) == 45 and "vault" not in repo.COLUMNS
 
 
 @pytest.fixture()
@@ -202,37 +204,29 @@ def test_approvals_become_rows_and_the_database_refuses_bad_ones(official):
 
 
 @needs_pg
-def test_proposed_schema_v2_runs_on_current_data(official):
-    """docs/data/schema_v2_de_xuat.sql: chạy được trên dữ liệu BTC và chặn đúng những gì tài liệu nói. Xong thì hủy hết."""
-    sql = (config.ROOT / "docs" / "data" / "schema_v2_de_xuat.sql").read_text(encoding="utf-8")
-    sql = sql.replace("\nBEGIN;\n", "\n").replace("\nCOMMIT;\n", "\n")
+def test_upgrade_tables_reject_bad_rows(official):
+    """schema_v2.sql: database tự chặn những gì tài liệu nói, kể cả khi code gọi sai. Xong thì hủy hết."""
     with pg.psycopg.connect(pg.psycopg.conninfo.make_conninfo(URL, dbname="fms_official")) as c:
+        c.execute("SET search_path TO fms")
+        E = pg.psycopg.errors
+
         def blocked(error, query):
             with pytest.raises(error), c.transaction():
                 c.execute(query)
-        c.execute(sql)
-        row = c.execute("SELECT orders, matched_orders, receivable_vnd, fee_vnd FROM v_channel_overview "
-                        "WHERE merchant_id = 'MCH-018' AND channel = 'WEB'").fetchone()
-        assert row == (32, 22, 1_853_890, 211_095)  # bằng số trên màn Tổng quan
-        E = pg.psycopg.errors
-        fee = ("INSERT INTO fee_versions (fee_version_id, merchant_id, base_contract_id, fee_scope, percent_bps, effective_from, "
-               "effective_to, source, created_by, created_at) VALUES ('{}', 'MCH-018', 'CTR-0203', 'MOMO|EWALLET|', {}, '{}', {}, "
-               "'MANUAL', 'u-018-owner', now())")
-        c.execute(fee.format("F1", 160, "2026-12-01", "'2026-12-31'"))
-        blocked(E.ExclusionViolation, fee.format("F2", 170, "2026-12-31", "NULL"))  # trùng kỳ, kể cả chỉ một ngày
-        c.execute(fee.format("F3", 170, "2027-01-01", "NULL"))
-        blocked(E.CheckViolation, fee.format("F4", -1, "2025-01-01", "'2025-02-01'"))
-        run = ("INSERT INTO reconciliation_runs (run_id, merchant_id, trigger, scope, date_from, date_to, status, rule_version, "
-               "requested_by, started_at) VALUES ('{}', 'MCH-018', 'MANUAL', 'CHANGED', '2026-09-01', '2026-12-02', 'RUNNING', "
-               "'r', 'u-018-acct', now())")
-        c.execute(run.format("R1"))
-        blocked(E.UniqueViolation, run.format("R2"))  # shop đang có một lần chạy
-        blocked(E.CheckViolation, "INSERT INTO approval_settings VALUES ('MCH-018', 1000001, NULL, 'u-018-owner', now())")
-        c.execute("INSERT INTO source_connections (connection_id, merchant_id, source_type, mode, partner_name, status, "
-                  "created_by, created_at) VALUES ('K1', 'MCH-018', 'bank', 'file', 'TPBank', 'ACTIVE', 'u-018-owner', now())")
-        batch = ("INSERT INTO import_batches (batch_id, merchant_id, connection_id, status, file_sha256, created_by, created_at, "
-                 "confirmed_at) VALUES ('{}', '{}', 'K1', 'CONFIRMED', 'abc', 'u-018-owner', now(), now())")
-        c.execute(batch.format("B1", "MCH-018"))
-        blocked(E.UniqueViolation, batch.format("B2", "MCH-018"))  # cùng một file
-        blocked(E.ForeignKeyViolation, batch.format("B3", "MCH-011").replace("abc", "xyz"))  # nguồn của shop khác
+        row = c.execute("SELECT sum(orders), sum(matched), sum(missing_vnd) FROM shop_overview WHERE merchant_id = 'MCH-018' AND channel = 'WEB'").fetchone()
+        assert row[:2] == (32, 22) and row[2] > 0  # bằng số trên màn Tổng quan
+        fee = ("INSERT INTO fee_versions (fee_version_id, merchant_id, base_contract_id, percent_bps, fixed_fee_vnd, commission_bps, effective_from, "
+               "effective_to, source, affected_orders, created_by, created_at, details) VALUES ('{}', 'MCH-018', '{}', {}, 0, 0, '2026-12-01', {}, "
+               "'MANUAL', 0, 'u-018-owner', now(), '{{}}')")
+        c.execute(fee.format("F1", "CTR-0203", 160, "'2026-12-31'"))
+        blocked(E.CheckViolation, fee.format("F2", "CTR-0203", -1, "NULL"))
+        blocked(E.CheckViolation, fee.format("F3", "CTR-0203", 160, "'2026-11-01'"))
+        blocked(E.ForeignKeyViolation, fee.format("F4", "CTR-9999", 160, "NULL"))
+        blocked(E.CheckViolation, "INSERT INTO approval_settings (merchant_id, single_approver_limit_vnd, updated_by, updated_at, details) "
+                                  "VALUES ('MCH-018', 1000001, 'u-018-owner', now(), '{}')")
+        c.execute("INSERT INTO import_batches (import_id, merchant_id, source_type, file_name, rows_total, rows_new, rows_duplicate, rows_error, "
+                  "rows_matched, created_by, created_at, details) VALUES ('I1', 'MCH-018', 'bank', 'a.csv', 1, 1, 0, 0, 0, 'u-018-owner', now(), '{}')")
+        line = "INSERT INTO import_rows (merchant_id, source_type, row_key, import_id, line_no, details) VALUES ('{}', 'bank', 'FT1', 'I1', {}, '{{}}')"
+        c.execute(line.format("MCH-018", 2))
+        blocked(E.UniqueViolation, line.format("MCH-018", 3))  # một giao dịch chỉ một lần
         c.rollback()

@@ -33,7 +33,7 @@ from .checks import Facts, check
 from .tools import TOOLS, ToolContext, brief, tools_for
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
-PROMPT_VERSION = "chat-v2"
+PROMPT_VERSION = "chat-v3"
 MAX_ROUNDS = 6  # số lần gọi AI tối đa cho một câu hỏi, tính cả lần viết lại
 MAX_SECONDS = 90
 HISTORY_TURNS = 6
@@ -133,6 +133,7 @@ class ChatService:
                     order_ids=[o for o in dict.fromkeys(ORDER_RE.findall(turn["answer"])) if ctx.finding(o)],
                     looked_up=list(dict.fromkeys(src.SOURCES[TOOLS[c["tool"]].source].label for c in turn["calls"]
                                                  if c["tool"] in TOOLS)),
+                    tasks=turn.get("tasks", []) if turn["status"] == "ANSWERED" and principal.role in ("owner", "accountant") else [],
                     provider=turn.get("provider"), model=turn.get("model"), duration_ms=turn["duration_ms"],
                     usage=usage(self.conn, principal.user_id))
 
@@ -201,6 +202,8 @@ class ChatService:
         else:
             try:
                 out, failed = t.run(ctx, call["input"] or {}), False
+                if t.name == "prepare_task" and out.get("ready") and out["order_id"] not in [x["order_id"] for x in turn.setdefault("tasks", [])]:
+                    turn["tasks"].append({k: out[k] for k in ("order_id", "action_type", "label", "amount_vnd", "partner", "approvals_needed")})
                 facts.add([out, call["input"]])  # mốc ngày AI dùng để lọc cũng được nhắc lại ("đến hết 06/12")
             except Exception as e:  # tham số lạ: báo lại cho AI, không làm hỏng câu hỏi
                 telemetry.log("chat_lookup_failed", logging.ERROR, tool=t.name, error=type(e).__name__,

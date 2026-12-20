@@ -11,6 +11,7 @@ os.environ.setdefault("DEMO_MODE", "1")
 os.environ["PARTNER_SIM"] = "1"
 os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")  # không bao giờ đụng kho thật khai trong .env
 os.environ["LLM_PROVIDER"] = "mock"  # test không bao giờ gọi AI thật, kể cả khi .env đặt khác
+os.environ["ONLINE_ONLY"] = "0"  # đáp án của đề gồm cả đơn tại quầy và tiền mặt; phạm vi bán online có test riêng
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402

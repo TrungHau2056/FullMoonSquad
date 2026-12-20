@@ -15,6 +15,8 @@ from .. import repository as repo
 from ..approvals.service import finding_status
 from ..rules import calendar as cal
 from ..rules.channels import PROVIDER_NAMES as PARTNERS
+from ..services.fees import effective_contracts
+from ..services.reconciliation import source_data
 
 CHANNELS = {"WEB": "Website", "POS": "Tại quầy", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop"}
 STATUS = {"MATCHED": "Đã khớp", "WAIT": "Tiền đang về, chưa quá hạn", "OPEN": "Cần xử lý",
@@ -216,12 +218,12 @@ def get_documents(ctx: ToolContext, a: dict) -> dict:
     f = ctx.finding(oid)
     if not f:
         return _not_found(oid)
-    scope, refs = db.MerchantScope(ctx.conn, ctx.merchant_id), set(f["evidence_refs"])
+    data, refs = source_data(ctx.conn, ctx.merchant_id), set(f["evidence_refs"])
     day = lambda v: (v or "")[:10] or None  # noqa: E731
 
     def pick(table: str, test, **cols) -> list[dict]:
         return [{out: (col(r) if callable(col) else r.get(col)) for out, col in cols.items()}
-                for r in scope.table(table) if test(r)]
+                for r in data[table] if test(r)]
 
     docs = dict(
         payments=pick("payments", lambda r: r["payment_id"] in refs or r["order_id"] == oid, payment_id="payment_id",
@@ -274,6 +276,30 @@ def list_actions(ctx: ToolContext, a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ tổng quan, kênh, biểu phí
+@tool("actions", "Chuẩn bị một việc xử lý cho một đơn để người dùng bấm nút Tạo việc. Gọi khi người dùng nhờ tạo việc, lập đề xuất, "
+                 "đòi tiền, hoàn tiền hoặc sửa sổ cho một đơn. Hàm này chưa tạo gì: việc chỉ được lưu khi người dùng bấm nút.",
+      required=("order_id",), order_id=ORDER_ID)
+def prepare_task(ctx: ToolContext, a: dict) -> dict:
+    oid = norm_order(a.get("order_id"))
+    f = ctx.finding(oid)
+    if not f:
+        return _not_found(oid)
+    status = finding_status(f)
+    if status in ("MATCHED", "WAIT"):
+        return dict(ready=False, order_id=oid, reason=f"{STATUS[status]}: đơn này chưa có việc gì phải làm.")
+    live = {x["action_type"]: x for x in repo.actions(ctx.conn, ctx.merchant_id, oid) if x["status"] not in ("REJECTED", "CANCELLED")}
+    recs = ctx.approvals.recommendations(f)
+    todo = [r for r in recs if r["action_type"] not in live]
+    if not todo:
+        have = [dict(label=_label(x["label"], f), status=ACTION_STATUS.get(x["status"], x["status"])) for x in live.values()]
+        return dict(ready=False, order_id=oid, existing=have,
+                    reason="Việc cho đơn này đã được lập." if have else "Hệ thống chưa có việc đề xuất cho đơn này, cần người xem chứng từ.")
+    r = todo[0]
+    return dict(ready=True, order_id=oid, action_type=r["action_type"], label=_label(r["label"], f), amount_vnd=r["amount_vnd"],
+                partner=PARTNERS.get(f["provider"], f["provider"]), approvals_needed=r["required_approvals"],
+                note="Chưa tạo. Người dùng bấm nút Tạo việc dưới câu trả lời thì việc mới được lưu và chờ duyệt.")
+
+
 @tool("summary", "Số liệu chung của cả shop: số đơn, tỷ lệ khớp, tiền đã về, đang về, còn thiếu, thu thừa của khách.")
 def shop_summary(ctx: ToolContext, a: dict) -> dict:
     s = repo.analysis(ctx.conn, ctx.merchant_id)["summary"]
@@ -302,11 +328,14 @@ def channel_stats(ctx: ToolContext, a: dict) -> dict:
 def partner_fees(ctx: ToolContext, a: dict) -> dict:
     code = _partner_code(a["partner"]) if a.get("partner") else None
     pct = lambda r, k: round(int(r.get(k) or 0) / 100, 2)  # noqa: E731
-    return dict(note="Biểu phí giả lập của bộ dữ liệu cuộc thi, không phải biểu phí chính thức.", contracts=[dict(
+    used, waiting = effective_contracts(ctx.conn, ctx.merchant_id)
+    row = lambda r: dict(  # noqa: E731
         contract_id=r["contract_id"], partner=PARTNERS.get(r["provider"], r["provider"]), card_type=r.get("rail") or None,
         fee_pct=pct(r, "percent_bps"), fixed_fee_vnd=int(r.get("fixed_fee_vnd") or 0),
         commission_pct=pct(r, "commission_bps"), payment_fee_pct=pct(r, "payment_fee_bps"),
         withholding_pct=pct(r, "withholding_bps"), payout_working_days=int(r.get("sla_business_days") or 0),
-        effective_from=r["effective_from"], effective_to=r.get("effective_to") or None)
-        for r in db.MerchantScope(ctx.conn, ctx.merchant_id).table("merchant_provider_contracts")
-        if code is None or r["provider"] == code])
+        effective_from=r["effective_from"], effective_to=r.get("effective_to") or None, entered_by_shop="fee_version_id" in r)
+    out = dict(note="Biểu phí giả lập của bộ dữ liệu cuộc thi, không phải biểu phí chính thức.",
+               contracts=[row(r) for r in used if code is None or r["provider"] == code])
+    waiting = [row(r) for r in waiting if code is None or r["provider"] == code]
+    return out | (dict(not_used_yet=waiting, not_used_yet_reason="Chờ chủ shop xác nhận hoặc chờ đối soát lại") if waiting else {})

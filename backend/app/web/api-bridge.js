@@ -2,7 +2,8 @@
    1. Trước khi app.js chạy: lấy mọi đơn của từng shop từ backend (GET /findings?detail=true) và ghi vào window.DATA.
       Đơn demo có sẵn trong data.js giữ lời mô tả, chỉ thay số; các đơn khác dựng từ kết quả rule.
    2. Đề xuất ở màn Kênh bán lấy từ POST /channels/recommend, thay câu viết sẵn trong app.js.
-   3. Nạp live.js (duyệt, ghi kết quả, nhật ký, chia sẻ doanh thu chạy thật) và chat.js (trợ lý AI).
+   3. Chỉ giữ đơn bán online: bỏ kênh tại quầy và shop chỉ bán tại quầy (backend quyết định qua /system).
+   4. Nạp live.js (duyệt, ghi kết quả, nhật ký), shop.js (thiết lập, nhập file, biểu phí, đối soát lại, cài đặt) và chat.js (trợ lý AI).
    Nếu API lỗi, giao diện chạy tiếp bằng data.js như cũ. */
 "use strict";
 (() => {
@@ -12,7 +13,7 @@
   const tokens = {};
   const dmy = s => (s ? s.slice(0, 10).split("-").reverse().join("/") : "");
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const bridge = (window.API_BRIDGE = { ok: false, findings: {}, advice: {}, system: null });
+  const bridge = (window.API_BRIDGE = { ok: false, findings: {}, advice: {}, system: null, settings: {} });
 
   async function token(user) {
     if (!tokens[user]) {
@@ -31,6 +32,7 @@
     { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() });
 
   bridge.post = post;
+  bridge.put = (user, path, body) => call(user, path, { method: "PUT", body: JSON.stringify(body || {}) }, { "Content-Type": "application/json" });
   bridge.get = (user, path) => call(user, path, {}, {});
   bridge.token = token;
 
@@ -69,9 +71,9 @@
 
   const kindOf = type => KIND[type] || "claim";
   /* Đề xuất của rule → thẻ việc cần làm của UI. Số người duyệt do backend quyết định. */
-  function toAct(a, i, p) {
-    const type = a.action_type, two = a.required_approvals > 1;
-    return { id: "A" + (i + 1), type, two, why: !two ? "đến 1,000,000 VND, không sửa sổ kế toán" : a.amount_vnd > 1e6 ? "trên 1,000,000 VND" : "áp dụng cho mọi lần sửa sổ hoặc gắn lại đơn",
+  function toAct(a, i, p, shop) {
+    const type = a.action_type, two = a.required_approvals > 1, max = bridge.settings[shop]?.approval.single_approver_limit_vnd || 1e6, cap = max.toLocaleString("en-US");
+    return { id: "A" + (i + 1), type, two, why: !two ? `đến ${cap} VND, không sửa sổ kế toán` : a.amount_vnd > max ? `trên ${cap} VND` : "áp dụng cho mọi lần sửa sổ hoặc gắn lại đơn",
       kind: kindOf(type), name: a.label.replace(/\bprovider\b|đối tác/g, p || "đối tác"), amt: a.amount_vnd,
       to: type === "REFUND" || type === "COLLECT_BALANCE" ? "Khách hàng" : type === "CASH_SHORTAGE_REVIEW" ? "Cửa hàng"
         : type === "LEDGER_FIX" ? "Sổ kế toán" : type === "LINK_CORRECTION" ? "Phần mềm bán hàng" : p,
@@ -88,7 +90,7 @@
       title: state === "ok" ? undefined : (RC[rc] || [rc])[0], chain: [], calc: [], dates: [], terms: "", acts: [] };
     if (state === "ok") return o;
     o.why = (f.reasoning || []).join(" ") || (RC[rc] || ["", ""])[0];
-    o.todo = (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
+    o.todo = f.extra?.in_wallet ? "Tiền đã ở ví người bán trên sàn. Rút về tài khoản ngân hàng, không cần khiếu nại." : (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
     o.short = o.exp ? `${o.exp > 0 ? "Thiếu" : "Thừa"} ${num(o.exp)}${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
     o.terms = (f.date_reasoning || []).join(" ");
     const b = f.net_breakdown || {};
@@ -97,13 +99,14 @@
                 ["Hoa hồng sàn", -(b.commission || 0)], ["Khấu trừ", -(b.withholding || 0)], ["Phí giao hàng shop chịu", -(b.shipping_merchant || 0)]]
         .filter(([, n]) => n).concat([[`${p || "Đối tác"} phải trả shop`, net]]);
     }
+    if (o.calc.length && f.fee_check) o.fee3 = [f.fee_check.contract_vnd, f.fee_check.deducted_vnd, f.fee_check.booked_vnd];
     o.dates = [["Ngày đặt hàng", time(f.order_time)], ...(due ? [["Hạn thanh toán", due]] : []), ...(age > 0 ? [["Trễ hạn", `${age} ngày`]] : []),
                ...(state === "wait" && o.review ? [["Kiểm tra lại", o.review]] : [])].filter(r => r[1]);
     const refs = (f.evidence_refs || []).filter(r => STEP[r.split("-")[0]]);
     o.chain = refs.map(r => [STEP[r.split("-")[0]], r, "ok", ""]);
     if (state === "wait") o.chain.push([`${p} chuyển tiền`, "Chưa đến hạn", "wait", ""]);
     else if (o.exp > 0 && !refs.some(r => /^(STL|BNK)/.test(r))) o.chain.push([`${p} chuyển tiền`, "Chưa có", "miss", ""]);
-    o.acts = (f.recommended_actions || []).map((a, i) => toAct(a, i, p));
+    o.acts = (f.recommended_actions || []).map((a, i) => toAct(a, i, p, shop));
     return o;
   }
 
@@ -121,32 +124,66 @@
     return out;
   }
 
-  /* Mỗi shop: lấy mọi đơn từ API. Đơn có sẵn trong data.js giữ lời mô tả của UI, chỉ thay số; đơn khác dựng từ kết quả rule.
-     Bỏ các dòng gộp (cells) của shop đó vì danh sách đã đủ đơn. */
+  /* Chỉ đơn bán online: bỏ kênh tại quầy, tiền mặt và shop không có kênh online nào. */
+  function onlineOnly() {
+    const D = window.DATA;
+    for (const [id, s] of Object.entries(D.shops)) {
+      delete s.ch.POS;
+      s.fees = s.fees.filter(x => x.p !== "Tiền mặt");
+      if (!Object.keys(s.ch).length) delete D.shops[id];
+    }
+    D.orders = D.orders.filter(o => D.shops[o.shop] && o.ch !== "POS");
+    D.cells = D.cells.filter(c => D.shops[c.shop] && c.ch !== "POS");
+  }
+
+  /* Đơn có sẵn trong data.js giữ lời mô tả của UI, chỉ thay số; số tiền và số người duyệt theo rule. */
+  function merge(written, f, shop) {
+    const o = structuredClone(written);
+    const set = (k, v) => { if (v !== null && v !== undefined && v !== "") o[k] = v; };
+    set("net", f.entitled_net_vnd); set("got", f.received_vnd); set("exp", f.open_exposure_vnd);
+    set("rc", f.root_cause_code); set("pr", f.priority); set("ct", f.contract_id);
+    set("due", dmy(f.expected_payout_date)); set("grace", dmy(f.grace_end_date)); set("state", STATE[f.status]);
+    o.acts = (o.acts || []).flatMap(a => {
+      const r = (f.recommended_actions || []).find(x => kindOf(x.action_type) === a.kind);
+      return r ? [{ ...toAct(r, 0, o.p, shop), ...a, amt: r.amount_vnd }] : [];
+    });
+    return o;
+  }
+
+  /* Lấy mọi đơn của một shop và dựng lại danh sách. Gọi lúc mở trang và sau mỗi lần đối soát lại.
+     Kết quả của đơn viết sẵn đã khác (ví dụ tiền vừa về) thì lời mô tả cũ không còn đúng: dựng lại từ kết quả rule. */
+  const written = {};
+  async function loadShop(shop) {
+    const D = window.DATA, [list, settings] = await Promise.all([shopFindings(shop), call(OWNER[shop], "/settings", {}, {})]);
+    if (!settings.ok) throw new Error(`settings ${shop}: ${settings.status}`);
+    bridge.settings[shop] = settings.data;
+    for (const f of list) {
+      const at = D.orders.findIndex(x => x.id === f.order_id);
+      if (at >= 0 && !bridge.findings[f.order_id]) written[f.order_id] = D.orders[at];
+      bridge.findings[f.order_id] = f;
+      const w = written[f.order_id], state = STATE[f.status];
+      const o = w && w.state === state && (state !== "issue" || w.rc === f.root_cause_code) ? merge(w, f, shop) : toOrder(f, shop);
+      if (at < 0) D.orders.push(o); else D.orders[at] = o;
+    }
+    D.cells = D.cells.filter(c => c.shop !== shop); // các dòng gộp: không cần nữa vì danh sách đã đủ đơn
+    for (const [c, m] of Object.entries(D.shops[shop].ch)) {
+      const parts = list.filter(f => f.channel === c).map(f => ({ gmv: f.gmv_vnd, ...(f.net_breakdown || {}) })), sum = k => parts.reduce((t, x) => t + (x[k] || 0), 0);
+      m.gmv = sum("gmv");
+      m.ded = sum("processing_fee") + sum("commission") + sum("withholding");
+      m.fee = sum("customer_paid") ? m.ded / sum("customer_paid") : 0;
+    }
+  }
+  bridge.reload = loadShop;
+
   async function syncOrders() {
     const D = window.DATA;
     bridge.system = await fetch(API + "/system").then(r => r.json());
+    if (bridge.system.online_only) onlineOnly();
     const shops = Object.keys(D.shops).filter(s => OWNER[s]);
-    const [lists, recs] = await Promise.all([Promise.all(shops.map(shopFindings)), Promise.all(shops.map(s => post(OWNER[s], "/channels/recommend")))]);
+    const [recs] = await Promise.all([Promise.all(shops.map(s => post(OWNER[s], "/channels/recommend"))), ...shops.map(loadShop)]);
     shops.forEach((s, i) => { if (recs[i].ok) bridge.advice[s] = recs[i].data.advice; });
-    shops.forEach((shop, i) => {
-      for (const f of lists[i]) {
-        bridge.findings[f.order_id] = f;
-        const o = D.orders.find(x => x.id === f.order_id);
-        if (!o) { D.orders.push(toOrder(f, shop)); continue; }
-        const set = (k, v) => { if (v !== null && v !== undefined && v !== "") o[k] = v; };
-        set("net", f.entitled_net_vnd); set("got", f.received_vnd); set("exp", f.open_exposure_vnd);
-        set("rc", f.root_cause_code); set("pr", f.priority); set("ct", f.contract_id);
-        set("due", dmy(f.expected_payout_date)); set("grace", dmy(f.grace_end_date)); set("state", STATE[f.status]);
-        /* Giữ lời viết của UI, số tiền và số người duyệt theo rule; việc nào rule không đề xuất thì bỏ. */
-        o.acts = (o.acts || []).flatMap(a => {
-          const r = (f.recommended_actions || []).find(x => kindOf(x.action_type) === a.kind);
-          return r ? [{ ...toAct(r, 0, o.p), ...a, amt: r.amount_vnd }] : [];
-        });
-      }
-      D.cells = D.cells.filter(c => c.shop !== shop);
-    });
     bridge.ok = true;
+    if (!location.hash && bridge.settings[shops[0]]?.setup?.completed_at) location.hash = "#/hom-nay"; // đã thiết lập rồi thì vào thẳng Tổng quan
   }
 
   /* ADVICE là bảng câu viết sẵn của app.js. Shop nào backend trả lời thì thay cả bảng của shop đó. */
@@ -159,10 +196,11 @@
 
   function loadApp() {
     const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; document.body.appendChild(s); };
-    load("app.js", () => { if (!bridge.ok) return; syncAdvice(); load("live.js", () => load("chat.js")); });
+    load("app.js", () => { if (!bridge.ok) return; syncAdvice(); load("live.js", () => load("shop.js", () => load("chat.js"))); });
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
+    for (const x of ["app.js", "live.js", "shop.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
     const main = document.getElementById("main");
     main.innerHTML = '<p style="padding:32px;color:#5b6475">Đang lấy kết quả đối soát từ hệ thống…</p>';
     try { await syncOrders(); } catch (e) { console.warn("API bridge: dùng data.js vì API lỗi", e); }

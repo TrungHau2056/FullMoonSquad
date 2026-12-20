@@ -24,7 +24,11 @@ from .ai_gateway.gateway import AIGateway
 from .approvals.service import ApprovalService
 from .audit import log as audit
 from .chat.service import ChatService
+from .services.fees import FeeService
+from .services.imports import ImportService
 from .services.reconciliation import reconcile_all
+from .services.reviews import ReviewService
+from .services.shop_settings import ShopSettings
 
 
 @dataclass
@@ -37,6 +41,10 @@ class Container:
     ingest_report: dict
     root_codes: set[str]
     chat: ChatService
+    fees: FeeService
+    settings: ShopSettings
+    imports: ImportService
+    reviews: ReviewService
     lock: threading.RLock = field(default_factory=threading.RLock)
 
 
@@ -83,9 +91,15 @@ def build(reset: bool = True) -> Container:
     runner = AgentRunner(conn, bus, gateway_for, root_codes)
     from .api.security import USERS
     approvals = ApprovalService(conn, bus, runner, USERS)
+    fees, settings = FeeService(conn, bus, approvals), ShopSettings(conn, bus)
     c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
-                  root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals))
+                  root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals),
+                  fees=fees, settings=settings,
+                  imports=ImportService(conn, bus, fees, settings), reviews=ReviewService(conn, bus))
     reconcile_all(conn, bus)
     if hasattr(conn, "state"):
-        telemetry.log("mirror", rows=sum(conn.mirror(USERS).values()))
+        copied = sum(conn.mirror(USERS).values())
+        telemetry.log("mirror", rows=copied)
+        if copied:
+            c.fees.remirror()
     return c

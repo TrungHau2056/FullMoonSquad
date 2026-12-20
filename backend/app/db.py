@@ -148,6 +148,9 @@ def owner_of_record(conn: sqlite3.Connection, record_id: str) -> str | None:
     r = conn.execute("SELECT merchant_id FROM payments WHERE provider_txn_id = ? LIMIT 1", (record_id,)).fetchone()
     if r:
         return r[0]
+    if record_id.startswith("IMP-"):  # dòng sao kê shop tự nhập: IMP-<lần nhập>-<số dòng>
+        r = conn.execute("SELECT merchant_id FROM import_batches WHERE import_id = ?", (record_id.rpartition("-")[0],)).fetchone()
+        return r[0] if r else None
     # Mã nội bộ của ứng dụng (finding, hành động) mà AI có thể trích lại từ RULE_OUTPUT/ACTION.
     for table, col in (("findings", "finding_id"), ("actions", "action_id")):
         try:

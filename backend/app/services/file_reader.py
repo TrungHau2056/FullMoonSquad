@@ -1,0 +1,140 @@
+"""Đọc file CSV hoặc Excel (.xlsx) thành bảng chữ, và chuẩn hóa ngày, tiền. Chỉ dùng thư viện có sẵn của Python."""
+from __future__ import annotations
+
+import csv
+import io
+import re
+import unicodedata
+import zipfile
+from datetime import date, timedelta
+from xml.etree import ElementTree
+
+from ..approvals.fsm import DomainError
+
+MAX_ROWS = 5000
+MAX_COLS = 60
+MAX_UNZIPPED = 40_000_000
+NS = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
+
+
+def _bad(message: str) -> DomainError:
+    return DomainError("file_unreadable", message, 422)
+
+
+def read_table(raw: bytes) -> tuple[list[str], list[tuple[int, list[str]]]]:
+    """Trả (tên cột, [(số dòng trong file, các ô)]). Dòng trống bị bỏ, số dòng vẫn đúng như khi mở file."""
+    if not raw:
+        raise _bad("File trống.")
+    table = _xlsx(raw) if raw[:2] == b"PK" else _csv(raw)
+    rows = [(n, [c.strip() for c in r]) for n, r in table if any(c.strip() for c in r)]
+    if len(rows) < 2:
+        raise _bad("File cần một dòng tên cột và ít nhất một dòng dữ liệu.")
+    if len(rows) - 1 > MAX_ROWS:
+        raise _bad(f"File có {len(rows) - 1} dòng. Mỗi lần nhập tối đa {MAX_ROWS} dòng.")
+    head = rows[0][1][:MAX_COLS]
+    return head, [(n, (r + [""] * len(head))[:len(head)]) for n, r in rows[1:]]
+
+
+def _csv(raw: bytes) -> list[tuple[int, list[str]]]:
+    if raw[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
+        raise _bad("File .xls đời cũ chưa đọc được. Lưu lại thành .xlsx hoặc .csv.")
+    for enc in ("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp1258"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise _bad("Không đọc được bảng mã của file. Lưu lại dạng CSV UTF-8.")
+    if "\x00" in text:
+        raise _bad("Đây không phải file CSV hoặc Excel.")
+    first = text.split("\n", 1)[0]
+    sep = max(",;\t", key=first.count)
+    try:
+        return list(enumerate(csv.reader(io.StringIO(text, newline=""), delimiter=sep), 1))
+    except csv.Error:
+        raise _bad("File CSV bị lỗi định dạng.")
+
+
+def _xlsx(raw: bytes) -> list[tuple[int, list[str]]]:
+    try:
+        z = zipfile.ZipFile(io.BytesIO(raw))
+        if sum(i.file_size for i in z.infolist()) > MAX_UNZIPPED:
+            raise _bad("File Excel quá lớn.")
+
+        def tree(name: str):
+            xml = z.read(name)
+            if b"<!DOCTYPE" in xml or b"<!ENTITY" in xml:
+                raise _bad("File Excel có nội dung không được phép.")
+            return ElementTree.fromstring(xml)
+
+        names = z.namelist()
+        shared = []
+        if "xl/sharedStrings.xml" in names:
+            shared = ["".join(t.text or "" for t in si.iter(NS + "t")) for si in tree("xl/sharedStrings.xml").iter(NS + "si")]
+        sheets = [n for n in names if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)]
+        sheet = min(sheets, key=lambda n: int(re.search(r"\d+", n)[0]))
+        out: list[tuple[int, list[str]]] = []
+        for row in tree(sheet).iter(NS + "row"):
+            cells: list[str] = []
+            for c in row.iter(NS + "c"):
+                at = _col(c.get("r")) if c.get("r") else len(cells)
+                if at >= MAX_COLS:
+                    break
+                v, kind = c.find(NS + "v"), c.get("t")
+                if kind == "inlineStr":
+                    text = "".join(t.text or "" for t in c.iter(NS + "t"))
+                else:
+                    text = (v.text or "") if v is not None else ""
+                    if kind == "s" and text:
+                        text = shared[int(text)]
+                cells += [""] * (at + 1 - len(cells))
+                cells[at] = text
+            out.append((int(row.get("r") or len(out) + 1), cells))
+        return out
+    except (zipfile.BadZipFile, KeyError, ValueError, IndexError, RuntimeError, NotImplementedError, ElementTree.ParseError):
+        raise _bad("Không đọc được file Excel này. Lưu lại thành .xlsx hoặc .csv.")
+
+
+def _col(ref: str) -> int:
+    n = 0
+    for ch in re.match(r"[A-Z]*", ref)[0]:
+        n = n * 26 + ord(ch) - 64
+    return n - 1
+
+
+def plain(text: str) -> str:
+    """Chữ thường không dấu, để so tên cột."""
+    t = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", "".join(c for c in t if not unicodedata.combining(c))).split())
+
+
+def to_date(text: str) -> str | None:
+    """03/09/2026, 3-9-2026 15:04, 2026-09-03T15:04:00 hoặc số ngày của Excel → 2026-09-03. Không hiểu được thì trả None."""
+    t = text.strip()
+    if m := re.match(r"(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)", t):
+        y, mo, d = m.groups()
+    elif m := re.match(r"(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)", t):
+        d, mo, y = m.groups()
+    elif re.fullmatch(r"[45]\d{4}(\.\d+)?", t):
+        return (date(1899, 12, 30) + timedelta(days=int(float(t)))).isoformat()
+    else:
+        return None
+    try:
+        return date(int(y), int(mo), int(d)).isoformat()
+    except ValueError:
+        return None
+
+
+def to_money(text: str) -> int | None:
+    """1.845.614 ₫; 1,845,614.00; 1845614; (15.000) → số nguyên VND. Không hiểu được thì trả None, không đoán."""
+    t = re.sub(r"(?i)vn[dđ]|[đ₫]|\s", "", text)
+    neg = t.startswith("-") or (t.startswith("(") and t.endswith(")"))
+    t = t.strip("()-+")
+    if m := re.fullmatch(r"(\d{1,3}(?:([.,])\d{3})(?:\2\d{3})*)(?:(?!\2)[.,]0{1,2})?", t):
+        n = int(re.sub(r"[.,]", "", m[1]))
+    elif m := re.fullmatch(r"(\d+)(?:[.,]0{1,2})?", t):
+        n = int(m[1])
+    else:
+        return None
+    return -n if neg else n

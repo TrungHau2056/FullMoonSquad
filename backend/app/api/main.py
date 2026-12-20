@@ -6,6 +6,8 @@ Tài liệu OpenAPI: /api/v1/docs. Quy ước lỗi, Idempotency-Key, phân tran
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import csv
 import logging
 import threading
@@ -18,7 +20,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, FastAPI, Path as PathParam, Query, Request, Security
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -39,13 +41,14 @@ from ..chat import service as chat_svc
 from ..chat import sources as chat_sources
 from ..ingest.pii import EMAIL_RE, PHONE_RE, redact
 from ..rules import calendar as cal
-from ..rules.channels import recommend
-from ..rules.evaluate import evaluate_merchant
-from ..rules.metrics import by_channel, merchant_summary, sort_queue
+from ..rules.fees import fee_checks
+from ..rules.metrics import overview, sort_queue
 from ..rules.routing import PRIORITY_ORDER
+from ..services.fees import effective_contracts
+from ..services.reconciliation import source_data
 from ..services.trace import order_trace
 from .openapi import (AI, APPROVAL, BAD_CURSOR, CASE, CHANNEL, CHAT_DOWN, CHAT_LIMITED, DEMO, DESCRIPTION, IMPORT, NEED_MERCHANT, NOT_FOUND,
-                      PARTNER_TAG, RATE_LIMITED, SESSION, TAGS, TRACE, add_problem_schema, doc)
+                      PARTNER_TAG, RATE_LIMITED, SESSION, SETTINGS, TAGS, TRACE, add_problem_schema, doc)
 from .http import ProblemError, cursor_seq, idempotent, paginate, problem, request_id
 from . import sse
 from .security import ROLE_LABELS, USERS, Gate, Principal, Sessions, bearer, bearer_scheme, x_merchant
@@ -99,7 +102,7 @@ def gate() -> Gate:
 # ------------------------------------------------------------------ lỗi → RFC 9457
 @app.exception_handler(DomainError)
 async def _domain_error(request: Request, e: DomainError):
-    return problem(request, e.http, e.code, e.message)
+    return problem(request, e.http, e.code, e.message, **getattr(e, "extensions", {}))
 
 
 @app.exception_handler(ProblemError)
@@ -288,6 +291,92 @@ class ChannelsIn(BaseModel):
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
 
 
+class FeeVersionIn(BaseModel):
+    model_config = _example(base_contract_id="CTR-0203", percent_bps=160, effective_from="2026-11-01", source="PARTNER_NOTICE", dry_run=True)
+    base_contract_id: str = Field(max_length=20, description="Hợp đồng gốc, lấy từ `GET /contracts`")
+    percent_bps: int | None = Field(default=None, ge=0, le=3000, description="160 là 1,6%. Bỏ trống: giữ như hợp đồng gốc")
+    fixed_fee_vnd: int | None = Field(default=None, ge=0, le=10_000_000)
+    commission_bps: int | None = Field(default=None, ge=0, le=5000, description="Hoa hồng sàn")
+    effective_from: date
+    effective_to: date | None = None
+    source: Literal["CONTRACT", "PARTNER_NOTICE", "MANUAL"]
+    dry_run: bool = Field(default=False, description="Chỉ đếm số đơn bị ảnh hưởng, không lưu")
+
+
+class ReasonIn(BaseModel):
+    model_config = _example(reason="Nhập nhầm ngày")
+    reason: str = Field(min_length=3, max_length=300)
+
+
+class RunIn(BaseModel):
+    model_config = _example(date_from="2026-09-01", date_to="2026-12-02", scope="CHANGED", dry_run=True)
+    date_from: date
+    date_to: date
+    scope: Literal["CHANGED", "ALL"] = Field(default="CHANGED", description="CHANGED: đơn chưa khớp và đơn có thay đổi")
+    dry_run: bool = Field(default=False, description="Chỉ đếm số đơn, không ghi gì")
+
+
+class ApprovalSettingIn(BaseModel):
+    model_config = _example(single_approver_limit_vnd=300000)
+    single_approver_limit_vnd: int = Field(ge=1, le=config.TWO_APPROVER_THRESHOLD_VND)
+    second_approver_invite_id: str | None = Field(default=None, max_length=20)
+
+
+class ChannelIn(BaseModel):
+    model_config = _example(channel="LAZADA", data_source="marketplace")
+    channel: Literal["WEB", "POS", "SHOPEE", "TIKTOK", "LAZADA", "FACEBOOK"]
+    data_source: Literal["oms", "marketplace", "file"]
+
+
+class InvitationIn(BaseModel):
+    model_config = _example(name="Minh Anh", contact="minhanh@example.com", role="viewer")
+    name: str = Field(min_length=2, max_length=60)
+    contact: str = Field(max_length=80, pattern=r"^(\+?\d[\d ]{8,18}|[^@\s]+@[^@\s]+\.[^@\s]+)$")
+    role: Literal["accountant", "approver2", "viewer"]
+
+
+class SourceIn(BaseModel):
+    source_type: Literal["oms", "bank", "books", "gateway", "carrier", "marketplace"]
+    mode: Literal["api", "file", "sample"]
+    partner_names: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default=[], max_length=10, description="Một nguồn nối được nhiều đối tác, ví dụ hai hãng giao hàng")
+    status: Literal["ACTIVE", "PAUSED", "DISCONNECTED"]
+
+
+class SourcesIn(BaseModel):
+    model_config = _example(sources=[dict(source_type="carrier", mode="api", partner_names=["GHN", "J&T"], status="ACTIVE")])
+    sources: list[SourceIn] = Field(min_length=1, max_length=6)
+
+
+SourceType = Annotated[Literal["oms", "bank", "books", "gateway", "carrier", "marketplace"],
+                       PathParam(description="`oms` phần mềm bán hàng, `bank` sao kê, `books` sổ kế toán, `gateway` cổng và ví, "
+                                             "`carrier` hãng giao, `marketplace` sàn")]
+
+
+class UploadIn(BaseModel):
+    model_config = _example(
+        filename="sao-ke.csv", confirm=False,
+        content_base64=base64.b64encode("Ngày giao dịch,Số tiền vào,Số tiền ra,Nội dung,Mã giao dịch\n"
+                                        "01/12/2026,418.460,,JNT TRA COD ORD-00047,FT2633500047\n".encode()).decode())
+    filename: str = Field(min_length=1, max_length=120)
+    content_base64: str = Field(max_length=4_000_000, description="Nội dung file .csv hoặc .xlsx, tối đa khoảng 3 MB và 5.000 dòng")
+    mapping: dict[str, str] | None = Field(default=None, description="Trường → tên cột trong file. Bỏ trống: tự ghép")
+    fixes: dict[str, dict[str, str]] = Field(default={}, max_length=200, description="Sửa tay: số dòng → {trường: giá trị}")
+    confirm: bool = Field(default=False, description="`false`: chỉ xem trước, không lưu. `true`: nhập, cần `Idempotency-Key`")
+
+
+class ReviewIn(BaseModel):
+    model_config = _example(subject_type="chat", subject_id="CHT-0123456789", amounts_ok=True, cause_ok=True, evidence_ok=True, action_ok=False,
+                            note="Nên đòi J&T trước khi gọi khách")
+    subject_type: Literal["chat", "draft"]
+    subject_id: str = Field(max_length=40, description="`turn_id` của câu trả lời, hoặc `action_id` của bản nháp AI viết")
+    amounts_ok: bool
+    cause_ok: bool
+    evidence_ok: bool
+    action_ok: bool
+    note: str = Field(default="", max_length=500)
+
+
 class ReceiptIn(BaseModel):
     model_config = _example(order_id="ORD-00047", kind="bank_credit", amount_vnd=418460)
     order_id: str = Field(pattern=ORDER)
@@ -336,6 +425,7 @@ async def system():
                 cutoff_date=cal.CUTOFF_DATE.isoformat(), currency="VND", timezone="+07:00",
                 ingest=c.ingest_report,
                 # False: mỗi máy chủ giữ trạng thái riêng, lượt gọi sau có thể không thấy việc vừa duyệt
+                online_only=config.ONLINE_ONLY,
                 state_shared=hasattr(c.conn, "state") or not config.MULTI_SERVER,
                 state_store="postgres" if hasattr(c.conn, "state") else "sqlite-fallback" if config.DATABASE_URL else "sqlite",
                 ingest_issues=db.rows(c.conn, "SELECT code, source_table, COUNT(*) AS rows FROM ingest_issues "
@@ -380,6 +470,37 @@ async def imports(body: ImportIn, request: Request, authorization=Depends(bearer
                 issues=issues)
 
 
+@r.get("/sources", **doc(IMPORT, "Các nguồn dữ liệu: cách lấy, đối tác, lần đồng bộ và lần nhập file gần nhất"))
+async def list_sources(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return dict(data=C().imports.sources(p.merchant_id))
+
+
+@r.post("/sources/{source_type}/uploads", **doc(IMPORT, "Tải file lên: xem trước, rồi xác nhận nhập", {
+    409: "Không có dòng mới (`nothing_to_import`)",
+    422: "Không đọc được file (`file_unreadable`), ghép cột sai (`mapping_invalid`, `mapping_incomplete`), sai định dạng (`invalid_input`)"}, idempotency=True))
+async def upload_file(source_type: SourceType, body: UploadIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Gửi lần đầu với `confirm: false` (trả 200): xem cột đã ghép, dòng mới, dòng trùng, dòng lỗi và đơn nào sẽ đổi kết quả; chưa lưu gì.
+    Gửi lại cùng file với `confirm: true` (trả 201) để nhập. Giao dịch đã có thì bỏ qua. Sao kê ngân hàng nhập xong được đối soát lại ngay."""
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    try:
+        raw = base64.b64decode(body.content_base64, validate=True)
+    except (binascii.Error, ValueError):
+        raise ProblemError(422, "file_unreadable", "Nội dung file gửi lên không phải base64.")
+    c, args = C(), (body.filename, raw, body.mapping, body.fixes)
+    if not body.confirm:
+        return JSONResponse(c.imports.preview(p.merchant_id, source_type, *args))
+    return await idempotent(request, c.conn, p.user_id, lambda: (201, c.imports.confirm(p.merchant_id, source_type, p.actor, *args)))
+
+
+@r.post("/sources/{source_type}/sync", **doc(IMPORT, "Đồng bộ một nguồn đã kết nối API", {
+    409: "Chưa kết nối hoặc đang tạm dừng (`source_not_connected`)"}))
+async def sync_source(source_type: SourceType, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Chỉ lấy thay đổi từ lần đồng bộ thành công gần nhất (`since`). Bản demo mô phỏng kết nối nên `simulated` là `true` và không có dòng mới."""
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return C().imports.sync(p.merchant_id, source_type, p.actor)
+
+
 @r.post("/reconcile/merchant", **doc(IMPORT, "Đối soát cả merchant", {400: NEED_MERCHANT}))
 async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, authorization=Depends(bearer),
                              xm=Depends(x_merchant)):
@@ -394,7 +515,8 @@ async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, author
             raise ProblemError(422, "invalid_input", "cut_off không phải ngày hợp lệ.", fields=["body.cut_off"])
         if cutoff != cal.CUTOFF_DATE:
             # Tính lại theo ngày chốt khác: hàm thuần, chỉ đọc, KHÔNG ghi finding/hành động/audit.
-            a, findings = _analysis_at(c.conn, p.merchant_id, cutoff)
+            a, findings = c.fees.analysis_at(p.merchant_id, cutoff)
+            a |= dict(what_if=True)
     if p.role == "rm":  # RM chỉ thấy chỉ số tổng hợp + đề xuất kênh
         return dict(merchant=a["merchant"], summary={k: v for k, v in a["summary"].items() if k != "non_revenue"},
                     channels=a["channels"], recommendation=a["recommendation"], cutoff_date=a["cutoff_date"],
@@ -409,17 +531,6 @@ async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, author
     return a | dict(currency="VND", queue=[_light(f) for f in queue], status_counts=counts,
                     view="full" if scope is None else "second_approval",
                     pending_actions=sum(1 for x in acts if x["status"] in PENDING_APPROVAL))
-
-
-def _analysis_at(conn, merchant_id: str, cutoff: date) -> tuple[dict, list[dict]]:
-    data = db.MerchantScope(conn, merchant_id).load_all()
-    res = evaluate_merchant(data, cutoff)
-    channels = by_channel(res["findings"])
-    merchant = data["merchants"][0]
-    a = dict(merchant=merchant, summary=merchant_summary(res["findings"], res["non_revenue"], res["batch_checks"]),
-             channels=channels, recommendation=recommend(merchant, channels), batch_checks=res["batch_checks"],
-             cutoff_date=cutoff.isoformat(), rule_version=config.RULE_VERSION, what_if=True)
-    return a, res["findings"]
 
 
 def _approver2_scope(conn, p) -> set[str] | None:
@@ -465,9 +576,11 @@ def _light(f: dict) -> dict:
     return {k: f.get(k) for k in LIGHT_KEYS} | dict(status=finding_status(f), currency="VND")
 
 
-def _full(f: dict) -> dict:
-    return f | dict(status=finding_status(f), currency="VND",
-                    recommended_actions=C().approvals.recommendations(f))
+def _full(f: dict, limit: int | None = None, fees: dict | None = None) -> dict:
+    b = f["net_breakdown"] or {}
+    paid = (fee_checks(source_data(C().conn, f["merchant_id"])) if fees is None else fees).get(f["order_id"]) or dict(deducted_vnd=None, booked_vnd=0)
+    return f | dict(status=finding_status(f), currency="VND", recommended_actions=C().approvals.recommendations(f, limit),
+                    fee_check=dict(contract_vnd=b.get("processing_fee", 0) + b.get("commission", 0)) | paid if b else None)
 
 
 @r.post("/reconcile/order", **doc(IMPORT, "Đối soát một đơn, kèm chứng từ", {404: NOT_FOUND}))
@@ -476,18 +589,19 @@ async def reconcile_order(body: ReconcileOrderIn, request: Request, authorizatio
     p = gate().check(request, authorization, "view_orders", body.merchant_id, xm)
     c = C()
     f = _check_order_access(c, p, request, body.order_id)
-    scope = db.MerchantScope(c.conn, p.merchant_id)
+    scope, data = db.MerchantScope(c.conn, p.merchant_id), source_data(c.conn, p.merchant_id)
     refs = set(f["evidence_refs"])
     order_ids = {f["order_id"]} | {x for m in f["extra"].get("mapping", []) for x in m[1:]}
     records = {
         "sales_orders": [_mask(o) for o in scope.table("sales_orders") if o["order_id"] in order_ids],
         "payments": [x for x in scope.table("payments") if x["payment_id"] in refs],
         "cod_shipments": [x for x in scope.table("cod_shipments") if x["shipment_id"] in refs],
-        "settlement_lines": [x for x in scope.table("settlement_lines") if x["line_id"] in refs],
-        "settlements": [x for x in scope.table("settlements") if x["settlement_id"] in refs],
-        "bank_statement": [_mask_account(x) for x in scope.table("bank_statement") if x["bank_line_id"] in refs],
+        "settlement_lines": [x for x in data["settlement_lines"] if x["line_id"] in refs],
+        "settlements": [x for x in data["settlements"] if x["settlement_id"] in refs],
+        "bank_statement": [_mask_account(x) for x in data["bank_statement"] if x["bank_line_id"] in refs],
         "gl_journal": [x for x in scope.table("gl_journal") if x["journal_id"] in refs],
-        "merchant_provider_contracts": [x for x in scope.table("merchant_provider_contracts") if x["contract_id"] in refs],
+        "merchant_provider_contracts": [x for x in effective_contracts(c.conn, p.merchant_id)[0]
+                                        if x["contract_id"] in refs and x.get("fee_version_id") == f.get("fee_version_id")],
         "ops_tickets": [x for x in scope.table("ops_tickets") if x["ticket_id"] in refs],
     }
     acts = [c.approvals.view(a, p.actor) for a in repo.actions(c.conn, p.merchant_id, f["order_id"])]
@@ -508,15 +622,41 @@ def _mask_account(b: dict) -> dict:
 
 
 # ------------------------------------------------------------------ sơ đồ 3: xem ca, lập đề xuất
+def _filter(rows: list[dict], channel: str | None, provider: str | None, date_from: date | None, date_to: date | None) -> list[dict]:
+    lo, hi = str(date_from or ""), str(date_to or "9999")
+    return [f for f in rows if (not channel or f["channel"] == channel) and (not provider or f["provider"] == provider)
+            and lo <= f["order_time"][:10] <= hi]
+
+
+ChannelQ = Query(default=None, max_length=20, description="`WEB`, `SHOPEE`, `TIKTOK`")
+ProviderQ = Query(default=None, max_length=20, description="Mã đối tác: `MOMO`, `JNT`…")
+FromQ = Query(default=None, description="Ngày đặt hàng từ")
+ToQ = Query(default=None, description="Ngày đặt hàng đến hết")
+
+
+@r.get("/overview", **doc(CASE, "Tổng quan: tỷ lệ khớp, tiền đã về, đang về, còn thiếu, theo kênh và đối tác", {400: NEED_MERCHANT}))
+async def get_overview(request: Request, channel: str | None = ChannelQ, provider: str | None = ProviderQ, date_from: date | None = FromQ,
+                       date_to: date | None = ToQ, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_aggregate", x_merchant=xm)
+    scope = _approver2_scope(C().conn, p)
+    rows = [f for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
+    return dict(merchant_id=p.merchant_id, currency="VND", cutoff_date=cal.CUTOFF_DATE.isoformat(), online_only=config.ONLINE_ONLY) \
+        | overview(_filter(rows, channel, provider, date_from, date_to))
+
+
 @r.get("/findings", **doc(CASE, "Danh sách ca", {400: BAD_CURSOR}))
 async def list_findings(request: Request, status: str | None = Query(default=None, max_length=20),
                         priority: str | None = Query(default=None, max_length=4), limit: int = Limit,
-                        cursor: str | None = Cursor, detail: bool = Query(default=False),
+                        cursor: str | None = Cursor, detail: bool = Query(default=False), channel: str | None = ChannelQ,
+                        provider: str | None = ProviderQ, date_from: date | None = FromQ, date_to: date | None = ToQ,
                         authorization=Depends(bearer), xm=Depends(x_merchant)):
     """detail=true trả đủ trường như GET /findings/{id} (cách tính, chứng từ, hành động đề xuất) để UI dựng danh sách một lần."""
     p = gate().check(request, authorization, "view_orders", x_merchant=xm)
     scope = _approver2_scope(C().conn, p)
-    rows = [(_full if detail else _light)(f) for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
+    limit_vnd = repo.approval_limit(C().conn, p.merchant_id) if detail else None
+    fees = fee_checks(source_data(C().conn, p.merchant_id)) if detail else {}
+    rows = [_full(f, limit_vnd, fees) if detail else _light(f) for f in _filter(
+        repo.findings(C().conn, p.merchant_id), channel, provider, date_from, date_to) if scope is None or f["order_id"] in scope]
     rows = [x for x in rows if (not status or x["status"] == status) and (not priority or x["priority"] == priority)]
     return paginate(rows, lambda x: (PRIORITY_ORDER.get(x["priority"] or "", 9), x["order_id"]), limit, cursor)
 
@@ -662,6 +802,19 @@ async def ask_order(finding_id: str, body: QuestionIn, request: Request, authori
         order_scope=_approver2_scope(c.conn, p), emit=emit))
 
 
+@r.post("/ai/reviews", **doc(AI, "Chấm một câu trả lời hoặc bản nháp của AI", {404: "Không có câu trả lời hoặc bản nháp này (`not_found`)"}))
+async def review_ai(body: ReviewIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Bốn câu hỏi có/không cho kế toán. Chấm lại thì thay lần chấm trước của chính người đó."""
+    p = gate().check(request, authorization, "review_ai", x_merchant=xm)
+    return C().reviews.save(p.merchant_id, p.actor, body.subject_type, body.subject_id, body.model_dump(), body.note)
+
+
+@r.get("/ai/reviews", **doc(AI, "Bốn câu hỏi chấm AI và tỷ lệ đạt"))
+async def ai_review_summary(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "review_ai", x_merchant=xm)
+    return C().reviews.summary(p.merchant_id)
+
+
 # ------------------------------------------------------------------ sơ đồ 6: kênh, consent
 def _consent_view(x: dict) -> dict:
     """Trạng thái kiểu Open Banking: AUTHORISED / REVOKED / EXPIRED."""
@@ -707,6 +860,107 @@ async def verified_revenue(request: Request, authorization=Depends(bearer), xm=D
 async def channels(body: ChannelsIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "channels", body.merchant_id, xm)
     return repo.analysis(C().conn, p.merchant_id)["recommendation"]
+
+
+# ------------------------------------------------------------------ biểu phí, đối soát lại
+@r.get("/contracts", **doc(SETTINGS, "Biểu phí đối tác và lịch sử thay đổi"))
+async def list_contracts(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return dict(data=C().fees.schedule(p.merchant_id))
+
+
+@r.post("/contracts", status_code=201, **doc(SETTINGS, "Nhập mức phí mới", {
+    404: "Không có hợp đồng này (`not_found`)",
+    409: "Trùng kỳ với mức phí đang có (`fee_period_overlap`, kèm `conflicts_with`)"}, idempotency=True))
+async def add_fee(body: FeeVersionIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Chủ shop nhập thì dùng được ngay ở lần đối soát sau; kế toán nhập thì chờ chủ shop xác nhận. Đơn cũ chỉ đổi khi đối soát lại.
+    `dry_run: true` trả 200 cùng số đơn bị ảnh hưởng, không lưu."""
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    data, c = body.model_dump(mode="json", exclude={"dry_run"}), C()
+    if body.dry_run:
+        return JSONResponse(c.fees.add(p.merchant_id, p.actor, data, dry_run=True))
+    return await idempotent(request, c.conn, p.user_id, lambda: (201, c.fees.add(p.merchant_id, p.actor, data)))
+
+
+@r.post("/contracts/confirm", **doc(SETTINGS, "Chủ shop xác nhận biểu phí", idempotency=True))
+async def confirm_fees(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id, lambda: (200, C().fees.confirm(p.merchant_id, p.actor)))
+
+
+@r.post("/contracts/versions/{version_id}/void", **doc(SETTINGS, "Hủy một mức phí nhập sai", {
+    404: "Không có mức phí này (`not_found`)", 409: "Đã hủy rồi (`wrong_state`)"}, idempotency=True))
+async def void_fee(version_id: str, body: ReasonIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Mức phí vẫn nằm trong lịch sử. Kết quả đổi lại ở lần đối soát sau."""
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id,
+                            lambda: (200, C().fees.void(p.merchant_id, version_id, p.actor, redact(body.reason))))
+
+
+@r.post("/runs", status_code=201, **doc(SETTINGS, "Đối soát lại", {409: "Không có đơn cần chạy (`nothing_to_run`)"}, idempotency=True))
+async def start_run(body: RunIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Tính lại các đơn trong khoảng ngày (tối đa 100 ngày) với biểu phí đã xác nhận. Một shop chạy chưa tới một giây nên trả kết quả
+    ngay, `status` luôn là `DONE`. `dry_run: true` trả 200, không ghi gì."""
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    args = (p.merchant_id, p.actor, body.date_from.isoformat(), body.date_to.isoformat(), body.scope)
+    if body.dry_run:
+        return JSONResponse(C().fees.run(*args, dry_run=True))
+    return await idempotent(request, C().conn, p.user_id, lambda: (201, C().fees.run(*args)))
+
+
+@r.get("/runs", **doc(SETTINGS, "Các lần đối soát lại", {400: BAD_CURSOR}))
+async def list_runs(request: Request, limit: int = Limit, cursor: str | None = Cursor, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return paginate(C().fees.runs(p.merchant_id), lambda x: (-x["run_no"],), limit, cursor)
+
+
+@r.get("/runs/{run_id}", **doc(SETTINGS, "Một lần đối soát lại: đơn nào đổi, trước và sau", {404: "Không có lần chạy này (`not_found`)"}))
+async def get_run(run_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return C().fees.run_detail(p.merchant_id, run_id)
+
+
+# ------------------------------------------------------------------ cài đặt của shop
+@r.get("/settings", **doc(SETTINGS, "Mọi cài đặt của shop"))
+async def get_settings(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return C().settings.view(p.merchant_id)
+
+
+@r.put("/settings/approval", **doc(SETTINGS, "Đổi hạn mức một người duyệt"))
+async def put_approval(body: ApprovalSettingIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ duyệt giữ số người duyệt lúc lập."""
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return C().settings.set_approval(p.merchant_id, p.actor, body.single_approver_limit_vnd, body.second_approver_invite_id)
+
+
+@r.put("/settings/sources", **doc(SETTINGS, "Lưu cách lấy dữ liệu của từng nguồn"))
+async def put_sources(body: SourcesIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Chỉ lưu lựa chọn của shop. Kết nối API tới phần mềm bán hàng và đối tác đang mô phỏng."""
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return dict(data=C().settings.set_sources(p.merchant_id, p.actor, [s.model_dump() for s in body.sources]))
+
+
+@r.put("/settings/setup", **doc(SETTINGS, "Đánh dấu đã thiết lập xong"))
+async def put_setup(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return C().settings.complete_setup(p.merchant_id, p.actor)
+
+
+@r.post("/channels", status_code=201, **doc(SETTINGS, "Thêm kênh bán", {409: "Shop đã có kênh này (`channel_exists`)"}, idempotency=True))
+async def add_channel(body: ChannelIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id,
+                            lambda: (201, C().settings.add_channel(p.merchant_id, p.actor, body.channel, body.data_source)))
+
+
+@r.post("/staff/invitations", status_code=201, **doc(SETTINGS, "Mời nhân viên", {
+    409: "Người này đã được mời (`already_invited`), hoặc đã đủ 50 người (`too_many_invitations`)"}, idempotency=True))
+async def invite_staff(body: InvitationIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Số điện thoại và email chỉ lưu mã thay thế và bản đã che. Bản demo không gửi tin nhắn mời."""
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id,
+                            lambda: (201, C().settings.invite(p.merchant_id, p.actor, body.name, body.contact, body.role)))
 
 
 # ------------------------------------------------------------------ audit
@@ -771,10 +1025,10 @@ async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(
 
 @r.post("/demo/reset", **doc(DEMO, "Làm lại demo của một shop từ đầu", {404: "Đang tắt `DEMO_MODE` (`not_found`)"}))
 async def demo_reset(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
-    """Xóa đề xuất, chữ ký duyệt, tiền giả lập và consent của shop. Không xóa nhật ký và kết quả đối soát."""
+    """Xóa đề xuất, chữ ký duyệt, tiền giả lập, consent, mức phí đã nhập và cài đặt của shop. Không xóa nhật ký."""
     p = gate().check(request, authorization, "act", x_merchant=xm)
     _demo_only()
-    return dict(merchant_id=p.merchant_id, removed_actions=C().approvals.reset_demo(p.merchant_id, p.actor))
+    return dict(merchant_id=p.merchant_id, removed_actions=C().fees.reset_demo(p.merchant_id, p.actor))
 
 
 # ------------------------------------------------------------------ kịch bản kiểm thử (đáp án tính tay)
@@ -858,6 +1112,11 @@ async def feedback(body: FeedbackIn):
                                       shop=body.shop, role=body.role, order_id=body.order, name=redact(body.name.strip()),
                                       message=redact(body.message.strip())))
     return dict(id=fid)
+
+
+@app.get("/shop.js", include_in_schema=False)
+async def ui_shop():
+    return Response((WEB_DIR / "shop.js").read_text(encoding="utf-8"), media_type="text/javascript")
 
 
 @app.get("/chat.js", include_in_schema=False)

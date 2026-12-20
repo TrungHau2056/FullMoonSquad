@@ -174,7 +174,7 @@ class AgentRunner:
         if agent == "advisor":  # Investigator bàn cả giả thuyết bị loại, nên không áp luật "nói đúng kết luận"
             status = finding.get("status") or ("WAIT" if finding["root_cause_code"] == "IN_TRANSIT" else "OPEN")
             vctx.orders = {finding["order_id"]: from_finding(
-                finding, status, recommended_actions(finding) if status not in ("WAIT", "MATCHED") else [],
+                finding, status, recommended_actions(finding, repo.approval_limit(self.conn, merchant_id)) if status not in ("WAIT", "MATCHED") else [],
                 repo.actions(self.conn, merchant_id, finding["order_id"]) + ([action] if action and "status" in action else []))}
             vctx.focus = finding["order_id"]
         gateway: AIGateway = self.gateway_for(simulate)

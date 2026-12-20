@@ -16,6 +16,7 @@ from datetime import date, datetime
 
 from . import calendar as cal
 from .channels import PROVIDER_NAMES
+from .fees import fee_text, with_versions
 from .money import NetBreakdown, bps, contractual_net
 
 
@@ -59,6 +60,8 @@ class MerchantBook:
 
     def __init__(self, data: dict[str, list[dict]]):
         self.data = data
+        self.contracts = data["merchant_provider_contracts"]  # biểu phí đang dùng, đổi bằng use_fees()
+        self._by_fees: dict[tuple, list[dict]] = {(): self.contracts}
         self.orders = {o["order_id"]: o for o in data["sales_orders"]}
         self.by_ref: dict[str, list[str]] = defaultdict(list)
         for o in data["sales_orders"]:
@@ -179,10 +182,17 @@ class MerchantBook:
         return [b for b in self.data["bank_statement"]
                 if b["bank_line_id"] not in self.used_bank and (b["amount_vnd"] or 0) > 0]
 
+    def use_fees(self, versions: list[dict]) -> None:
+        """Chọn các mức phí shop nhập cho những đơn được tính sau đó."""
+        key = tuple(v["fee_version_id"] for v in versions)
+        if key not in self._by_fees:
+            self._by_fees[key] = with_versions(self.data["merchant_provider_contracts"], versions)
+        self.contracts = self._by_fees[key]
+
     def contracts_for(self, provider: str, d: date, method: str | None = None) -> list[dict]:
         """Hợp đồng hiệu lực tại ngày d. Hợp đồng thiếu effective_from bị bỏ (không đoán ngày hiệu lực)."""
         iso = d.isoformat()
-        return [c for c in self.data["merchant_provider_contracts"]
+        return [c for c in self.contracts
                 if c["provider"] == provider and (not method or not s(c.get("method")) or c["method"] == method)
                 and s(c["effective_from"]) and c["effective_from"] <= iso
                 and (not s(c["effective_to"]) or iso <= c["effective_to"])]
@@ -190,12 +200,12 @@ class MerchantBook:
     def expired_contracts(self, provider: str, d: date, method: str | None = None) -> list[dict]:
         """Biểu phí cùng nhà cung cấp đã hết hiệu lực trước ngày d (dùng để nhận ra sổ nội bộ dùng biểu cũ)."""
         iso = d.isoformat()
-        return [c for c in self.data["merchant_provider_contracts"]
+        return [c for c in self.contracts
                 if c["provider"] == provider and (not method or not s(c.get("method")) or c["method"] == method)
                 and s(c["effective_to"]) and c["effective_to"] < iso]
 
     def undated_contracts(self, provider: str) -> list[dict]:
-        return [c for c in self.data["merchant_provider_contracts"]
+        return [c for c in self.contracts
                 if c["provider"] == provider and not s(c["effective_from"])]
 
 
@@ -340,7 +350,7 @@ def build_context(book: MerchantBook, o: dict, cutoff: date = cal.CUTOFF_DATE) -
     o = c.order = o | {"provider": c.provider, "method": c.method}
     c.is_cod = o.get("fulfillment") == "COD" or c.method == "COD"
     c.refs = [oid] + [p["payment_id"] for p in c.pays + c.claims] + [p["provider_txn_id"] for p in c.pays]
-    c.refs += [ln["line_id"] for ln in c.lines] + sorted({ln["settlement_id"] for ln in c.lines})
+    c.refs += [ln["line_id"] for ln in c.lines] + sorted({ln["settlement_id"] for ln in c.lines} - {ln["line_id"] for ln in c.lines})
     if c.shipment:
         c.refs.append(c.shipment["shipment_id"])
     c.refs += [t["ticket_id"] for t in book.tickets_for.get(oid, [])]
@@ -357,10 +367,11 @@ def build_context(book: MerchantBook, o: dict, cutoff: date = cal.CUTOFF_DATE) -
         sched_ts = others[0] if others else None
 
     contract_day = c.contract_day = (anchor_ts or sched_ts or dt(o["order_time"])).date()
-    if c.lines:
+    with_fee = [ln for ln in c.lines if ln["fee_vnd"] is not None]  # dòng dựng từ sao kê shop nhập không có phí
+    if with_fee:
         # Phí của MỘT giao dịch (thu trùng có hai bộ dòng): gom dòng theo provider_txn_id, lấy giao dịch đầu.
         by_txn: dict[str, int] = defaultdict(int)
-        for ln in c.lines:
+        for ln in with_fee:
             by_txn[s(ln["provider_txn_id"])] += ln["fee_vnd"] or 0
         first = next((s(p["provider_txn_id"]) for p in c.captured if s(p["provider_txn_id"]) in by_txn),
                      s(c.lines[0]["provider_txn_id"]))
@@ -392,8 +403,12 @@ def build_context(book: MerchantBook, o: dict, cutoff: date = cal.CUTOFF_DATE) -
     c.rail_assumed = bool(rail_note and "không khớp" in rail_note and c.line_fee is not None)
     c.refs.append(c.contract["contract_id"])
     nb = c.nb
-    c.steps.append(f"Hợp đồng {c.contract['contract_id']} ({partner(c.provider)}" + (f", {rail_note}" if rail_note else "")
-                   + f"), hiệu lực ngày {contract_day:%d/%m/%Y}.")
+    if c.contract.get("fee_version_id"):
+        c.steps.append(f"Mức phí {partner(c.provider)} do shop nhập" + (f" ({rail_note})" if rail_note else "")
+                       + f": {fee_text(c.contract)}, áp dụng từ {date.fromisoformat(c.contract['effective_from']):%d/%m/%Y}.")
+    else:
+        c.steps.append(f"Hợp đồng {c.contract['contract_id']} ({partner(c.provider)}" + (f", {rail_note}" if rail_note else "")
+                       + f"), hiệu lực ngày {contract_day:%d/%m/%Y}.")
     c.steps.append(
         f"Tiền hàng {vnd(nb.seller_basis)}"
         + (f" + trợ giá {vnd(nb.platform_subsidy)}" if nb.platform_subsidy else "")

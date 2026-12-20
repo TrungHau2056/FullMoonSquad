@@ -52,7 +52,11 @@ PERMISSIONS: dict[str, set[str]] = {
     "run_ai": {"owner", "accountant", "approver2"},
     "consent": {"owner", "accountant", "approver2"},
     "channels": {"owner", "accountant", "rm"},
+    "view_settings": {"owner", "accountant"},
+    "edit_settings": {"owner"},  # hạn mức duyệt, nhân viên, nguồn dữ liệu, xác nhận và hủy mức phí
+    "operate": {"owner", "accountant"},  # nhập mức phí, thêm kênh, đối soát lại
     "financing": {"owner", "rm"},
+    "review_ai": {"owner", "accountant"},  # chấm câu trả lời của AI
     "audit": {"owner", "accountant", "approver2"},
 }
 
@@ -168,6 +172,7 @@ class Gate:
             exc.headers = {"Retry-After": str(AI_RATE_LIMIT[1])}
             raise exc
         request.state.merchant_id = p.merchant_id
+        self.c.fees.refresh(p.merchant_id)  # kết quả ở máy chủ này phải theo lần đối soát mới nhất của shop
         return p
 
 

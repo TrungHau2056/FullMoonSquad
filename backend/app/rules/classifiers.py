@@ -66,8 +66,11 @@ def run_chain(c: OrderContext) -> tuple[Verdict, str]:
         v = clf.classify(c)
         if v is not None:
             return v, type(clf).__name__
-    return Verdict(code=None, exposure=c.entitled - c.received, state="NEEDS_INVESTIGATION",
-                   steps=["Chưa xác định được nguyên nhân chênh lệch: cần người xem."]), "Fallback"
+    why = "Chưa xác định được nguyên nhân chênh lệch: cần người xem."
+    if c.contract and c.contract.get("fee_version_id") and c.received > c.entitled:
+        why = (f"Đối tác trả {vnd(c.received)}, nhiều hơn {vnd(c.received - c.entitled)} so với mức phí shop nhập: có thể đối tác "
+               "chưa áp dụng mức mới, hoặc mức phí hay ngày áp dụng nhập chưa đúng. Cần kiểm tra thông báo phí của đối tác.")
+    return Verdict(code=None, exposure=c.entitled - c.received, state="NEEDS_INVESTIGATION", steps=[why]), "Fallback"
 
 
 # ------------------------------------------------------------------ các classifier
@@ -408,6 +411,18 @@ class ShippingOmitted(Classifier):
         return Verdict(self.code, ship, steps=[
             f"Khách trả {vnd(c.customer_payable)} gồm phí ship {vnd(ship)}; đối tác chỉ trả tiền hàng {vnd(sale)}."],
             extra={"shipping_vnd": ship})
+
+
+@register(order=78)
+class MoneyInWallet(Classifier):
+    """Sàn đã quyết toán đơn nhưng tiền còn ở ví người bán, chưa vào ngân hàng: chỉ nhắc shop rút, không đòi sàn."""
+
+    def classify(self, c):
+        if c.method != "ESCROW" or c.received or c.held or not any(ln["line_status"] == "PAID" for ln in c.lines):
+            return None
+        return Verdict("IN_TRANSIT", 0, steps=[
+            f"Sàn đã quyết toán {vnd(sum(ln['net_vnd'] or 0 for ln in c.lines))} nhưng tài khoản ngân hàng chưa nhận. "
+            "Tiền đang ở ví người bán trên sàn: shop rút về ngân hàng."], extra={"in_wallet": True})
 
 
 @register(order=80)

@@ -10,6 +10,7 @@ from .. import config
 from . import calendar as cal
 from .classifiers import Verdict, run_chain
 from .context import MerchantBook, OrderContext, build_context
+from .fees import FeesOf
 from .routing import route
 
 
@@ -76,7 +77,7 @@ def to_finding(c: OrderContext, v: Verdict, classifier: str) -> dict:
         classifier=classifier, rule_version=config.RULE_VERSION, cutoff_date=c.cutoff.isoformat(),
         data_issues=sorted(set(c.issues)),
         extra=v.extra | ({"assumption": "card_rail_domestic"} if c.rail_assumed else {}),
-    )
+    ) | ({"fee_version_id": c.contract["fee_version_id"]} if c.contract and c.contract.get("fee_version_id") else {})
 
 
 def evaluate_order(book: MerchantBook, o: dict, cutoff: date = cal.CUTOFF_DATE) -> dict:
@@ -115,8 +116,13 @@ def classify_unlinked_credits(book: MerchantBook, findings: list[dict]) -> list[
     return out
 
 
-def evaluate_merchant(data: dict[str, list[dict]], cutoff: date = cal.CUTOFF_DATE) -> dict:
+def evaluate_merchant(data: dict[str, list[dict]], cutoff: date = cal.CUTOFF_DATE, fees_of: FeesOf | None = None) -> dict:
+    """fees_of: mức phí shop nhập dùng cho từng đơn. Không truyền thì chỉ tính theo hợp đồng gốc."""
     book = MerchantBook(data)
-    findings = [evaluate_order(book, o, cutoff) for o in data["sales_orders"]]
+    findings = []
+    for o in data["sales_orders"]:
+        if fees_of:
+            book.use_fees(fees_of(o))
+        findings.append(evaluate_order(book, o, cutoff))
     return dict(findings=findings, batch_checks=book.batch_checks,
                 non_revenue=classify_unlinked_credits(book, findings))

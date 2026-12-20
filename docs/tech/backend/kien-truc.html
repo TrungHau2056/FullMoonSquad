@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kiến trúc đối soát</title>
+<meta name="claude:search" content="Trang giải thích kiến trúc của ứng dụng đối soát doanh thu cho merchant. Người xem bấm từng bước để theo một đơn COD đi qua các khối: nạp dữ liệu, rule, cửa vào, trợ lý AI, gateway, validator, duyệt, kho Supabase. Có sơ đồ khối trắng đen với điểm nhấn vàng, phần thử lỗi của AI, bảng dữ liệu nằm ở đâu và bảng thư mục code. Còn gọi là sơ đồ kiến trúc, architecture diagram.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#1a1a19);--ink:light-dark(#111,#f3f3ef);--mute:light-dark(#55554f,#b4b4ac);--plane:light-dark(#d8d8d4,#34342f);--soft:light-dark(#efefec,#262623);--box:light-dark(#fff,#1a1a19);--y:#ffe600}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(32px,5vw,72px) max(5vw,16px)}
+.in{max-width:1240px;margin:auto}
+.plane{background:var(--plane)}.soft{background:var(--soft)}
+h1,h2,h3{font-weight:500;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4vw,46px)}h2{font-size:clamp(28px,3vw,38px);margin-bottom:14px}h3{font-size:20px;line-height:1.3;margin-bottom:6px}
+p{margin:0 0 12px;max-width:68ch}.lead{max-width:72ch;margin-top:12px}
+.mute{color:var(--mute)}b{font-weight:600}
+code{font:500 .9em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+button{font-family:inherit;font-size:16px;font-weight:500;line-height:1.2;min-height:44px;border:1.5px solid var(--ink);background:var(--box);color:var(--ink);border-radius:0;padding:8px 16px;cursor:pointer}
+button:hover{background:var(--ink);color:var(--bg)}
+button[aria-pressed=true],button[aria-current=step]{background:var(--y);color:#111}
+:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+#top{padding-top:clamp(24px,3vw,44px)}
+.play{display:grid;grid-template-columns:minmax(0,1.75fr) minmax(0,1fr);gap:clamp(20px,3vw,44px);align-items:start;margin-top:26px}
+#map{display:block;width:100%;height:auto}
+#map text{fill:var(--ink);font-family:"Hanken Grotesk",system-ui,sans-serif}
+#map rect.n{fill:var(--box);stroke:var(--ink);stroke-width:1.5}
+#map .on rect.n{fill:var(--y);stroke-width:2.5}
+#map .on text{fill:#111}
+#map path{fill:none;stroke:var(--ink);stroke-width:1.4;opacity:.45}
+#map path.on{stroke-width:3.2;opacity:1}
+#steps{display:grid;grid-template-columns:repeat(9,minmax(0,44px));gap:4px;margin-bottom:18px}
+#steps button{padding:0}
+#info{min-height:352px}
+#info h2{font-size:28px}
+#info ul{margin:0 0 12px;padding-left:20px}#info li{margin-bottom:6px}
+.nav{display:flex;gap:8px}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))!important}.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(24px,4vw,64px);margin-top:24px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 6em;gap:12px;align-items:center;padding:7px 0}
+.bar i{display:block;height:26px;background:var(--ink)}.bar span:last-child{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.bar .t{position:relative;height:26px}.bar .t i{position:absolute}
+.bar .key{background:var(--y);outline:1.5px solid var(--ink)}
+.rows{margin:0;padding:0;list-style:none;border-top:2px solid var(--ink)}
+.rows li{display:grid;grid-template-columns:8.5em minmax(0,1fr);gap:16px;padding:10px 0;border-bottom:1px solid var(--plane)}
+.plane .rows li{border-color:var(--mute)}
+.rows b{font-variant-numeric:tabular-nums}
+.ai{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.55fr) minmax(0,1.2fr);gap:20px;margin:24px 0}
+.ai>div{background:var(--box);padding:20px;border:1.5px solid var(--ink)}
+.ai ol{margin:8px 0 0;padding-left:20px}.ai li{margin-bottom:7px}
+#checks{list-style:none;padding:0;margin:8px 0 0}#checks li{display:flex;justify-content:space-between;gap:12px;padding:8px 10px;margin:0;border-bottom:1px solid var(--plane)}
+#checks li.bad{background:var(--y);color:#111;font-weight:600}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.fsm{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:14px;list-style:none;padding:0;margin:24px 0}
+.fsm div{border:1.5px solid var(--ink);background:var(--box);padding:12px;min-height:84px;position:relative;font-weight:600;line-height:1.3}
+.fsm li+li div::before{content:"";position:absolute;left:-15px;top:50%;width:14px;border-top:2px solid var(--ink)}
+.fsm p{font-size:15px;margin:10px 0 0}.fsm code{display:block;font-size:12.5px;font-weight:500;margin-top:4px}
+.plug{display:grid;grid-template-columns:11em repeat(3,minmax(0,1fr));gap:10px;align-items:stretch;padding:12px 0;border-top:1px solid var(--mute)}
+.plug>div{padding:12px 14px;border:1.5px dashed var(--mute)}.plug>.now{border:0;background:var(--ink);color:var(--bg)}.plug>b{padding:12px 0}
+.plug small{display:block;font-size:14px;overflow-wrap:anywhere}
+table{border-collapse:collapse;width:100%;margin-top:20px}th,td{text-align:left;vertical-align:top;padding:11px 16px 11px 0;border-bottom:1px solid var(--plane)}th{font-weight:600;border-bottom:2px solid var(--ink)}
+@media(max-width:800px){.plug{grid-template-columns:minmax(0,1fr)}.plug>b{padding:0}}
+@media(max-width:900px){.play,.ai,.two,.three{grid-template-columns:minmax(0,1fr)!important}#info{min-height:0}.fsm{grid-template-columns:minmax(0,1fr);gap:10px}.fsm li{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:14px;align-items:center}.fsm p{margin:0}.fsm div{min-height:0}.fsm li+li div::before{left:24px;top:-12px;width:0;height:11px;border:0;border-left:2px solid var(--ink)}}
+@media(max-width:600px){#map{width:660px}.bar{grid-template-columns:minmax(0,1fr) 6em}.bar .t{grid-row:2;grid-column:1/-1}.rows li{grid-template-columns:7em minmax(0,1fr)}
+table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--plane)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute)}}
+</style>
+</head>
+<body>
+<header class="band plane" id="top"><div class="in">
+<h1>Một đơn hàng đi qua hệ thống như thế nào</h1>
+<p class="lead">Đơn <b>ORD-00710</b>: khách mua COD 751.000 ₫, GHN giao hàng nhưng chưa trả tiền cho shop Organic Góc Bếp. Bấm “Tiếp” để xem đơn đi tới đâu. Khối màu vàng là nơi đang xử lý.</p>
+<div class="play">
+<div class="scroll" id="mapbox">
+<svg id="map" viewBox="0 0 768 640" role="img" aria-label="Sơ đồ khối: giao diện gọi cửa vào; cửa vào đọc kho SQLite, gọi phần duyệt hoặc trợ lý AI; cả hai gọi Claude qua một gateway; bài viết của AI về validator; việc duyệt, nhật ký và hỏi đáp lưu ở Supabase.">
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10z" style="fill:var(--ink);stroke:none;opacity:1"/></marker></defs>
+<rect x="16" y="108" width="740" height="420" fill="none" stroke="currentColor" stroke-width="2.5"/>
+<g id="edges"></g><g id="nodes"></g>
+<text x="323" y="96" font-size="13">HTTPS kèm token</text>
+<text x="103" y="552" font-size="13">nạp lúc khởi động</text>
+<text x="566" y="552" font-size="13">dữ liệu đã lọc, chữ trả về</text>
+<text x="288" y="552" font-size="13">bản sao</text><text x="408" y="552" font-size="13">lưu lâu dài</text>
+<text x="574" y="452" font-size="13">Khung đậm là một ứng</text><text x="574" y="470" font-size="13">dụng Python (FastAPI),</text><text x="574" y="488" font-size="13">chạy ở Vercel, Mumbai</text>
+<text x="470" y="34" font-size="13" text-anchor="middle">tự làm</text>
+</svg></div>
+<div>
+<div id="steps" role="group" aria-label="Chọn bước"></div>
+<div id="info" aria-live="polite"></div>
+<div class="nav"><button id="prev">Trước</button><button id="next">Tiếp</button></div>
+</div></div></div></header>
+
+<main>
+<section class="band"><div class="in">
+<h2>Rule tính tiền, không dùng AI</h2>
+<p>Rule là các công thức viết sẵn bằng Python. Cùng dữ liệu thì luôn ra cùng kết quả, và mỗi kết quả kèm lý do cùng mã chứng từ. Nhờ vậy shop giải trình được với ngân hàng.</p>
+<div class="two">
+<div><h3>Shop phải nhận bao nhiêu?</h3><div id="bars"></div></div>
+<div><h3>Khi nào thì tính là trễ?</h3>
+<ul class="rows">
+<li><b>26/09/2026</b><span>Khách đặt lúc 18:37. Hôm đó là ngày nghỉ hoặc đã qua giờ chốt, nên chưa đếm.</span></li>
+<li><b>28/09/2026</b><span>Bắt đầu đếm 7 ngày làm việc theo quy tắc COD.</span></li>
+<li><b>07/10/2026</b><span>Ngày dự kiến GHN trả tiền.</span></li>
+<li><b>08/10/2026</b><span>Hết 1 ngày làm việc ân hạn. Qua ngày này mới coi là trễ.</span></li>
+<li><b>02/12/2026</b><span>Ngày chốt sổ. Tiền vẫn chưa về, trễ 56 ngày tính từ ngày dự kiến 07/10.</span></li></ul></div>
+</div>
+<h3 style="margin-top:40px">Mỗi đơn nhận đúng một trạng thái</h3>
+<p>Đơn được đưa qua 20 luật theo thứ tự. Luật nào khớp trước thì lấy kết quả của luật đó. Số bên dưới là 32 đơn bán online của shop Organic Góc Bếp. Đơn tại quầy và tiền mặt không đưa vào phạm vi của bản này.</p>
+<div id="stat"></div>
+</div></section>
+
+<section class="band soft"><div class="in">
+<h2>AI bị kẹp giữa hai lớp kiểm tra</h2>
+<p>AI chỉ viết chữ, gợi ý nguyên nhân và trả lời câu hỏi. Nó không tính tiền, không gửi gì ra ngoài và không duyệt. Mọi lượt gọi đều đi qua gateway trước và bị kiểm lại sau.</p>
+<div class="ai">
+<div><h3>Gateway, trước khi gửi</h3><ol><li>Chặn nếu có bản ghi của shop khác.</li><li>Chỉ giữ các trường được phép.</li><li>Đánh dấu ghi chú do người nhập là dữ liệu, không phải lệnh.</li><li>Quét tên, số điện thoại, email. Có là không gửi.</li><li>Ghi lại đã gửi những trường nào.</li></ol></div>
+<div><h3>Claude Sonnet 5.5</h3><p>Nhận dữ liệu đã lọc. Agent trả về JSON theo mẫu cố định, trợ lý trả về câu chữ.</p></div>
+<div><h3>Validator, sau khi nhận</h3><ul id="checks"></ul></div>
+</div>
+<h3>Thử cho AI viết sai</h3>
+<div class="pick" id="faults" role="group" aria-label="Chọn lỗi của AI"></div>
+<p id="fault" aria-live="polite" style="min-height:3.2em"></p>
+<p>Kế toán chấm câu trả lời và bản nháp của AI bằng 4 câu hỏi: số tiền và ngày, nguyên nhân, chứng từ, việc đề xuất. Kết quả nằm ở Hệ thống, mục Chất lượng AI.</p>
+<div class="two three">
+<div><h3>Investigator</h3><p>Chạy khi chứng từ mâu thuẫn hoặc rule cần thêm suy luận. Được đọc bản ghi và ghi chú để gợi ý nguyên nhân. Kết quả chỉ dùng nội bộ, người vẫn phải kết luận.</p></div>
+<div><h3>Advisor</h3><p>Viết bản nháp hồ sơ đòi tiền và lời giải thích cho chủ shop. Vì chữ này có thể gửi ra ngoài, nó không được đọc ghi chú tự do.</p></div>
+<div><h3>Trợ lý hỏi đáp</h3><p>Trả lời về đơn, chứng từ, việc xử lý, kênh bán và biểu phí. Có 8 hàm: 7 hàm tra cứu và 1 hàm chuẩn bị việc, đều chỉ đọc và chỉ trong một shop. Việc chỉ được lưu khi người dùng bấm “Tạo việc”, rồi vẫn phải duyệt. Nhớ 6 lượt gần nhất. Mỗi tài khoản 30 câu một ngày.</p></div>
+</div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Con người bấm duyệt, hệ thống chỉ đổi trạng thái</h2>
+<p>AI không bao giờ được duyệt. Số tiền trên 1.000.000 ₫, việc sửa sổ sách và ghi lỗ cần hai người: kế toán trước, chủ shop sau. Người ký lần hai luôn khác người ký lần đầu.</p>
+<ol class="fsm" id="fsm"></ol>
+<p>Ứng dụng không chuyển tiền, không ghi sổ và không gửi gì cho đối tác. GHN trả lời “đã chuyển” cũng chưa đóng được ca, phải thấy tiền vào ngân hàng.</p>
+</div></section>
+
+<section class="band soft"><div class="in">
+<h2>Có dữ liệu mới thì kết quả đổi thế nào</h2>
+<p>Dữ liệu gốc không bao giờ bị sửa. File nhập thêm và mức phí mới nằm ở bảng riêng. Mỗi lần đối soát ghép ba phần lại rồi tính, nên luôn biết kết quả đổi vì đâu.</p>
+<div class="two three">
+<div><h3>Nhập file</h3><ol><li>Chọn file CSV hoặc Excel, tối đa 3 MB.</li><li>Ghép cột nếu tên cột khác file mẫu.</li><li>Xem trước: dòng mới, dòng trùng, dòng lỗi và đơn nào sẽ đổi. Chưa lưu gì.</li><li>Bấm nhập thì lưu. Riêng sao kê ngân hàng thì đối soát lại ngay.</li></ol></div>
+<div><h3>Đổi biểu phí</h3><ol><li>Kế toán nhập mức mới, ngày áp dụng và nguồn.</li><li>Chủ shop xác nhận.</li><li>Bấm “Đối soát lại” thì mức mới mới có hiệu lực.</li><li>Đơn lấy mức phí theo ngày thanh toán. Hai mức trùng ngày bị từ chối.</li></ol></div>
+<div><h3>Đối soát lại</h3><ol><li>Chọn khoảng ngày, tối đa 100 ngày.</li><li>Xem trước số đơn sẽ tính và số đơn sẽ đổi.</li><li>Chỉ tính đơn mới, đơn chưa khớp và đơn có thay đổi.</li><li>Mỗi lần chạy lưu lại ai chạy, khoảng ngày và các mức phí đã dùng.</li></ol></div>
+</div>
+<p>Ví dụ: J&amp;T nợ 418.460 ₫ của đơn ORD-00047. Nhập sao kê có dòng tiền này thì đơn chuyển từ “Cần xử lý” sang “Đã khớp”. Nhập lại đúng file đó thì cả dòng được báo trùng, tiền không bị cộng hai lần.</p>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Dữ liệu nằm ở hai nơi</h2>
+<p>Số liệu đối soát tính lại được bất cứ lúc nào, nên để cạnh máy chủ cho nhanh. Việc con người đã làm thì không tính lại được, nên lưu ở Supabase.</p>
+<table class="stack"><thead><tr><th>Dữ liệu</th><th>Nằm ở đâu</th><th>Khi máy chủ khởi động lại</th></tr></thead><tbody id="store"></tbody></table>
+<div class="two">
+<div><h3>Vì sao cần Supabase</h3><p>Vercel chạy nhiều máy chủ cùng lúc, mỗi máy có ổ đĩa tạm riêng. Không có kho chung thì duyệt xong, lần bấm sau rơi vào máy khác sẽ không thấy việc vừa duyệt.</p></div>
+<div><h3>Đưa code lên web</h3><p>Đẩy code lên nhánh <code>main</code> trên GitHub, Vercel tự cập nhật web sau khoảng một phút. Máy chủ web và Supabase cùng đặt ở Mumbai, nên mỗi lần bấm duyệt mất khoảng 0,7 giây.</p></div>
+</div>
+</div></section>
+
+<section class="band plane"><div class="in">
+<h2>Lõi ở giữa, bên ngoài là ổ cắm</h2>
+<p>Kiểu này tên là Hexagonal, hay ports and adapters. Rule không biết dữ liệu đến từ đâu, lưu ở kho nào, cũng không biết AI là hãng nào. Muốn đổi thì rút phích này, cắm phích khác ở <code>container.py</code>. Ô đen là phích đang cắm trên web.</p>
+<div id="plugs" style="margin-top:20px"></div>
+</div></section>
+
+<section class="band"><div class="in">
+<h2>Tìm từng khối trong code</h2>
+<p>Giao diện nằm trong <code>ui/</code>. Phần còn lại nằm trong <code>backend/app/</code>.</p>
+<table class="stack"><thead><tr><th>Khối</th><th>Thư mục</th><th>Việc chính</th><th>Không được làm</th></tr></thead><tbody id="code"></tbody></table>
+</div></section>
+
+<section class="band soft"><div class="in">
+<h2>Bản MVP còn thiếu gì</h2>
+<ul class="rows" style="margin-top:20px">
+<li><b>Kết nối</b><span>Dữ liệu ban đầu là bộ dữ liệu của BTC, nhập thêm được bằng file. Nút “Kết nối API” lưu lựa chọn nhưng chưa gọi đối tác thật. Tin của SePay, VNPAY, GHN mới có bản mô phỏng chạy ở máy.</span></li>
+<li><b>Tiền về</b><span>Nhập sao kê thì kết quả đổi thật. Phản hồi của đối tác vẫn giả lập bằng nút bấm.</span></li>
+<li><b>Đăng nhập</b><span>Dùng tài khoản mẫu, không mật khẩu. Bản thật cần OAuth 2.0 hoặc OIDC.</span></li>
+<li><b>Lịch chạy</b><span>Đối soát chạy khi khởi động, khi nhập sao kê và khi bấm “Đối soát lại”. Chưa tự chạy lúc 23:59 hằng ngày.</span></li>
+<li><b>Dữ liệu demo</b><span>Mọi người xem web dùng chung một bộ. Có nút đặt lại cho từng shop.</span></li></ul>
+</div></section>
+</main>
+
+<script>{
+const $=i=>document.getElementById(i);
+const N={ui:[200,16,230,56,"Giao diện","web cho kế toán, chủ shop, RM"],ext:[506,16,210,56,"GHN, ngân hàng","người làm việc ngoài ứng dụng"],
+gate:[40,140,676,56,"Cửa vào","đăng nhập, kiểm quyền, đúng shop"],rules:[40,240,180,156,"Rule đối soát","tính tiền, hạn, nguyên nhân"],appr:[280,240,200,64,"Duyệt","đề xuất và trạng thái"],
+chat:[280,332,160,64,"Trợ lý AI","hỏi đáp, chỉ đọc"],agents:[510,240,206,40,"Agent","Investigator, Advisor"],val:[510,298,178,40,"Validator","kiểm bài AI viết"],gw:[510,356,206,40,"Gateway","cửa duy nhất gọi AI"],
+ingest:[40,440,110,64,"Nạp","che thông tin"],db:[170,440,130,64,"Kho đọc","SQLite"],audit:[320,440,160,64,"Việc và nhật ký","nhật ký chỉ ghi thêm"],
+data:[40,570,150,56,"Dataset BTC","2.400 đơn, 40 shop"],pg:[230,570,250,56,"Supabase Postgres","45 bảng, vùng Mumbai"],llm:[510,570,206,56,"Claude Sonnet 5.5","gọi qua API"]};
+const E={ug:"M315 72V140",ue:"M430 44H506",gd:"M234 196V440",gc:"M258 196V364H280",ga:"M380 196V240",rd:"M200 396V440",cd:"M292 396V440",cs:"M380 396V440",cg:"M440 376H510",as:"M462 304V440",aa:"M480 258H510",ag:"M703 280V356",gl:"M530 396V570",lg:"M556 570V396",gv:"M600 356V338",va:"M510 318H495V292H480",id:"M150 472H170",di:"M95 570V504",dp:"M280 504V570",sp:"M400 504V570"};
+$("edges").innerHTML=Object.entries(E).map(([k,d])=>`<path id="e-${k}" d="${d}" marker-end="url(#a)"/>`).join("");
+$("nodes").innerHTML=Object.entries(N).map(([k,[x,y,w,h,t,s]])=>{const row=h<50;return `<g id="n-${k}"><rect class="n" x="${x}" y="${y}" width="${w}" height="${h}"/>`+(row?`<text x="${x+10}" y="${y+17}" font-size="15" font-weight="600">${t}</text><text x="${x+10}" y="${y+33}" font-size="13">${s}</text>`:`<text x="${x+w/2}" y="${y+h/2-4}" font-size="17" font-weight="600" text-anchor="middle">${t}</text><text x="${x+w/2}" y="${y+h/2+16}" font-size="13" text-anchor="middle">${s}</text>`)+"</g>"}).join("");
+const S=[
+["Nạp dữ liệu",["data","ingest","db"],["di","id"],"Khi ứng dụng khởi động, nó đọc các file của BTC: đơn hàng, thanh toán, giao COD, sao kê ngân hàng, sổ kế toán.",["Tên, số điện thoại, địa chỉ khách được thay bằng mã trước khi vào kho.","Dòng trùng được bỏ và ghi lại.","Giá trị gốc nằm ở một kho riêng trên máy chủ, không API nào đọc ra và không đưa lên Supabase."]],
+["Rule đối soát mọi đơn",["rules","db","pg"],["rd","dp"],"Chạy luôn cho cả 2.400 đơn, chưa cần ai bấm gì và chưa gọi AI.",["ORD-00710 phải nhận 743.510 ₫, ngân hàng báo có 0 ₫.","Trạng thái OPEN, nguyên nhân COD_NOT_REMITTED: hãng vận chuyển chưa trả tiền thu hộ.","Web đọc bản SQLite nằm ngay cạnh máy chủ cho nhanh. Supabase giữ một bản sao."]],
+["Kế toán mở web",["ui","gate","db"],["ug","gd"],"Cửa vào kiểm token, vai trò và shop, rồi mới cho đọc kho dữ liệu.",["Kế toán Lan Phương thuộc shop MCH-018 nên chỉ thấy 32 đơn bán online của shop mình.","Cố xem đơn của shop khác thì nhận lỗi 403 và bị ghi nhật ký."]],
+["Hỏi trợ lý AI",["ui","gate","chat","db","gw","llm"],["ug","gc","cd","cg","gl","lg"],"Hỏi “Đơn này trễ bao nhiêu ngày?”, câu trả lời chạy ra dần như chat.",["AI chọn trong 8 hàm. Hàm chỉ đọc, và chỉ đọc dữ liệu của shop đang đăng nhập.","Đơn này trễ 56 ngày: con số lấy từ rule, AI không tự tính.","Câu trả lời dẫn số không có trong kết quả tra cứu thì phải viết lại, vẫn sai thì không hiện."]],
+["Soạn tin đòi tiền",["ui","gate","appr","agents"],["ug","ga","aa"],"Rule đã chọn việc cần làm: hồ sơ đòi GHN 743.510 ₫. Kế toán bấm “Soạn tin gợi ý” để AI viết phần chữ.",["Số tiền đòi luôn là số trên thẻ việc, do rule định.","Đơn này chứng từ rõ ràng nên chỉ cần Advisor. Nếu chứng từ mâu thuẫn, Investigator chạy trước để gợi ý nguyên nhân.","Không dùng AI cũng được: kế toán duyệt thẳng đề xuất của rule."]],
+["Gateway gọi Claude",["agents","gw","llm"],["ag","gl","lg"],"Đây là cửa duy nhất được phép gọi AI, kể cả cho trợ lý.",["Chỉ gửi các trường trong danh sách cho phép, của đúng một shop.","Phát hiện tên, số điện thoại hay email thì dừng, không gửi.","Investigator và Advisor không có công cụ nào, chỉ nhận chữ và trả chữ."]],
+["Validator kiểm bài",["gw","val","appr"],["gv","va"],"Bài viết của AI bị so lại với kết quả của rule.",["Số tiền khác 743.510 ₫ hoặc các số có trong chứng từ là bị chặn.","Sai thì AI được viết lại một lần. Vẫn sai thì bỏ, màn hình chỉ giữ kết quả của rule.","Đúng thì lưu thành đề xuất, chờ người duyệt."]],
+["Người duyệt",["ui","gate","appr","audit","pg"],["ug","ga","as","sp"],"743.510 ₫ dưới 1 triệu nên chỉ cần kế toán duyệt. Trên 1 triệu thì thêm chủ shop Hoàng Nam.",["Ngay trước khi duyệt xong, rule kiểm lại. Tiền đã về rồi thì đề xuất tự hủy.","Trạng thái và nhật ký lưu ở Supabase, nên máy chủ khởi động lại vẫn còn."]],
+["Làm việc thật và đóng ca",["ui","ext","gate","appr","audit","pg"],["ue","ug","ga","as","sp"],"Shop tự gửi hồ sơ cho GHN, rồi nhập mã tham chiếu vào web.",["Thấy đủ 743.510 ₫ vào ngân hàng thì ca mới đóng. Về một phần thì tiếp tục theo dõi.","Khi tiền về, hệ thống soạn bút toán ghi nhận, chờ kế toán và chủ shop duyệt.","Không thu hồi được thì ghi lỗ: kế toán duyệt, rồi chủ shop duyệt.","Trong bản demo, việc tiền về được giả lập bằng một nút bấm."]]];
+let cur=1;
+$("steps").innerHTML=S.map((s,i)=>`<button data-i="${i}" aria-label="Bước ${i+1}: ${s[0]}">${i+1}</button>`).join("");
+const show=i=>{cur=i;const s=S[i];
+for(const k in N)$("n-"+k).setAttribute("class",s[1].includes(k)?"on":"");
+for(const k in E)$("e-"+k).setAttribute("class",s[2].includes(k)?"on":"");
+$("info").innerHTML=`<h2>${i+1}. ${s[0]}</h2><p>${s[3]}</p><ul>${s[4].map(x=>`<li>${x}</li>`).join("")}</ul>`;
+document.querySelectorAll("#steps button").forEach((b,j)=>j===i?b.setAttribute("aria-current","step"):b.removeAttribute("aria-current"));
+$("prev").disabled=i===0;$("prev").style.opacity=i?1:.4;$("next").textContent=i===S.length-1?"Xem lại từ đầu":"Tiếp";
+const b=$("mapbox"),k=$("map").clientWidth/768,xs=s[1].map(n=>N[n][0]+N[n][2]/2);b.scrollLeft=(Math.min(...xs)+Math.max(...xs))/2*k-b.clientWidth/2};
+$("steps").onclick=e=>{const b=e.target.closest("button");if(b)show(+b.dataset.i)};
+$("prev").onclick=()=>cur&&show(cur-1);$("next").onclick=()=>show((cur+1)%S.length);show(0);
+const M=766000;
+$("bars").innerHTML=[["Tiền hàng",0,751000,"751.000"],["Phí ship khách trả",751000,15000,"+15.000"],["Phí xử lý COD",743510,22490,"−22.490"],["Shop phải nhận",0,743510,"743.510",1],["Ngân hàng đã nhận",0,0,"0"]].map(([l,s,v,t,k])=>`<div class="bar"><span>${l}</span><span class="t"><i class="${k?"key":""}" style="left:${s/M*100}%;width:${v/M*100}%"></i></span><span>${t}</span></div>`).join("")+`<p class="mute" style="margin-top:8px">Đơn vị: đồng. Thiếu đúng 743.510 ₫.</p>`;
+$("stat").innerHTML=[["MATCHED: tiền về đủ",22],["OPEN: lệch, cần xử lý",8],["WAIT: chưa tới hạn",2],["NEEDS_REVIEW: chứng từ mâu thuẫn",0],["DATA_MISSING: thiếu dữ liệu",0]].map(([l,v])=>`<div class="bar" style="grid-template-columns:minmax(0,17em) minmax(0,1fr) 3em"><span>${l}</span><span class="t"><i style="width:${v/22*100}%"></i></span><span>${v}</span></div>`).join("");
+const C=["Đúng mẫu JSON","Số tiền khớp rule","Ngày khớp rule","Mã nguyên nhân có thật","Bản ghi thuộc đúng shop","Không lộ thông tin khách","Không nói là đã làm rồi","Dùng số tiền đúng việc"];
+const F=[["Viết đúng",-1,"Cả 8 mục đều đạt. Bản nháp được lưu và chờ người duyệt."],["Sai số tiền",1,"AI viết một số tiền không có trong kết quả của rule hay chứng từ. Bản nháp bị chặn, người dùng không nhìn thấy."],["Nói “đã gửi hồ sơ”",6,"AI chưa làm gì cả, nên câu khẳng định đã gửi, đã duyệt hay đã hoàn tiền đều bị chặn."],["Dẫn đơn của shop khác",4,"Mọi mã đơn, mã giao dịch AI nhắc tới đều được tra lại xem có thuộc shop này không."],["Lộ số điện thoại",5,"Validator quét bài viết thêm một lần, dù gateway đã lọc đầu vào."],["Bịa mã nguyên nhân",3,"Mã phải nằm trong danh mục nguyên nhân của BTC."],["Gán nhầm số tiền",7,"Số có thật nhưng dùng sai chỗ, ví dụ gọi tiền đang trên đường về là tiền bị mất."]];
+$("faults").innerHTML=F.map((f,i)=>`<button data-i="${i}">${f[0]}</button>`).join("");
+const fault=i=>{const f=F[i];$("checks").innerHTML=C.map((c,j)=>`<li class="${j===f[1]?"bad":""}"><span>${c}</span><span>${j===f[1]?"Chặn":"Đạt"}</span></li>`).join("");$("fault").textContent=f[2];document.querySelectorAll("#faults button").forEach((b,j)=>b.setAttribute("aria-pressed",j===i))};
+$("faults").onclick=e=>{const b=e.target.closest("button");if(b)fault(+b.dataset.i)};fault(1);
+$("fsm").innerHTML=[["Đã soạn","PROPOSED","Từ chối thì dừng. Yêu cầu bổ sung thì duyệt lại từ đầu."],["Người thứ nhất đã duyệt","REVIEWED","Chỉ có bước này khi cần hai người."],["Đã duyệt","APPROVED","Rule kiểm lại lần cuối. Tiền đã về thì hủy."],["Đã làm bên ngoài","COMPLETED_EXTERNALLY","Phải nhập mã tham chiếu."],["Thu được một phần","PARTLY_RECOVERED","Bỏ qua nếu tiền về đủ ngay."],["Đóng ca","CLOSED","Đủ bằng chứng, hoặc ghi lỗ có kế toán và chủ shop duyệt."]].map(([a,b,c])=>`<li><div>${a}<code>${b}</code></div><p>${c}</p></li>`).join("");
+$("store").innerHTML=[["Đơn, thanh toán, sao kê, kết quả của rule","SQLite cạnh máy chủ, kèm bản sao ở Supabase","Dựng lại từ file của BTC"],["File đã nhập, mức phí mới, lần đối soát","Supabase, bảng riêng, không sửa dữ liệu gốc","Còn nguyên, và được tính lại vào kết quả"],["Đề xuất, lượt duyệt, đồng ý chia sẻ doanh thu","Supabase","Còn nguyên"],["Nguồn đã nối, nhân viên, quy tắc duyệt, kênh mới, đánh giá AI","Supabase","Còn nguyên"],["Nhật ký","Supabase, không sửa hay xóa được","Còn nguyên"],["Câu hỏi và trả lời của trợ lý, lượt gọi AI, góp ý","Supabase, đã che thông tin cá nhân","Còn nguyên"],["Tên, số điện thoại gốc của khách","Kho riêng trên máy chủ, không lên Supabase","Dựng lại từ file của BTC"]].map(r=>`<tr>${["Dữ liệu","Nằm ở đâu","Khởi động lại"].map((l,i)=>`<td data-l="${l}">${i?r[i]:`<b>${r[i]}</b>`}</td>`).join("")}</tr>`).join("");
+$("plugs").innerHTML=[["Nguồn dữ liệu",["Dataset BTC","DATA_SOURCE=official",1],["API đối tác mô phỏng","DATA_SOURCE=partner-sim, chạy ở máy"],["API thật của sàn, ngân hàng","làm sau"]],["Kho lưu việc",["Supabase Postgres","có DATABASE_URL",1],["SQLite","không có DATABASE_URL"]],["Mô hình AI",["Claude qua API","LLM_PROVIDER=anthropic",1],["Claude qua CLI","LLM_PROVIDER=claude-cli"],["AI giả lập để test","LLM_PROVIDER=mock"]],["Nơi nhận nhật ký",["Bảng có chuỗi băm","audit/log.py",1],["Hệ thống giám sát của ngân hàng","làm sau"]]].map(([t,...o])=>`<div class="plug"><b>${t}</b>${o.map(([a,b,n])=>`<div class="${n?"now":""}">${a}<small>${b}</small></div>`).join("")}</div>`).join("");
+$("code").innerHTML=[["Cửa vào","api/","Nhận request, kiểm token, quyền và shop","Tự tính tiền"],["Nạp","ingest/, adapters/","Đọc file, đổi về một dạng chung, che thông tin khách","Đưa tên khách vào kho chính"],["Rule","rules/, services/","Tính tiền phải nhận, hạn, trạng thái, việc nên làm. Nhập file, biểu phí, đối soát lại, cài đặt shop","Gọi AI"],["Agent","agents/","Gom bằng chứng, giữ prompt, cho viết lại một lần","Duyệt hay thực hiện"],["Trợ lý AI","chat/","Hàm tra cứu, chuẩn bị việc, trả lời dần, kiểm câu trả lời","Ghi hay sửa dữ liệu, tự tạo việc"],["Gateway","ai_gateway/","Lọc dữ liệu và gọi Claude","Gửi thông tin khách"],["Validator","validator/","Kiểm bài AI theo 8 mục","Sửa hộ AI"],["Duyệt","approvals/","Ai được duyệt, cần mấy người, đóng ca, consent","Chuyển tiền, ghi sổ"],["Kho dữ liệu","db.py, repository.py, adapters/postgres.py","Lưu và đọc, luôn lọc theo shop, tự chọn SQLite hay Supabase","Trả dữ liệu chéo shop"],["Nhật ký","audit/, events.py","Ghi sự kiện, mỗi dòng khóa với dòng trước","Sửa hay xóa dòng cũ"],["API đối tác mô phỏng","partners/, services/partner_inbox.py","Nhận tin SePay, VNPAY, GHN; kiểm chữ ký, bỏ tin trùng","Chạy trên web thật"],["Nối giao diện","web/","Đưa dữ liệu thật và trợ lý vào giao diện","Tự quyết ai được duyệt"],["Lắp ráp","container.py","Chọn phích cắm theo biến môi trường","Chứa nghiệp vụ"]].map(r=>`<tr>${["Khối","Thư mục","Việc chính","Không được"].map((l,i)=>`<td data-l="${l}">${i===1?`<code>${r[i]}</code>`:i?r[i]:`<b>${r[i]}</b>`}</td>`).join("")}</tr>`).join("");
+}</script>
+</body></html>

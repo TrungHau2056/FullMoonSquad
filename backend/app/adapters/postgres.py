@@ -1,4 +1,4 @@
-"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql (34 bảng, có khóa ngoại).
+"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql và schema_v2.sql (42 bảng, có khóa ngoại).
 
 - Trạng thái (đề xuất, lượt duyệt, consent, lượt chạy AI, hỏi đáp, khóa chống gửi trùng, tin đối tác, nhật ký): đọc và
   ghi thẳng ở Postgres.
@@ -24,6 +24,7 @@ from typing import Iterator
 import psycopg
 from psycopg.types.string import TextLoader
 
+from .. import config
 from .. import repository as repo
 from ..audit.log import VN_TZ
 from ..rules.channels import PROVIDER_NAMES
@@ -100,11 +101,29 @@ class PgState:
                 repo.first_time(self, mark, datetime.now(VN_TZ).isoformat(timespec="seconds"))
             elif not self.execute("SELECT 1 FROM once_marks WHERE mark = ?", (mark,)):
                 raise RuntimeError("schema.sql đã đổi nhưng database còn bảng cũ: cần nâng cấp bảng trước khi chạy")
+            self._upgrade()
+
+    def _upgrade(self) -> None:
+        """Thêm các bảng của schema_v2.sql, đúng một lần. Nằm trong giao dịch và khóa của __init__ nên hỏng giữa chừng thì hủy hết.
+
+        Database ở xa chỉ được nâng cấp bởi bản đang chạy trên web: mở thử ở máy cá nhân không được đổi bảng thật."""
+        mark = "schema2:" + hashlib.sha256(repo.SCHEMA_V2_SQL.encode()).hexdigest()[:16]
+        if self.execute("SELECT 1 FROM once_marks WHERE mark = ?", (mark,)):
+            return
+        if self._run("SELECT to_regclass(%s)", (f"{SCHEMA}.fee_versions",)).fetchone()[0] is not None:
+            raise RuntimeError("schema_v2.sql đã đổi nhưng database còn bảng cũ: cần nâng cấp bảng trước khi chạy")
+        if not (config.MULTI_SERVER or self._is_local()):
+            raise RuntimeError("Database ở xa chưa có bảng mới. Chạy ở máy thì để trống DATABASE_URL")
+        self._conn.execute((Path(__file__).parent / "schema_v2.sql").read_text(encoding="utf-8"))
+        repo.first_time(self, mark, datetime.now(VN_TZ).isoformat(timespec="seconds"))
+
+    def _is_local(self) -> bool:
+        return psycopg.conninfo.conninfo_to_dict(self.url).get("host") in ("127.0.0.1", "localhost")
 
     def _connect(self) -> psycopg.Connection:
         # Pooler của Supabase ở chế độ transaction không hỗ trợ prepared statement.
         given = psycopg.conninfo.conninfo_to_dict(self.url)
-        ssl = {} if given.get("sslmode") or given.get("host") in ("127.0.0.1", "localhost") else {"sslmode": "require"}
+        ssl = {} if given.get("sslmode") or self._is_local() else {"sslmode": "require"}
         conn = psycopg.connect(self.url, autocommit=True, prepare_threshold=None, connect_timeout=10,
                                row_factory=_row_factory, **ssl)
         conn.adapters.register_loader("timestamptz", _Time)
@@ -223,8 +242,7 @@ class SplitStore:
             return [dict(r) for r in self.local.execute(f"SELECT * FROM {table}")]
         local = {r[0] for r in self.local.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
         tables = {t: read(t) if t in local else [] for t in repo.COLUMNS if t not in TABLES}
-        tables["findings"] = [json.loads(r["data"]) | dict(details=r["data"]) for r in tables["findings"]]
-        tables["analysis"] = [dict(merchant_id=r["merchant_id"], details=r["data"]) for r in tables["analysis"]]
+        tables |= self._results(tables["findings"], tables["analysis"])
         used = {r[k] for t, k in (("sla_policies", "provider"), ("merchant_provider_contracts", "provider"),
                                   ("payments", "provider"), ("settlements", "provider"), ("cod_shipments", "carrier"))
                 for r in tables[t] if r.get(k)}
@@ -237,6 +255,16 @@ class SplitStore:
             if not repo.first_time(self, f"mirror:{digest}", datetime.now(VN_TZ).isoformat(timespec="seconds")):
                 return {}
             return self.state.load(tables)
+
+    @staticmethod
+    def _results(findings: list[dict], analysis: list[dict]) -> dict[str, list[dict]]:
+        return dict(findings=[json.loads(r["data"]) | dict(details=r["data"]) for r in findings],
+                    analysis=[dict(merchant_id=r["merchant_id"], details=r["data"]) for r in analysis])
+
+    def mirror_results(self, merchant_id: str) -> None:
+        """Chép lại kết quả đối soát của một shop lên Postgres sau khi tính lại."""
+        self.state.load(self._results(*([dict(r) for r in self.local.execute(
+            f"SELECT * FROM {t} WHERE merchant_id = ?", (merchant_id,))] for t in ("findings", "analysis"))))
 
     def commit(self) -> None:
         self.local.commit()  # phía Postgres đã tự lưu từng câu

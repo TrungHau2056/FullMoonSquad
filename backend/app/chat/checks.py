@@ -62,6 +62,9 @@ class Facts:
             getattr(self, k).update(v)
 
 
+CREATED_RE = re.compile(r"\bđã\s+(?:được\s+)?(?:tạo|lập)\s+(?:việc|đề\s+xuất|task|hồ\s+sơ)", re.IGNORECASE)
+
+
 def _false_done(line: str, orders: dict[str, OrderMeaning], current: list[str], actions: list[dict]) -> list[str]:
     """Câu "đã gửi", "đã hoàn"… là sai, trừ khi trạng thái thật cho thấy việc đó đã xảy ra."""
     about = [orders[o] for o in current]
@@ -85,6 +88,8 @@ def _false_done(line: str, orders: dict[str, OrderMeaning], current: list[str], 
                 and all(o.received > 0 for o in about):
             continue
         out.append(phrase)
+    if not mine and (m := CREATED_RE.search(line)) and not re.search(r"(?:chưa|khi|nếu)\s*$", line[:m.start()], re.I):
+        out.append(m[0])  # chatbot chỉ chuẩn bị việc, người dùng bấm nút mới tạo
     return out
 
 

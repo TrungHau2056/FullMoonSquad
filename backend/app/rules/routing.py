@@ -73,18 +73,18 @@ def route(code: str | None) -> dict:
     return dict(category=cat, priority=pri, owner=owner, ai=ai)
 
 
-def required_approvals(action_type: str, amount: int) -> int:
-    """1 người duyệt có tên; 2 người khi > 1.000.000 ₫ hoặc có sửa sổ.
+def required_approvals(action_type: str, amount: int, limit: int = config.TWO_APPROVER_THRESHOLD_VND) -> int:
+    """1 người duyệt có tên; 2 người khi vượt hạn mức của shop (mặc định và tối đa 1.000.000 ₫) hoặc có sửa sổ.
 
     Ngưỡng áp cho từng hành động (BRD). Việc cộng dồn nhiều hành động như ghi chú BPMN còn chờ
     An Nguyên chốt (Sequence Diagram, mục "To confirm" số 5).
     """
-    if action_type in LEDGER_TYPES or amount > config.TWO_APPROVER_THRESHOLD_VND:
+    if action_type in LEDGER_TYPES or amount > limit:
         return 2
     return 1
 
 
-def recommended_actions(f: dict) -> list[dict]:
+def recommended_actions(f: dict, limit: int = config.TWO_APPROVER_THRESHOLD_VND) -> list[dict]:
     """Hành động rule đề xuất cho một finding (loại, số tiền, đội, số người duyệt). Chưa lưu, chưa ai lập.
 
     Hành động chỉ được lưu (trạng thái PROPOSED) khi người dùng xin bản nháp: AI viết lời, hoặc người tự viết.
@@ -126,5 +126,5 @@ def recommended_actions(f: dict) -> list[dict]:
 
     return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=action_label(atype, code),
                  amount_vnd=int(amount or 0), owner=owner, recipient=recipient,
-                 required_approvals=required_approvals(atype, int(amount or 0)), priority=f["priority"])
+                 required_approvals=required_approvals(atype, int(amount or 0), limit), priority=f["priority"])
             for i, (atype, amount, owner, recipient) in enumerate(out, 1)]

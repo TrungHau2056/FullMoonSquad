@@ -11,15 +11,6 @@
   window.askBox = () => ""; // trang đơn dùng chung trợ lý AI ở góc màn hình
   window.botPanel = () => { if (!document.getElementById("bot")) { const el = document.createElement("div"); el.id = "bot"; el.hidden = true; document.body.appendChild(el); } const el = document.getElementById("bot"); el.hidden = true; el.innerHTML = ""; };
 
-  /* Không có đơn hàng hoặc sao kê thì không đối soát được đơn nào, mọi số về 0. Lần đầu thiếu nguồn nào thì dùng bản mẫu của nguồn đó. */
-  const first0 = CMD.first;
-  CMD.first = () => {
-    const miss = ["oms", "bank"].filter(k => used().includes(k) && !S.on[k]);
-    miss.forEach(k => { S.on[k] = true; });
-    first0();
-    if (miss.length) toast(`Chưa có ${miss.map(k => (k === "oms" ? "đơn hàng" : "sao kê ngân hàng")).join(" và ")}: đang dùng dữ liệu mẫu.`);
-  };
-
   /* Chưa có database chung thì mỗi lượt gọi có thể rơi vào một máy chủ khác, việc vừa duyệt sẽ biến mất.
      Khi đó để app.js tự xử lý trong trình duyệt như bản mẫu và báo cho người dùng biết. */
   if (bridge.system && bridge.system.state_shared === false) {
@@ -33,6 +24,8 @@
   const ROLE = { accountant: "acc", owner: "own", approver2: "mgr" };
   const MGR = { name: "Người duyệt thay", title: "Duyệt lần 2" }, AI = { name: "Trợ lý AI", title: "Tự động" };
   const CLAIM = ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "COLLECT_BALANCE", "CASH_SHORTAGE_REVIEW"];
+  const NAME = { JNT: "J&T", MOMO: "MoMo", ZALOPAY: "ZaloPay", ONEPAY: "OnePay", VIETQR: "VietQR", SHOPEE: "Shopee", TIKTOK: "TikTok Shop", BANK_TRANSFER: "Chuyển khoản", LAZADA: "Lazada", FACEBOOK: "Facebook" };
+  const FROM = { CONTRACT: "Hợp đồng", PARTNER_NOTICE: "Thông báo của đối tác", MANUAL: "Nhập tay" };
   const PROOF = { REFUND: "refund", CASH_SHORTAGE_REVIEW: "journal" };
   const money = s => s.replace(/(\d{1,3}(?:\.\d{3})+|\d+)\s?₫/g, (_, n) => n.replace(/\./g, ",") + " VND");
   const day = iso => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "");
@@ -52,14 +45,15 @@
       for (let cur = ""; cur !== null;) { const r = await get(`/actions?limit=200${cur && `&cursor=${encodeURIComponent(cur)}`}`); out.push(...r.data); cur = r.next_cursor || null; }
       return out;
     };
-    const [actions, log, consent] = await Promise.all([all(), get("/audit?limit=200"), get("/consent")]);
-    return { actions, log: log.data, consent };
+    const [actions, log, consent, settings, contracts, sources, reviews] = await Promise.all([all(), get("/audit?limit=200"), get("/consent"),
+      get("/settings"), get("/contracts"), get("/sources"), get("/ai/reviews")]);
+    return { actions, log: log.data, consent, settings, contracts: contracts.data, sources: sources.data, reviews };
   }
 
   function fill(a, x) {
     const last = x.info_requests.at(-1), out = x.outcome || {};
     const signed = [x.approval_1, x.approval_2].filter(Boolean).map(s => ROLE[s.role]);
-    Object.assign(a, { aid: x.action_id, amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: signed });
+    Object.assign(a, { aid: x.action_id, ai: x.source === "ai", amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: signed });
     if (x.draft && x.draft.text && ["claim", "refund"].includes(a.kind)) a.msg = money(x.draft.text);
     if (last) { a.ques = last.comment; a.ans = x.approval_1 ? x.approval_1.comment : ""; }
     if (x.outcome) Object.assign(a, { sent: out.amount_vnd || x.amount_vnd, ref: out.external_ref, rem: day(out.remind_on) });
@@ -80,7 +74,7 @@
       name: `Ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
       entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, x.amount_vnd], ["Có", "131", "Phải thu khách hàng", o.id, x.amount_vnd]] };
     if (x.action_type === "WRITE_OFF") return { ...base, id: "L" + i, kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi lần sửa sổ kế toán" };
-    return { ...bridge.toAct(x, 0, o.p), oid: o.id, id: "B" + i };
+    return { ...bridge.toAct(x, 0, o.p, o.shop), oid: o.id, id: "B" + i };
   }
 
   function apply(shop) {
@@ -105,6 +99,7 @@
     S.log = [...S.log.filter(l => l.shop !== shop || !l.live), ...logRows(shop, log)].sort((a, b) => key(b).localeCompare(key(a)));
     const fin = (consent || []).find(c => c.purpose === "FINANCING" && c.active);
     if (fin) S.fin[shop] = { purpose: fin.scope, exp: day(fin.expires_at), at: day(fin.granted_at), id: fin.consent_id }; else delete S.fin[shop];
+    window.SHOP?.fill(shop, store[shop]);
   }
 
   /* ---------- nhật ký ---------- */
@@ -137,6 +132,19 @@
         }
         else if (p.event === "write_off_approved") row("Đã ghi lỗ", name, oid);
       } else if (e.event_type === "CONSENT_RECORDED") row(p.state === "granted" ? "Đồng ý chia sẻ doanh thu" : "Ngừng chia sẻ doanh thu", p.scope || "");
+      else if (e.event_type === "DATA_IMPORTED") row("Nhập file", `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}: ${p.rows_new} dòng mới, bỏ qua ${p.rows_duplicate} dòng trùng, ${p.rows_error} dòng lỗi`, "", p.file_name);
+      else if (e.event_type === "SOURCE_SYNCED") row("Đồng bộ dữ liệu", `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}: ${p.rows_new} dòng mới`, "", `API ${(p.partner_names || []).join(", ")}${p.simulated ? ", mô phỏng" : ""}`);
+      else if (e.event_type === "SOURCE_CHANGED") row(p.status === "PAUSED" ? "Tạm dừng nguồn dữ liệu" : p.status === "DISCONNECTED" ? "Ngắt nguồn dữ liệu" : "Kết nối nguồn dữ liệu",
+        `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}${p.status === "ACTIVE" ? `: ${p.mode === "api" ? (p.partner_names || []).join(", ") : p.mode === "file" ? "tải file" : "dữ liệu mẫu"}` : ""}`);
+      else if (e.event_type === "FEE_VERSION_ADDED") row("Sửa biểu phí", `${NAME[p.provider] || p.provider}: ${p.before} → ${p.after}, từ ${day(p.effective_from)}${p.effective_to ? ` đến ${day(p.effective_to)}` : ""}${p.verified ? "" : ", chờ chủ shop xác nhận"}`, "", `${FROM[p.source]}. Ảnh hưởng ${p.affected_orders} đơn`);
+      else if (e.event_type === "FEE_SCHEDULE_CONFIRMED") row("Xác nhận biểu phí đối tác", p.fee_version_ids.length ? `${p.fee_version_ids.length} mức mới` : "", "", "Đối chiếu với hợp đồng");
+      else if (e.event_type === "FEE_VERSION_VOIDED") row("Hủy mức biểu phí", `${NAME[p.provider] || p.provider}: ${p.before}, từ ${day(p.effective_from)}. Lý do: ${p.reason}`);
+      else if (e.event_type === "RUN_FINISHED") row(p.trigger ? "Đối soát tự động" : "Đối soát lại", `${p.orders_processed} đơn, bỏ qua ${p.orders_skipped} đơn đã khớp, ${p.orders_changed} đơn đổi kết quả, ${p.need_action} đơn cần xử lý`, "", `${day(p.date_from)} đến ${day(p.date_to)}${p.trigger ? ", sau khi nhập file" : ""}`);
+      else if (e.event_type === "APPROVAL_SETTING_CHANGED") { const c = p.changes || {}, l = c.single_approver_limit_vnd; row("Đổi quy tắc duyệt", [l && `hạn mức ${f(l.before)} → ${f(l.after)} VND`, c.second_approver_invite_id && `người duyệt thay: ${p.second_approver_name || "bỏ chỉ định"}`].filter(Boolean).join(", "), "", "Quy tắc duyệt của cửa hàng"); }
+      else if (e.event_type === "CHANNEL_ADDED") row("Thêm kênh bán", CH[p.channel] || NAME[p.channel] || p.channel);
+      else if (e.event_type === "STAFF_INVITED") row("Mời nhân viên", `${p.name}, ${{ accountant: "Kế toán", approver2: "Người duyệt thay", viewer: "Người xem" }[p.role]}`);
+      else if (e.event_type === "SETUP_COMPLETED") row("Hoàn thành thiết lập", "");
+      else if (e.event_type === "AI_REVIEWED") row("Đánh giá AI", p.passed ? "Đạt cả 4 câu hỏi" : `Chưa đạt ${p.wrong.length}/4 câu hỏi`, p.order_id, p.subject_type === "chat" ? "Câu trả lời của trợ lý" : "Bản nháp AI viết");
       else if (e.event_type === "ACCESS_DENIED") row("Thao tác bị chặn", "", oid, "Phân quyền");
       else if (e.event_type === "DEMO_RESET") row("Đặt lại dữ liệu demo", "");
     }
@@ -144,25 +152,24 @@
     return out.reverse(); // cùng một giây thì dòng mới nằm trên
   }
 
-  async function sync(shop) { store[shop] = await pull(shop); apply(shop); }
+  /* Có lần đối soát mới hoặc hạn mức mới (kể cả do người khác làm) thì số liệu của đơn đã đổi: lấy lại danh sách đơn. */
+  const mark = s => `${s.last_run_id}|${s.approval.single_approver_limit_vnd}`;
+  async function sync(shop) {
+    const d = await pull(shop);
+    if (mark(d.settings) !== mark(bridge.settings[shop])) await bridge.reload(shop);
+    store[shop] = d;
+    apply(shop);
+  }
   async function refresh() { // có người khác vừa duyệt thì cập nhật; không đổi gì thì không vẽ lại, để không mất chữ đang gõ
-    const shop = S.shop, was = JSON.stringify((store[shop] || EMPTY).actions);
-    try { await sync(shop); if (shop === S.shop && !busy && !sheet.open && JSON.stringify(store[shop].actions) !== was) render(true); } catch { /* giữ số liệu lần trước */ }
+    const seen = () => { const { log, ...x } = store[S.shop] || EMPTY; return JSON.stringify(x); }, shop = S.shop, was = seen();
+    try { await sync(shop); if (shop === S.shop && !busy && !sheet.open && seen() !== was) render(true); } catch { /* giữ số liệu lần trước */ }
   }
 
   /* ---------- gửi lên backend ---------- */
   let busy = false, hold = null, pending = null;
   const toast0 = toast, ask0 = ask;
   window.toast = m => { if (hold) hold.msg = m; else toast0(m); };
-  /* "Quản lý" trong form mời chỉ là người duyệt lần 2 khi shop không có kế toán: gọi đúng tên việc để không tưởng là thêm một cấp duyệt. */
-  const ALT = "Người duyệt thay", memTab0 = memTab;
-  window.memTab = own => memTab0(own).replaceAll("Quản lý · ", ALT + " · ");
   window.ask = (title, body, label, done) => {
-    if (title === "Mời nhân viên") {
-      const done0 = done;
-      body = body.replace(">Quản lý<", `>${ALT} (khi không có kế toán)<`);
-      done = d => { const bad = done0(d); if (!bad) S.log[0].detail = S.log[0].detail.replace(/, Quản lý$/, `, ${ALT}`); return bad; };
-    }
     const send = pending;
     ask0(title, body, label, send ? d => commit(() => done(d), () => send(d)) : done);
   };
@@ -220,21 +227,14 @@
   direct("mute", a => async () => { await outcome(a, { kind: "partner_reply", reply: "pending", note: "Quá hạn phản hồi" }); });
   direct("loss", a => async () => { await outcome(a, { kind: "write_off", note: "Không thu hồi được phần còn lại" }); });
 
-  /* ---------- chia sẻ doanh thu, đặt lại ---------- */
-  const share0 = CMD.share, unshare0 = CMD.unshare, reset0 = CMD.reset;
-  CMD.share = () => {
-    if (busy) return;
-    pending = async q => { const days = Math.ceil((new Date(q.get("x")) - new Date()) / 864e5);
-      await api(bridge.post(uid("own"), "/consent", { purpose: "FINANCING", scope: q.get("p"), days: Math.max(1, Math.min(365, days)) })); };
-    try { share0(); } finally { pending = null; }
-  };
-  CMD.unshare = () => { const fin = S.fin[S.shop]; if (busy || !fin) return; commit(() => { unshare0(); }, async () => { await api(bridge.post(uid("own"), `/consent/${fin.id}/revoke`)); return "Đã ngừng chia sẻ."; }); };
+  /* ---------- đặt lại ---------- */
+  const reset0 = CMD.reset;
   CMD.reset = async () => {
     if (busy) return;
     const shop = S.shop;
     reset0();
     Object.keys(store).forEach(apply);
-    try { await api(bridge.post(uid("acc", shop), "/demo/reset")); await sync(shop); render(true); toast0(`Đã đặt lại dữ liệu demo của ${D.shops[shop].name}.`); }
+    try { await api(bridge.post(uid("acc", shop), "/demo/reset")); await sync(shop); S.ready = false; S.step = 0; render(true); toast0(`Đã đặt lại dữ liệu demo của ${D.shops[shop].name}.`); }
     catch (e) { toast0(e.message); }
   };
 
@@ -245,6 +245,7 @@
     let h;
     if (a.third) { S.role = "rm"; try { h = prop0(a).replaceAll("Chờ chủ shop duyệt", "Chờ người duyệt thay duyệt lần 2"); } finally { S.role = r; } }
     else h = prop0(a);
+    if (a.aid && a.ai && S.role === "acc") h = h.replace(/<\/article>$/, `<p class="rvl"><button class="link" data-review="draft" data-id="${a.aid}">Đánh giá bản nháp AI</button></p></article>`);
     if (a.st === "p1" && S.role === "acc" && !a.aid && !a.msg && ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST"].includes(a.type) && !S.aiDown)
       h = h.replace('<div class="acts">', `<div class="acts"><button class="btn sm" data-live="draft" data-k="${k}">${ic("spark", 16, 2)}Soạn tin gợi ý</button>`);
     return h;
@@ -258,17 +259,12 @@
   });
 
 
-  const render0 = render;
-  window.render = keep => {
-    render0(keep);
-    document.querySelectorAll("[data-set=lim]").forEach(x => { x.disabled = true; x.title = "Hạn mức do hệ thống quy định"; }); // ngưỡng nằm ở backend
-    document.querySelectorAll("[data-do=limedit]").forEach(x => x.remove());
-  };
-
   const setShop0 = setShop;
-  window.setShop = v => { setShop0(v); refresh(); };
+  window.setShop = v => { setShop0(v); apply(v); render(true); refresh(); };
+  window.LIVE = { api, uid, role, commit, store, busy: () => busy, toast: toast0,
+    after: async say => { await sync(S.shop); render(true); if (say) toast0(say); } };
   document.addEventListener("change", e => { if (e.target.dataset.set === "role") refresh(); });
   addEventListener("focus", refresh);
 
-  Promise.all(Object.keys(D.shops).map(s => sync(s))).then(() => render(true), e => { console.warn("Chưa đọc được đề xuất đã lưu", e); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); });
+  LIVE.ready = Promise.all(Object.keys(D.shops).map(s => sync(s))).then(() => render(true), e => { console.warn("Chưa đọc được đề xuất đã lưu", e); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); });
 })();

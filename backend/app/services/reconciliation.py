@@ -17,6 +17,8 @@ from ..audit.log import VN_TZ
 from ..rules import calendar as cal
 from ..rules.channels import recommend
 from ..rules.evaluate import evaluate_merchant
+from ..rules.fees import FeesOf
+from ..rules.imported import with_imports
 from ..rules.metrics import by_channel, merchant_summary
 
 
@@ -24,23 +26,37 @@ def merchant_ids(conn) -> list[str]:
     return [r[0] for r in conn.execute("SELECT merchant_id FROM merchants ORDER BY merchant_id")]
 
 
-def reconcile_merchant(conn, merchant_id: str, cutoff: date = cal.CUTOFF_DATE) -> list[ev.Event]:
-    """Tính và lưu kết quả của một merchant. Trả về các sự kiện để phát vào nhật ký.
-    Bên gọi mở giao dịch."""
+def source_data(conn, merchant_id: str) -> dict[str, list[dict]]:
+    """Mọi chứng từ của shop, gồm cả sao kê shop tự nhập."""
+    return with_imports(db.MerchantScope(conn, merchant_id).load_all(), repo.imported_bank_rows(conn, merchant_id))
+
+
+def analyse(conn, merchant_id: str, cutoff: date = cal.CUTOFF_DATE, fees_of: FeesOf | None = None,
+            imported: list[dict] = ()) -> tuple[dict, list[dict]]:
+    """Tính kết quả của một merchant, không ghi gì. Trả về (bản tổng hợp, các finding)."""
     scope = db.MerchantScope(conn, merchant_id)
-    data = scope.load_all()
-    result = evaluate_merchant(data, cutoff)
+    data = with_imports(scope.load_all(), imported)
+    result = evaluate_merchant(data, cutoff, fees_of)
     findings = result["findings"]
     dup = {r["record_id"] for r in db.rows(conn, "SELECT record_id FROM ingest_issues WHERE merchant_id = ? "
                                                  "AND code = 'duplicate_source_row'", (merchant_id,))}
     for f in findings:
         if dup & set(f["evidence_refs"]):
             f["data_issues"] = sorted(set(f["data_issues"]) | {"duplicate_source_row"})
-    channels = by_channel(findings)
+    shown = [f for f in findings if config.in_scope(f)]
+    channels = by_channel(shown)
     merchant = data["merchants"][0]
-    analysis = dict(merchant=merchant, summary=merchant_summary(findings, result["non_revenue"], result["batch_checks"]),
+    analysis = dict(merchant=merchant, summary=merchant_summary(shown, result["non_revenue"], result["batch_checks"]),
                     channels=channels, recommendation=recommend(merchant, channels),
                     batch_checks=result["batch_checks"], cutoff_date=cutoff.isoformat(), rule_version=config.RULE_VERSION)
+    return analysis, findings
+
+
+def reconcile_merchant(conn, merchant_id: str, cutoff: date = cal.CUTOFF_DATE, fees_of: FeesOf | None = None,
+                       imported: list[dict] = ()) -> list[ev.Event]:
+    """Tính và lưu kết quả của một merchant. Trả về các sự kiện để phát vào nhật ký.
+    Bên gọi mở giao dịch."""
+    analysis, findings = analyse(conn, merchant_id, cutoff, fees_of, imported)
     repo.save_findings(conn, findings)
     repo.save_analysis(conn, merchant_id, analysis)
     return [(ev.FINDING_GENERATED, "system:rule-engine", merchant_id, f["finding_id"],
