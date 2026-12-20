@@ -1,7 +1,7 @@
 /* Cầu nối UI của chị Quỳnh (ui/) với API v1. Không sửa file nào trong ui/.
    1. Trước khi app.js chạy: lấy mọi đơn của từng shop từ backend (GET /findings?detail=true) và ghi vào window.DATA.
       Đơn demo có sẵn trong data.js giữ lời mô tả, chỉ thay số; các đơn khác dựng từ kết quả rule.
-   2. Ô "Hỏi AI" ở trang đơn có thêm nút gọi Advisor thật (Claude) qua POST /api/v1/ai/advisor/run.
+   2. Ẩn ô "Hỏi AI" có câu trả lời viết sẵn ở trang đơn, vì đã có khung hỏi đáp (chat.js).
    3. Đề xuất ở màn Kênh bán lấy từ POST /channels/recommend, thay câu viết sẵn trong app.js.
    4. Nạp chat.js: khung hỏi đáp về đơn hàng.
    Nếu API lỗi, giao diện chạy tiếp bằng data.js như cũ. */
@@ -146,43 +146,11 @@
   }
 
   function loadApp() {
+    if (bridge.ok) document.head.insertAdjacentHTML("beforeend", "<style>.card:has(> .asks) { display: none }</style>");
     const s = document.createElement("script");
     s.src = "app.js";
     s.onload = () => { syncAdvice(); const c = document.createElement("script"); c.src = "chat.js"; document.body.appendChild(c); };
     document.body.appendChild(s);
-  }
-
-  /* Nút AI thật trong ô "Hỏi AI" của trang đơn (#/don/ORD-xxxxx). */
-  function orderId() {
-    const m = location.hash.match(/ORD-[A-Z0-9]{4,6}/);
-    return m && m[0];
-  }
-  function addRealAI() {
-    const asks = document.querySelector(".asks");
-    if (!asks || asks.querySelector("[data-real-ai]")) return;
-    const oid = orderId(), o = oid && window.DATA.orders.find(x => x.id === oid);
-    if (!o || !OWNER[o.shop]) return;
-    const b = document.createElement("button");
-    b.className = "pill";
-    b.dataset.realAi = "1";
-    b.type = "button";
-    b.textContent = "Hỏi AI thật (Claude)";
-    asks.appendChild(b);
-    b.addEventListener("click", async e => {
-      e.stopPropagation();
-      const card = asks.parentElement;
-      let out = card.querySelector(".ans-real");
-      if (!out) { out = document.createElement("div"); out.className = "ans ans-real"; card.appendChild(out); }
-      b.disabled = true;
-      out.innerHTML = "AI đang đọc chứng từ của đơn, khoảng 10–30 giây…";
-      const r = await post(OWNER[o.shop], "/ai/advisor/run", { order_id: oid });
-      b.disabled = false;
-      const run = r.data || {};
-      if (!r.ok) { out.innerHTML = `Chưa gọi được AI (${esc(run.detail || r.status)}). Số liệu của rule không bị ảnh hưởng.`; return; }
-      out.innerHTML = run.output
-        ? `<p style="white-space:pre-wrap">${esc(run.output.text)}</p><p class="note">${esc(run.model)} · kiểm tra: ${esc(run.status)} · nguồn: ${esc((run.output.evidence_refs || []).join(", "))}</p>`
-        : `<p>AI trả lời không qua kiểm tra (${esc(run.status)}) nên bị chặn. Màn hình chỉ giữ kết quả rule.</p>`;
-    });
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
@@ -190,6 +158,5 @@
     main.innerHTML = '<p style="padding:32px;color:#5b6475">Đang lấy kết quả đối soát từ hệ thống…</p>';
     try { await syncOrders(); } catch (e) { console.warn("API bridge: dùng data.js vì API lỗi", e); }
     loadApp();
-    new MutationObserver(addRealAI).observe(document.getElementById("main"), { childList: true, subtree: true });
   });
 })();
