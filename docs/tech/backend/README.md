@@ -1,14 +1,21 @@
-# Thiết kế backend v0
+# Tài liệu backend
 
-Bốn tài liệu trong thư mục này viết cho prototype cũ (trước 16/12). Phần lõi vẫn đúng: rule tính tiền, che dữ liệu cá nhân, cổng AI, kiểm tra kết quả AI, nhật ký chuỗi hash, cô lập merchant.
+| Muốn biết | Xem |
+|---|---|
+| Hệ thống chạy thế nào, có hình và ví dụ một đơn | [kien-truc.html](kien-truc.html), mở bằng trình duyệt |
+| Kiến trúc, mẫu thiết kế, chỗ mở rộng | [architecture.md](architecture.md) |
+| Từng API, quyền, lỗi, tốc độ | [api-spec.md](api-spec.md), hoặc Swagger ở `/api/v1/docs` |
+| Prompt, lớp che dữ liệu, kiểm tra kết quả AI | [prompt-engineering.md](prompt-engineering.md) |
+| Cần test những gì, bấm thế nào | [huong-dan-kiem-thu.md](huong-dan-kiem-thu.md) |
+| Kết quả test, so sánh model, đo tải | [test-report.md](../../data/test-report.md) |
+| Bảng trong database | [schema.md](../../data/schema.md) |
+| File nào dùng cho việc gì | [mapping.md](../../data/mapping.md) |
+| API của đối tác đang mô phỏng | [partner-apis.md](../../data/partner-apis.md) |
+| Luồng chi tiết từng bước | [Sequence_Diagram.md](../Sequence_Diagram.md) |
 
-Ngày 18/12 đã đổi theo [Sequence Diagram](../Sequence_Diagram.md):
+Quy tắc chung:
 
-- [api-spec.md](api-spec.md) viết lại cho API v1 (`/api/v1`, lỗi RFC 9457, `Idempotency-Key`, phân trang, `X-Request-ID`).
-- Trạng thái ca: MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING.
-- Trạng thái đề xuất: PROPOSED, REVIEWED, APPROVED, REJECTED, CANCELLED, COMPLETED_EXTERNALLY, PARTLY_RECOVERED, CLOSED; có "yêu cầu bổ sung" và đề xuất xóa nợ.
-- Hành động chỉ được lưu khi AI viết bản nháp qua kiểm tra, hoặc người tự lập. Lượt 1: kế toán; shop không có kế toán khác người lập thì chủ shop ký. Lượt 2 (trên 1.000.000 ₫ hoặc sửa sổ): chủ shop hoặc người duyệt thứ hai. Người duyệt luôn khác người lập; riêng ghi lỗ do kế toán lập và duyệt lượt 1, chủ shop duyệt lượt 2.
-- App không gửi hồ sơ cho đối tác. Người làm ngoài app rồi ghi kết quả; ca đóng khi thấy tiền về, bản ghi hoàn hoặc bút toán.
-- API mới: `/imports`, `/findings/{id}/draft`, `/actions/{id}/outcome`.
-
-Còn lại: [architecture.md](architecture.md) và [prompt-engineering.md](prompt-engineering.md) đã sửa phần luồng duyệt; số liệu trên dataset chính thức đang làm.
+- Rule tính tiền và ngày. AI chỉ viết chữ, và chữ đó bị kiểm lại trước khi hiện.
+- AI không được duyệt. Kế toán duyệt trước; trên 1.000.000 ₫ hoặc sửa sổ thì chủ shop duyệt sau.
+- Ứng dụng không chuyển tiền, không ghi sổ, không gửi gì cho đối tác.
+- Đẩy code lên `main` là web tự cập nhật.

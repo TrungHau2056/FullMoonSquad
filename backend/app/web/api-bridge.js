@@ -67,6 +67,7 @@
   const STEP = { ORD: "Đơn hàng", PAY: "Thanh toán", TXN: "Giao dịch cổng", SHP: "Vận đơn", STL: "Tiền về từ đối tác", BNK: "Ngân hàng",
                  GL: "Sổ kế toán", AR: "Sổ công nợ", REF: "Hoàn tiền", CNT: "Kiểm quỹ" };
   const num = n => Math.abs(n).toLocaleString("en-US");
+  const money = s => s.replace(/(\d{1,3}(?:\.\d{3})+|\d+)\s?₫/g, (_, n) => n.replace(/\./g, ",") + " VND"); // giao diện viết 743,510 VND
   const time = s => (s ? `${s.slice(11, 16)} ${dmy(s)}` : "");
 
   const kindOf = type => KIND[type] || "claim";
@@ -89,10 +90,10 @@
       grace: dmy(f.grace_end_date), review: dmy(f.recheck_date || f.grace_end_date), cust: rc === "PARTIAL_PAYMENT",
       title: state === "ok" ? undefined : (RC[rc] || [rc])[0], chain: [], calc: [], dates: [], terms: "", acts: [] };
     if (state === "ok") return o;
-    o.why = (f.reasoning || []).join(" ") || (RC[rc] || ["", ""])[0];
+    o.why = money((f.reasoning || []).join(" ")) || (RC[rc] || ["", ""])[0];
     o.todo = f.extra?.in_wallet ? "Tiền đã ở ví người bán trên sàn. Rút về tài khoản ngân hàng, không cần khiếu nại." : (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
     o.short = o.exp ? `${o.exp > 0 ? "Thiếu" : "Thừa"} ${num(o.exp)}${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
-    o.terms = (f.date_reasoning || []).join(" ");
+    o.terms = money((f.date_reasoning || []).join(" "));
     const b = f.net_breakdown || {};
     if (net != null && b.customer_paid != null) {
       o.calc = [["Khách thanh toán", b.customer_paid], ["Trợ giá sàn", b.platform_subsidy], ["Phí thanh toán", -(b.processing_fee || 0)],

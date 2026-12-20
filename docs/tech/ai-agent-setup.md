@@ -87,9 +87,9 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 
 ## 6. Kiểm thử
 
-| Kiểm | Lệnh | Kết quả 18/12 |
+| Kiểm | Lệnh | Kết quả 20/12 |
 |---|---|---|
-| Unit + API (model giả, không tốn tiền) | `cd backend && ..\.venv\Scripts\python.exe -m pytest -q` | 160 passed |
+| Unit + API (model giả, không tốn tiền) | `cd backend && ..\.venv\Scripts\python.exe -m pytest -q` | 401 passed |
 | 45 kịch bản tính tay | `kiem-thu.cmd` | 45/45 khớp |
 | Bốn ca của đề với model thật | `.venv\Scripts\python.exe scripts\chay_4_ca.py` | 4/4 VALID với `claude-sonnet-5-5`; lượt cố tình trích sai số tiền bị chặn (`NEEDS_REVIEW`) |
 

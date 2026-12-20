@@ -7,6 +7,7 @@ AI Merchant Revenue Assurance Agent, Chủ đề 2.
 | [spec/](spec/) | Đề chính thức, spec MVP, BRD, BPMN và checklist đầu ra nộp bài. |
 | [project-plan/](project-plan/) | Timeline theo mã FM, ghi chú mentor và webinar, phân tích dữ liệu tham khảo. |
 | [Prototype](docs/index.html) | Demo HTML với bốn ca từ dataset mô phỏng. Tải file xuống và mở bằng trình duyệt. |
+| [docs/tech/backend/](docs/tech/backend/README.md) | Kiến trúc, API, database, hướng dẫn test, kết quả test. |
 | [backend/](backend/) | Bộ tính đối soát, duyệt, nhật ký, cổng AI (FastAPI). Chạy trên dữ liệu tự dựng `data/fixture/` hoặc dataset của BTC (xem [Chạy trên dataset của BTC](#chạy-trên-dataset-của-btc)). |
 
 Bản hiện tại dùng dữ liệu dựng sẵn. [Đối chiếu luồng với đề và BRD](spec/prototype-review.md). [Checklist hồ sơ](spec/SPEC.md#5-checklist-hồ-sơ-nộp-89).
@@ -40,7 +41,7 @@ Cần Python 3.11. Chạy từ thư mục gốc:
 ```powershell
 py -3.11 -m venv .venv
 .venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-cd backend; ..\.venv\Scripts\python.exe -m pytest -q        # 152 test fixture + 18 test dataset (tự bỏ qua nếu thiếu dataset)
+cd backend; ..\.venv\Scripts\python.exe -m pytest -q        # 401 test; phần Postgres tự bỏ qua nếu thiếu TEST_DATABASE_URL
 ..\.venv\Scripts\python.exe -m uvicorn app.api.main:app --port 8000
 ```
 
