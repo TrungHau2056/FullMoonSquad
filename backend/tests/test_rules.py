@@ -20,7 +20,7 @@ def test_cod_dates_ord_00047():
     exp = cal.expected_payout(datetime(2026, 9, 2, 14, 20), None, 7)
     assert exp == date(2026, 9, 14)
     assert cal.grace_end(exp) == date(2026, 9, 15)
-    assert cal.days_overdue(exp) == 78
+    assert cal.days_overdue(exp) == 79  # đếm từ hạn trả 14/09
 
 
 def test_cod_dates_ord_02186_in_window():

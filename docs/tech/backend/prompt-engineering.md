@@ -329,7 +329,7 @@ Payload (phần `RULE_OUTPUT` rút gọn `reasoning`, `date_reasoning`, `net_bre
  "RULE_OUTPUT": {"finding_id": "FND-ORD-00047", "merchant_id": "MCH-018", "order_id": "ORD-00047", "channel": "WEB",
   "method": "COD", "provider": "JNT", "order_time": "2026-09-02T14:20", "gmv_vnd": 436000, "order_status": "COMPLETED",
   "contractual_net_vnd": 418460, "entitled_net_vnd": 418460, "contract_id": "CTR-0211",
-  "expected_payout_date": "2026-09-14", "grace_end_date": "2026-09-15", "recheck_date": null, "days_overdue": 78,
+  "expected_payout_date": "2026-09-14", "grace_end_date": "2026-09-15", "recheck_date": null, "days_overdue": 79,
   "received_vnd": 0, "in_transit_vnd": 0, "open_exposure_vnd": 418460, "root_cause_code": "COD_NOT_REMITTED",
   "category": "delay", "priority": "P1", "owner": "carrier_ops",
   "evidence_refs": ["ORD-00047", "PAY-000045", "TXN-000045", "SHP-000003", "TCK-0001", "CTR-0211"],

@@ -4,7 +4,7 @@ import pytest
 from app.validator.meaning import OrderMeaning, meaning_errors
 from app.validator.validator import executed_claims
 
-COD = OrderMeaning("OPEN", "COD_NOT_REMITTED", 418460, 78, {418460}, set())
+COD = OrderMeaning("OPEN", "COD_NOT_REMITTED", 418460, 79, {418460}, set())
 WAIT = OrderMeaning("WAIT", "IN_TRANSIT", 0, 0)
 TWICE = OrderMeaning("OPEN", "DUPLICATE_CAPTURE", -922807, 0, set(), {931000})
 WRONG_LINK = OrderMeaning("OPEN", "ORDER_MAPPING_ERROR", 0, 0)
@@ -41,7 +41,7 @@ def test_wrong_meaning_is_caught(order, text):
     ("ORD-00047", "Đề xuất đòi J&T 418.460 ₫, cần một người duyệt."),
     ("ORD-00047", "J&T đã thu của khách 436.000 ₫, trừ phí 17.540 ₫, còn phải trả shop 418.460 ₫."),
     ("ORD-00047", "Khách đã thanh toán đủ 436.000 ₫ cho J&T nhưng shop chưa nhận được tiền."),
-    ("ORD-00047", "Đơn này quá hạn 78 ngày."),
+    ("ORD-00047", "Đơn này quá hạn 79 ngày."),
     ("ORD-02186", "Tiền đang về, chưa quá hạn. Không phải tiền mất."),
     ("ORD-02186", "Nếu sau ngày 04/12/2026 tiền chưa về thì mới khiếu nại GHTK."),
     ("ORD-02186", "Chưa cần đòi GHTK lúc này."),

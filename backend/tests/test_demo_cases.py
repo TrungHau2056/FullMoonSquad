@@ -15,7 +15,7 @@ def test_money_at_risk_ord_00047(client, login):
     assert f["contractual_net_vnd"] == 418460
     assert f["open_exposure_vnd"] == 418460
     assert f["expected_payout_date"] == "2026-09-14" and f["grace_end_date"] == "2026-09-15"
-    assert f["days_overdue"] == 78 and f["is_exception"] == 1 and f["contract_id"] == "CTR-0211"
+    assert f["days_overdue"] == 79 and f["is_exception"] == 1 and f["contract_id"] == "CTR-0211"
     assert f["net_breakdown"]["processing_fee"] == 17540  # phí carrier: 150 bps × 436.000 + 11.000
     assert f["status"] == "OPEN"
     claim = f["recommended_actions"][0]

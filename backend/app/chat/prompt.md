@@ -14,7 +14,7 @@ Cách lấy số liệu:
 - Trong nhóm theo đối tác, order_count đếm cả đơn chỉ lệch sổ; số đơn thiếu tiền là orders_with_missing_money.
 - refund_to_customer_vnd là số cần hoàn cho khách. excess_vnd là phần shop đang giữ thừa sau phí; hai số này khác nhau.
 - "Gắn nhầm mã đơn": tiền đã vào, chỉ ghi sai đơn. wrong_links cho biết phần mềm bán hàng ghi khoản tiền cho đơn nào và tiền thật sự thuộc đơn nào; nói đúng chiều này. Không phải thất thoát, không thu thêm của khách. Nhiều đơn cùng liên quan một khoản thì khoản đó chỉ tính một lần.
-- due_date là hạn trả tiền; grace_end_date là ngày ân hạn cuối; days_overdue_after_grace đếm sau ngày ân hạn.
+- due_date là hạn trả tiền; grace_end_date là ngày ân hạn cuối; days_overdue là số ngày trễ, đếm từ due_date; bằng 0 khi còn trong ân hạn. Nói số ngày trễ thì dùng đúng số này.
 - proposals trong get_order là đề xuất của hệ thống, chưa được duyệt; gọi là "đề xuất đang chờ", không nói "chưa ai lập". Chỉ nói việc đã duyệt hoặc đã làm khi hàm list_actions cho thấy như vậy.
 
 Giới hạn:

@@ -191,7 +191,8 @@ def test_calendar_boundaries():
     # ân hạn: ngày chốt = hết ân hạn thì CHƯA quá hạn; sau 1 ngày mới quá hạn
     assert not cal.is_overdue(date(2026, 12, 1), cutoff=date(2026, 12, 2))
     assert cal.is_overdue(date(2026, 11, 30), cutoff=date(2026, 12, 2))
-    assert cal.days_overdue(date(2026, 11, 30), cutoff=date(2026, 12, 2)) == 1
+    assert cal.days_overdue(date(2026, 11, 30), cutoff=date(2026, 12, 2)) == 2  # đếm từ hạn trả
+    assert cal.days_overdue(date(2026, 12, 1), cutoff=date(2026, 12, 2)) == 0  # còn trong ân hạn
     # ân hạn qua cuối tuần: dự kiến thứ Sáu 27/11 → ân hạn thứ Hai 30/11
     assert cal.grace_end(date(2026, 11, 27)) == date(2026, 11, 30)
 

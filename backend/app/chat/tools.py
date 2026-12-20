@@ -120,7 +120,7 @@ def brief(f: dict, causes: dict) -> dict:
     return dict(order_id=f["order_id"], status=finding_status(f), status_label=STATUS[finding_status(f)],
                 partner=PARTNERS.get(f["provider"], f["provider"]), channel=CHANNELS.get(f["channel"], f["channel"]),
                 cause=c.get("name_vi"), **_money(f), due_date=f.get("expected_payout_date"),
-                days_overdue_after_grace=f.get("days_overdue") or 0)
+                days_overdue=f.get("days_overdue") or 0)
 
 
 # ------------------------------------------------------------------ đơn hàng

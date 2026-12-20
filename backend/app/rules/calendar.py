@@ -52,8 +52,8 @@ def is_overdue(expected: date, cutoff: date = CUTOFF_DATE) -> bool:
 
 
 def days_overdue(expected: date, cutoff: date = CUTOFF_DATE) -> int:
-    """Số ngày lịch tính từ hết ân hạn tới ngày chốt (0 nếu chưa quá hạn)."""
-    return max(0, (cutoff - grace_end(expected)).days)
+    """Số ngày lịch tính từ hạn trả tới ngày chốt. Còn trong ân hạn thì chưa gọi là trễ, trả 0."""
+    return (cutoff - expected).days if is_overdue(expected, cutoff) else 0
 
 
 def recheck_date(expected: date) -> date:
