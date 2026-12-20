@@ -291,7 +291,7 @@ Bảy bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner
 
 ## 7. Nối với Supabase
 
-1. Tạo project ở Supabase, chọn vùng Singapore.
+1. Tạo project ở Supabase, chọn vùng trùng với `regions` trong `vercel.json` (đang dùng Mumbai: `ap-south-1` và `bom1`).
 2. Bấm **Connect**, chọn **Transaction pooler**, chép chuỗi kết nối (cổng 6543) và thay mật khẩu vào.
 3. Trên Vercel, vào Settings, Environment Variables, thêm `DATABASE_URL` cho môi trường **Production**. Không đưa chuỗi này lên git hay vào chat. Không để trong `.env` ở máy: chạy thử ở máy sẽ ghi vào dữ liệu thật của web.
 4. Deploy lại. `GET /api/v1/system` trả `"state_store": "postgres"` là đã nối.
