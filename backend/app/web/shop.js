@@ -105,7 +105,7 @@
         <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${api ? `Đã kết nối API ${api}/${all.length} nguồn` : "Kết nối API"}</b><small>Mỗi nguồn nối được nhiều đối tác, ví dụ cả GHN và J&T</small></div><button class="btn p" data-do="apiwin">${api ? "Quản lý" : "Kết nối"}</button></div>
         <h2 class="runh">Hoặc tải file lên</h2><div class="box">${all.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${on.length}/${all.length} nguồn. ${FILES}. Nguồn chưa nối sẽ dùng dữ liệu mẫu.</p>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
-      : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn bán online từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
+      : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>

@@ -80,7 +80,7 @@ Test thêm trên điện thoại: mục 3, 5, 9 và 14.
 - Kết nối API tới đối tác đang mô phỏng: bật được nhưng không kéo dữ liệu thật về.
 - Đăng nhập dùng tài khoản mẫu, không có mật khẩu.
 - Không gửi tin thật cho đối tác hay nhân viên được mời.
-- Đơn tại quầy và tiền mặt đã bỏ khỏi bản demo, nên shop chỉ bán tại quầy không còn trong danh sách.
+- Đơn tại quầy và tiền mặt đã bỏ khỏi bản demo. Riêng ORD-00219 vẫn hiện vì là tình huống của đề, nên shop Tạp Hóa Cây Xoài chỉ có một đơn.
 
 ## Để máy chạy
 

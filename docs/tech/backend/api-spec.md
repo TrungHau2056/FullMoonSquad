@@ -125,7 +125,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | `GET /auth/users` | không | – | `[ {user_id, name, role, role_label, merchant_id} ]` (chỉ cho prototype) |
 | `POST /auth/login` | không | `{user_id}` | `{access_token, token_type:"Bearer", user_id, name, role, role_label, merchant_id}` |
 | `GET /me` | có | – | `{user_id, name, role, role_label, merchant_id}` |
-| `GET /system` | không | – | `{api_version, rule_version, demo_mode, state_store (postgres / sqlite / sqlite-fallback), state_shared (các máy chủ có dùng chung database không), data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
+| `GET /system` | không | – | `{api_version, rule_version, demo_mode, online_only, case_orders[], state_store (postgres / sqlite / sqlite-fallback), state_shared (các máy chủ có dùng chung database không), data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
 | `GET /rm/merchants` | RM | – | `[ {merchant_id, trade_name, business_type, shared} ]` |
 
 ### 2.2 Nạp dữ liệu và đối soát (Sequence Diagram, sơ đồ 2)
@@ -382,7 +382,7 @@ Hai mức cùng ngày bắt đầu thì trả `409 fee_period_overlap` kèm `con
 | `POST /channels` | `operate` | `{channel, data_source: oms / marketplace / file}` | `201`. Đã có thì `409 channel_exists` |
 | `POST /staff/invitations` | `edit_settings` | `{name, contact, role: accountant / approver2 / viewer}` | `201`. Liên hệ chỉ lưu bản che và mã thay thế. Bản demo không gửi tin mời |
 
-Bản demo chỉ tính đơn kết nối sàn và bán web (`online_only: true`). Đơn tại quầy và tiền mặt vẫn còn trong dữ liệu, bật lại bằng biến `ONLINE_ONLY=0`.
+Bản demo chỉ tính đơn kết nối sàn và bán web (`online_only: true`). Riêng ORD-00219 của shop MCH-015 là đơn tại quầy nhưng vẫn hiện vì là một tình huống của đề (`case_orders` trong `GET /system`). Các đơn tại quầy khác và tiền mặt vẫn còn trong dữ liệu, bật lại bằng biến `ONLINE_ONLY=0`.
 
 ### 5.5 Kế toán chấm câu trả lời của AI
 

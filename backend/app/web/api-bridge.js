@@ -126,15 +126,15 @@
     return out;
   }
 
-  /* Chỉ đơn bán online: bỏ kênh tại quầy, tiền mặt và shop không có kênh online nào. */
-  function onlineOnly() {
-    const D = window.DATA;
+  /* Chỉ đơn bán online: bỏ kênh tại quầy, tiền mặt và shop không có kênh online nào. `keep`: đơn của đề vẫn hiện dù bán tại quầy. */
+  function onlineOnly(keep) {
+    const D = window.DATA, kept = o => keep.includes(o.id);
     for (const [id, s] of Object.entries(D.shops)) {
-      delete s.ch.POS;
+      if (!D.orders.some(o => o.shop === id && o.ch === "POS" && kept(o))) delete s.ch.POS;
       s.fees = s.fees.filter(x => x.p !== "Tiền mặt");
       if (!Object.keys(s.ch).length) delete D.shops[id];
     }
-    D.orders = D.orders.filter(o => D.shops[o.shop] && o.ch !== "POS");
+    D.orders = D.orders.filter(o => D.shops[o.shop] && (o.ch !== "POS" || kept(o)));
     D.cells = D.cells.filter(c => D.shops[c.shop] && c.ch !== "POS");
   }
 
@@ -183,7 +183,7 @@
   async function syncOrders() {
     const D = window.DATA;
     bridge.system = await fetch(API + "/system").then(r => r.json());
-    if (bridge.system.online_only) onlineOnly();
+    if (bridge.system.online_only) onlineOnly(bridge.system.case_orders || []);
     const shops = Object.keys(D.shops).filter(s => OWNER[s]);
     await Promise.all([...shops.map(s => advise(s).catch(() => {})), ...shops.map(loadShop)]);
     bridge.ok = true;

@@ -540,9 +540,9 @@ def test_online_only_hides_counter_and_cash_orders(c, monkeypatch):
     every = {m: len(repo.findings(c.conn, m)) for m in (M, OTHER, "MCH-015")}
     monkeypatch.setattr(config, "ONLINE_ONLY", True)
     got = {m: repo.findings(c.conn, m) for m in every}
-    assert every == {M: 59, OTHER: 59, "MCH-015": 61} and {m: len(x) for m, x in got.items()} == {M: 32, OTHER: 59, "MCH-015": 0}
-    assert all(f["channel"] != "POS" and f["method"] != "CASH" for x in got.values() for f in x)
-    assert order(c, "ORD-00219", "MCH-015")  # vẫn mở được từng đơn khi chấm bộ đề
+    assert every == {M: 59, OTHER: 59, "MCH-015": 61} and {m: len(x) for m, x in got.items()} == {M: 32, OTHER: 59, "MCH-015": 1}
+    assert all(f["channel"] != "POS" and f["method"] != "CASH" for m in (M, OTHER) for f in got[m])
+    assert [f["order_id"] for f in got["MCH-015"]] == ["ORD-00219"]  # tình huống của đề: đơn tại quầy duy nhất vẫn hiện
     a, fs = c.fees.analysis_at(M, cal.CUTOFF_DATE)
     assert a["summary"]["orders"] == len(fs) == 32
     r = c.fees.run(M, OWNER, FIRST, LAST)

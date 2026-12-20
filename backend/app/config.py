@@ -42,8 +42,12 @@ PII_TOKEN_KEY = os.environ.get("PII_TOKEN_KEY", "dev-only-not-a-secret").encode(
 ONLINE_ONLY = os.environ.get("ONLINE_ONLY", "1") == "1"
 
 
+# ORD-00219 là đơn tại quầy nhưng là một trong bốn tình huống của đề nên vẫn hiện.
+CASE_ORDERS = frozenset({"ORD-00219"})
+
+
 def in_scope(order: dict) -> bool:
-    return not ONLINE_ONLY or (order["channel"] != "POS" and order["method"] != "CASH")
+    return not ONLINE_ONLY or order["order_id"] in CASE_ORDERS or (order["channel"] != "POS" and order["method"] != "CASH")
 
 
 TWO_APPROVER_THRESHOLD_VND = 1_000_000

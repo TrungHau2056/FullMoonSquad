@@ -105,6 +105,7 @@ def test_demo_ord_00219_00220_mapping_counts_money_once(run):
     assert b["received_vnd"] == 178_000 and a["received_vnd"] == 0
     assert {"PAY-000216", "TXN-000214", "STL-00133-001"} <= set(b["evidence_refs"])
     assert [tuple(m) for m in a["extra"]["mapping"]] == [("PAY-000216", "ORD-00219", "ORD-00220")]
+    assert [[x["amount_vnd"] for x in recommended_actions(f)] for f in (a, b)] == [[178_000], [178_000]]
 
 
 # ------------------------------------------------------------------ hai góc nhìn merchant (UC-5, UC-6)

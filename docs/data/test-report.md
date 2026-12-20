@@ -24,7 +24,7 @@ Ngày chạy: 20/12/2026. Dữ liệu: bộ của BTC, chốt ngày 02/12/2026, 
 | ORD-00373 | Khách bị trừ tiền hai lần | Hoàn khách 931.000 ₫, sửa sổ 922.807 ₫ | Tiền về 15/09/2026 |
 | ORD-00219 | Gắn nhầm mã với ORD-00220 | Sửa liên kết 178.000 ₫, không thu thêm của khách | – |
 
-ORD-00219 là đơn tại quầy nên không hiện trên web, vì bản demo chỉ tính đơn sàn và đơn web. Đơn này vẫn nằm trong bộ test.
+Cả bốn đơn đều mở được trên web. Bản demo chỉ tính đơn sàn và đơn web; riêng ORD-00219 là đơn tại quầy nhưng vẫn hiện, ở shop Tạp Hóa Cây Xoài (MCH-015).
 
 ## 3. So sánh hai model
 
