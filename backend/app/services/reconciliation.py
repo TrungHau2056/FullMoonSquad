@@ -6,11 +6,14 @@ Chạy theo merchant nên song song hóa được (merchant_id là khóa phân v
 """
 from __future__ import annotations
 
-from datetime import date
+import hashlib
+import json
+from datetime import date, datetime
 
 from .. import config, db
 from .. import events as ev
 from .. import repository as repo
+from ..audit.log import VN_TZ
 from ..rules import calendar as cal
 from ..rules.channels import recommend
 from ..rules.evaluate import evaluate_merchant
@@ -21,7 +24,8 @@ def merchant_ids(conn) -> list[str]:
     return [r[0] for r in conn.execute("SELECT merchant_id FROM merchants ORDER BY merchant_id")]
 
 
-def reconcile_merchant(conn, bus: ev.EventBus, merchant_id: str, cutoff: date = cal.CUTOFF_DATE) -> dict:
+def reconcile_merchant(conn, merchant_id: str, cutoff: date = cal.CUTOFF_DATE) -> list[ev.Event]:
+    """Tính và lưu kết quả của một merchant. Trả về các sự kiện để phát vào nhật ký."""
     scope = db.MerchantScope(conn, merchant_id)
     data = scope.load_all()
     result = evaluate_merchant(data, cutoff)
@@ -36,17 +40,19 @@ def reconcile_merchant(conn, bus: ev.EventBus, merchant_id: str, cutoff: date = 
     analysis = dict(merchant=merchant, summary=merchant_summary(findings, result["non_revenue"], result["batch_checks"]),
                     channels=channels, recommendation=recommend(merchant, channels),
                     batch_checks=result["batch_checks"], cutoff_date=cutoff.isoformat(), rule_version=config.RULE_VERSION)
-    with db.transaction(conn):  # kết quả và nhật ký của một merchant vào kho cùng lúc
+    with db.transaction(conn):
         repo.save_findings(conn, findings)
         repo.save_analysis(conn, merchant_id, analysis)
-        bus.publish_many([
-            (ev.FINDING_GENERATED, "system:rule-engine", merchant_id, f["finding_id"],
+    return [(ev.FINDING_GENERATED, "system:rule-engine", merchant_id, f["finding_id"],
              dict(finding_id=f["finding_id"], order_id=f["order_id"], code=f["root_cause_code"],
                   exposure_vnd=f["open_exposure_vnd"], priority=f["priority"], rule_version=f["rule_version"],
-                  classifier=f["classifier"], source_refs=f["evidence_refs"])) for f in findings])
-    return analysis
+                  classifier=f["classifier"], source_refs=f["evidence_refs"])) for f in findings]
 
 
-def reconcile_all(conn, bus: ev.EventBus) -> dict[str, dict]:
-    with db.transaction(conn):
-        return {m: reconcile_merchant(conn, bus, m) for m in merchant_ids(conn)}
+def reconcile_all(conn, bus: ev.EventBus) -> None:
+    """Tính lại mọi merchant. Nhật ký chỉ nhận một lần cho mỗi bộ kết quả: khởi động lại mà số không đổi thì không ghi thêm."""
+    with db.transaction(conn):  # kết quả và nhật ký vào kho cùng lúc
+        events = [e for m in merchant_ids(conn) for e in reconcile_merchant(conn, m)]
+        digest = hashlib.sha256(json.dumps(events, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+        if repo.first_time(conn, f"findings:{digest}", datetime.now(VN_TZ).isoformat(timespec="seconds")):
+            bus.publish_many(events)

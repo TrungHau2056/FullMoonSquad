@@ -194,6 +194,8 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | 422 | `reason_required`, `reference_required` | Từ chối / yêu cầu bổ sung / xóa nợ thiếu lý do; ghi "đã làm" thiếu mã tham chiếu |
 | 422 | `ai_draft_unavailable` | Nội dung AI không qua kiểm tra (kèm `ai_run_id`, `ai_status`) |
 | 422 | `idempotency_key_reused` | Khóa đã dùng cho nội dung khác |
+| 409 | `idempotency_in_progress` | Yêu cầu trước cùng khóa còn đang chạy; có `Retry-After` |
+| 422 | `refund_over_limit`, `refund_amount_required` | Hoàn nhiều hơn số khách đã trả còn lại, hoặc số tiền bằng 0 |
 | 422 | `bad_request` | Chế độ mô phỏng không hợp lệ |
 | 429 | `rate_limited` | Gọi AI quá 20 lần / 60 giây (kèm `Retry-After`) |
 | 429 | `daily_limit` | Hết lượt hỏi đáp trong ngày (kèm `Retry-After`, `usage.resets_at`) |

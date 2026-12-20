@@ -96,11 +96,6 @@ class ChatService:
         reads = src.enabled(principal.role)
         if not reads:
             raise ChatError(503, "chat_disabled", "Chatbot đang tắt.")
-        quota = usage(self.conn, principal.user_id)
-        if not quota["remaining"]:
-            wait = datetime.fromisoformat(quota["resets_at"]) - datetime.now(VN_TZ)
-            raise ChatError(429, "daily_limit", "Bạn đã dùng hết lượt hỏi hôm nay.",
-                            {"Retry-After": str(max(1, int(wait.total_seconds())))}, usage=quota)
         start = perf_counter()
         turn = dict(turn_id=f"CHT-{uuid.uuid4().hex[:10]}", conversation_id=conversation_id or f"CNV-{uuid.uuid4().hex[:10]}",
                     user_id=principal.user_id, merchant_id=principal.merchant_id, order_id=order_id,
@@ -108,7 +103,12 @@ class ChatService:
                     created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"), prompt_version=PROMPT_VERSION, calls=[])
         history = repo.chat_history(self.conn, principal.user_id, principal.merchant_id, conversation_id,
                                     HISTORY_TURNS) if conversation_id else []
-        with db.transaction(self.conn):  # giữ lượt trước khi gọi AI: gửi nhiều câu cùng lúc cũng không vượt hạn mức
+        with db.transaction(self.conn):  # đếm và giữ lượt trước khi gọi AI: gửi nhiều câu cùng lúc cũng không vượt hạn mức
+            quota = usage(self.conn, principal.user_id)
+            if not quota["remaining"]:
+                wait = datetime.fromisoformat(quota["resets_at"]) - datetime.now(VN_TZ)
+                raise ChatError(429, "daily_limit", "Bạn đã dùng hết lượt hỏi hôm nay.",
+                                {"Retry-After": str(max(1, int(wait.total_seconds())))}, usage=quota)
             repo.save_chat_turn(self.conn, turn)
         if emit:
             emit("status", dict(label="Đang đọc câu hỏi"))

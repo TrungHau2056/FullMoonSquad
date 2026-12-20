@@ -73,7 +73,7 @@ def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
 
     Không bọc lời gọi AI (giữ quyền ghi quá lâu) và không bọc đoạn ghi ACCESS_DENIED rồi ném lỗi (sẽ mất dòng nhật ký).
     """
-    if isinstance(conn, Store):
+    if hasattr(conn, "transaction"):
         with conn.transaction():
             yield conn
         return

@@ -111,7 +111,9 @@ class PartnerInbox:
     def _once(self, partner: str, key: str, kind: str, mid: str | None, order: str | None, amount: int, outcome: str,
               effect=None) -> str:
         with db.transaction(self.conn):
-            n = self.conn.execute("INSERT OR IGNORE INTO partner_events VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            n = self.conn.execute("INSERT INTO partner_events (partner, event_key, kind, merchant_id, order_id, amount_vnd, "
+                                  "outcome, received_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
+                                  "ON CONFLICT (partner, event_key) DO NOTHING",
                                   (partner, key, kind, mid, order, amount, outcome, now())).rowcount
             if not n:
                 return "duplicate"
@@ -152,4 +154,4 @@ class PartnerInbox:
 
 def events_of(conn, merchant_id: str, limit: int = 20) -> list[dict]:
     return db.rows(conn, "SELECT partner, kind, order_id, amount_vnd, outcome, received_at FROM partner_events "
-                         "WHERE merchant_id = ? ORDER BY rowid DESC LIMIT ?", (merchant_id, limit))
+                         "WHERE merchant_id = ? ORDER BY seq DESC LIMIT ?", (merchant_id, limit))

@@ -63,14 +63,14 @@ def grant(conn, bus: ev.EventBus, merchant_id: str, purpose: str, scope: str, ac
 def revoke(conn, bus: ev.EventBus, merchant_id: str, consent_id: str, actor: Actor) -> dict:
     if actor.role != "owner":
         raise DomainError("role_forbidden", "Chỉ chủ merchant được thu hồi consent.", 403)
-    c = next((x for x in repo.consents(conn, merchant_id) if x["consent_id"] == consent_id), None)
-    if not c:
-        raise DomainError("not_found", "Không có consent này trong merchant của phiên.", 404)
-    if c.get("revoked_at"):
-        # Giữ nguyên thời điểm thu hồi đầu tiên; không ghi đè bản ghi consent.
-        raise DomainError("wrong_state", "Consent này đã bị thu hồi trước đó.", 409)
-    c["revoked_at"] = _now().isoformat(timespec="seconds")
     with db.transaction(conn):
+        c = next((x for x in repo.consents(conn, merchant_id) if x["consent_id"] == consent_id), None)
+        if not c:
+            raise DomainError("not_found", "Không có consent này trong merchant của phiên.", 404)
+        if c.get("revoked_at"):
+            # Giữ nguyên thời điểm thu hồi đầu tiên; không ghi đè bản ghi consent.
+            raise DomainError("wrong_state", "Consent này đã bị thu hồi trước đó.", 409)
+        c["revoked_at"] = _now().isoformat(timespec="seconds")
         repo.save_consent(conn, c)
         bus.publish(ev.CONSENT_RECORDED, actor=actor.user_id, merchant_id=merchant_id, subject_id=consent_id,
                     payload=dict(purpose=c["purpose"], state="revoked"))

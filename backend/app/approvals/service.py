@@ -12,6 +12,7 @@ from .. import events as ev
 from .. import repository as repo
 from ..audit.log import VN_TZ
 from ..ingest.pii import redact
+from ..rules.context import REFUND_DONE
 from ..rules.routing import ACTION_LABELS, MANUAL_TYPES, recommended_actions, required_approvals
 from . import fsm
 from .fsm import Actor, DomainError
@@ -134,10 +135,10 @@ class ApprovalService:
             if atype not in MANUAL_TYPES:
                 raise DomainError("bad_request", f"Không lập tay được loại hành động {atype}.", 422)
             rec = next((r for r in recs if r["action_type"] == atype), None) or dict(action_type=atype, owner=f.get("owner"))
-            rec = rec | dict(amount_vnd=int(manual["amount_vnd"]))
-            self._no_duplicate(f, atype)
-            a = self._base(f, rec, "manual", actor.user_id, _stamp(actor))
-            a["draft"] = dict(text=redact(manual.get("text") or ""), evidence_refs=a["evidence_refs"], written_by="human")
+            rec = {k: v for k, v in rec.items() if k != "amount_vnd"} | dict(amount_vnd=int(manual["amount_vnd"]))
+            run, source, maker, info = None, "manual", actor.user_id, _stamp(actor)
+            content = dict(draft=dict(text=redact(manual.get("text") or ""), evidence_refs=list(f["evidence_refs"]),
+                                      written_by="human"))
         else:
             if not recs:
                 raise DomainError("no_recommendation", "Rule chưa có hành động đề xuất cho ca này; hãy lập tay.", 409)
@@ -158,21 +159,43 @@ class ApprovalService:
             if run["status"] != "VALID":
                 return dict(action=None, ai_run=run, investigation=inv, finding_status=status,
                             message="Chưa có bản nháp AI. Kết quả rule giữ nguyên; thử lại hoặc tự viết hành động.")
-            a = self._base(f, rec | dict(action_id=candidate["action_id"]), "ai", "agent:advisor",
-                           dict(user_id="agent:advisor", name="Agent Advisor", role="agent", at=now(),
-                                requested_by=actor.user_id))
             out = run["output"]
-            a["draft"] = dict(text=out["text"], kind=out["kind"], evidence_refs=out["evidence_refs"],
-                              assumptions=out.get("assumptions", []), written_by="ai",
-                              suggested_cause=((inv or {}).get("output") or {}).get("root_cause_code"))
-            a["ai_run_id"] = run["run_id"]
+            rec, source, maker = candidate, "ai", "agent:advisor"
+            info = dict(user_id="agent:advisor", name="Agent Advisor", role="agent", at=now(), requested_by=actor.user_id)
+            content = dict(ai_run_id=run["run_id"], draft=dict(
+                text=out["text"], kind=out["kind"], evidence_refs=out["evidence_refs"],
+                assumptions=out.get("assumptions", []), written_by="ai",
+                suggested_cause=((inv or {}).get("output") or {}).get("root_cause_code")))
         with db.transaction(self.conn):
+            # Kiểm ngay lúc ghi: AI viết mất vài giây, trong lúc đó người khác có thể đã lập hành động cùng loại.
+            self._no_duplicate(f, rec["action_type"])
+            if rec["action_type"] == "REFUND":
+                self._check_refund(f, int(rec["amount_vnd"]))
+            a = self._base(f, rec, source, maker, info) | content
             self._save(a, a["maker"], None, "draft")
             self.bus.publish(ev.APPROVAL_REQUESTED, actor=a["maker"], merchant_id=merchant_id, subject_id=a["action_id"],
                              payload=dict(action_id=a["action_id"], maker=a["maker"], amount_vnd=a["amount_vnd"],
                                           required_approvals=a["required_approvals"], reason=a["label"],
                                           source=a["source"]))
-        return dict(action=a, ai_run=None if manual is not None else run, finding_status=status, message=None)
+        return dict(action=a, ai_run=run, finding_status=status, message=None)
+
+    def _check_refund(self, f: dict, amount: int) -> None:
+        """Không hoàn quá số khách đã trả cho đơn, trừ phần đã hoàn và phần đang chờ hoàn ở đề xuất khác."""
+        scope = db.MerchantScope(self.conn, f["merchant_id"])
+        paid = sum(int(p["amount_vnd"] or 0) for p in scope.table("payments", order_id=f["order_id"])
+                   if p["status"] in ("CAPTURED", "PARTIAL"))
+        paid += sum(int(x["cod_amount_vnd"] or 0) for x in scope.table("cod_shipments", order_id=f["order_id"])
+                    if x["cod_collected"] == "Y")
+        done = sum(int(r["amount_vnd"] or 0) for r in scope.table("refunds", order_id=f["order_id"])
+                   if (r["status"] or "").upper() in REFUND_DONE)
+        others = sum(x["amount_vnd"] for x in repo.actions(self.conn, f["merchant_id"], f["order_id"])
+                     if x["action_type"] == "REFUND" and x["status"] not in (fsm.REJECTED, fsm.CANCELLED))
+        left = max(0, paid - done - others)
+        if not 0 < amount <= left:
+            raise DomainError("refund_over_limit" if amount > 0 else "refund_amount_required",
+                              f"Đơn này chỉ còn hoàn được tối đa {left:,} ₫: khách đã trả {paid:,} ₫, đã hoàn hoặc đang "
+                              f"chờ hoàn {done + others:,} ₫.".replace(",", ".") if amount > 0
+                              else "Số tiền hoàn phải lớn hơn 0.", 422)
 
     def _no_duplicate(self, f: dict, atype: str) -> None:
         dup = self._live_same_type(f["merchant_id"], f["order_id"], atype)
@@ -181,13 +204,24 @@ class ApprovalService:
 
     # ------------------------------------------------------------ sơ đồ 4: duyệt
     def decide(self, merchant_id: str, action_id: str, actor: Actor, decision: str, comment: str = "") -> dict:
-        a = self.get(merchant_id, action_id)
-        try:
-            lv = fsm.guard_decision(a, actor, decision)
-        except DomainError as e:
+        """Đọc trạng thái, kiểm quyền và ghi nằm chung một giao dịch: hai người bấm cùng lúc thì người sau thấy kết quả
+        của người trước và bị từ chối (wrong_state)."""
+        denied = None
+        with db.transaction(self.conn):
+            a = self.get(merchant_id, action_id)
+            try:
+                lv = fsm.guard_decision(a, actor, decision)
+            except DomainError as e:
+                denied = e
+            else:
+                self._apply_decision(a, actor, lv, decision, comment)
+        if denied:  # ghi ngoài giao dịch, vì lỗi ném ra trong giao dịch sẽ xóa luôn dòng nhật ký này
             self.bus.publish(ev.ACCESS_DENIED, actor=actor.user_id, merchant_id=merchant_id, subject_id=action_id,
-                             payload=dict(reason=e.code, decision=decision, status=a["status"], role=actor.role))
-            raise
+                             payload=dict(reason=denied.code, decision=decision, status=a["status"], role=actor.role))
+            raise denied
+        return self.view(a, actor)
+
+    def _apply_decision(self, a: dict, actor: Actor, lv: int, decision: str, comment: str) -> None:
         if decision in ("reject", "request_info") and not (comment or "").strip():
             raise DomainError("reason_required", "Từ chối hoặc yêu cầu bổ sung phải có lý do.", 422)
         before = a["status"]
@@ -206,13 +240,12 @@ class ApprovalService:
         else:  # request_info: quay về người lập, các lượt duyệt đã có bị xóa
             a["info_requests"].append(stamp)
             a["status"], a["approval_1"], a["approval_2"] = fsm.PROPOSED, None, None
-        with db.transaction(self.conn):  # quyết định, trạng thái mới và nhật ký: xong cả hoặc không có gì
-            self.bus.publish(ev.APPROVAL_COMPLETED, actor=actor.user_id, merchant_id=merchant_id, subject_id=action_id,
-                             payload=dict(decision=decision, level=lv, approver=actor.user_id, comment=stamp["comment"]))
-            self._save(a, actor.user_id, before, decision)
-            if a["action_type"] == "WRITE_OFF" and a["status"] == fsm.APPROVED:
-                self._close_write_off(a, actor)
-        return self.view(a, actor)
+        self.bus.publish(ev.APPROVAL_COMPLETED, actor=actor.user_id, merchant_id=a["merchant_id"],
+                         subject_id=a["action_id"],
+                         payload=dict(decision=decision, level=lv, approver=actor.user_id, comment=stamp["comment"]))
+        self._save(a, actor.user_id, before, decision)
+        if a["action_type"] == "WRITE_OFF" and a["status"] == fsm.APPROVED:
+            self._close_write_off(a, actor)
 
     def _recheck(self, a: dict) -> dict | None:
         """Kiểm lại bằng rule sau lượt duyệt cuối. Trả về lý do hủy, hoặc None nếu vẫn cần làm."""
@@ -232,6 +265,11 @@ class ApprovalService:
     # ------------------------------------------------------------ sơ đồ 5: làm ngoài app, theo dõi, đóng
     def outcome(self, merchant_id: str, action_id: str, actor: Actor, kind: str, *, note: str = "",
                 external_ref: str = "", reply: str | None = None) -> dict:
+        with db.transaction(self.conn):  # đọc trạng thái và ghi chung một giao dịch, như decide()
+            return self._outcome(merchant_id, action_id, actor, kind, note, external_ref, reply)
+
+    def _outcome(self, merchant_id: str, action_id: str, actor: Actor, kind: str, note: str, external_ref: str,
+                 reply: str | None) -> dict:
         a = self.get(merchant_id, action_id)
         fsm.guard_outcome(a, actor, kind)
         before = a["status"]
@@ -240,15 +278,13 @@ class ApprovalService:
                 raise DomainError("reference_required", "Nhập mã tham chiếu của việc đã làm ngoài app.", 422)
             a["outcome"] = _stamp(actor, note) | dict(external_ref=redact(external_ref.strip()))
             a["status"] = fsm.COMPLETED_EXTERNALLY
-            with db.transaction(self.conn):
-                self._save(a, actor.user_id, before, "executed")
-                self.track(a, actor.user_id)
+            self._save(a, actor.user_id, before, "executed")
+            self.track(a, actor.user_id)
         elif kind == "partner_reply":
             # Phản hồi của đối tác chỉ được ghi lại: không tự đóng ca (sơ đồ 5).
             a["replies"].append(_stamp(actor, note) | dict(reply=reply or "pending"))
-            with db.transaction(self.conn):
-                self._save(a, actor.user_id, before, "partner_reply")
-                self.track(a, actor.user_id)
+            self._save(a, actor.user_id, before, "partner_reply")
+            self.track(a, actor.user_id)
         else:  # write_off: lập hành động xóa nợ cho phần chưa thu, cần 2 người duyệt
             if not note.strip():
                 raise DomainError("reason_required", "Đề xuất xóa nợ phải có lý do.", 422)
@@ -263,12 +299,11 @@ class ApprovalService:
                            actor.user_id, _stamp(actor, note))
             w["write_off_for"] = a["action_id"]
             w["draft"] = dict(text=redact(note), evidence_refs=w["evidence_refs"], written_by="human")
-            with db.transaction(self.conn):
-                self._save(w, actor.user_id, None, "draft")
-                self.bus.publish(ev.APPROVAL_REQUESTED, actor=actor.user_id, merchant_id=merchant_id,
-                                 subject_id=w["action_id"],
-                                 payload=dict(action_id=w["action_id"], maker=actor.user_id, amount_vnd=remaining,
-                                              required_approvals=2, reason=w["label"], source="manual"))
+            self._save(w, actor.user_id, None, "draft")
+            self.bus.publish(ev.APPROVAL_REQUESTED, actor=actor.user_id, merchant_id=merchant_id,
+                             subject_id=w["action_id"],
+                             payload=dict(action_id=w["action_id"], maker=actor.user_id, amount_vnd=remaining,
+                                          required_approvals=2, reason=w["label"], source="manual"))
             return dict(action=self.view(a, actor), write_off=self.view(w, actor))
         return dict(action=self.view(a, actor), write_off=None)
 

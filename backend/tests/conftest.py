@@ -9,10 +9,27 @@ import pytest
 os.environ.setdefault("VAR_DIR", tempfile.mkdtemp(prefix="fms-test-"))
 os.environ.setdefault("DEMO_MODE", "1")
 os.environ["PARTNER_SIM"] = "1"
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "")  # không bao giờ đụng kho thật khai trong .env
 os.environ["LLM_PROVIDER"] = "mock"  # test không bao giờ gọi AI thật, kể cả khi .env đặt khác
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from fastapi.testclient import TestClient  # noqa: E402
+
+if PG := os.environ["DATABASE_URL"]:
+    # Chạy bộ kiểm thử trên Postgres: chỉ nhận máy cục bộ, vì kho sẽ bị xóa sạch trước khi chạy.
+    import psycopg
+    if psycopg.conninfo.conninfo_to_dict(PG).get("host") not in ("127.0.0.1", "localhost"):
+        raise SystemExit("TEST_DATABASE_URL phải là Postgres trên máy này")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _clean_postgres():
+    if PG:
+        with psycopg.connect(PG, autocommit=True) as c:
+            c.execute("DROP SCHEMA IF EXISTS fms CASCADE")
+            c.execute("DROP DATABASE IF EXISTS fms_race")  # kho riêng cho test_concurrency, được xóa giữa các test
+            c.execute("CREATE DATABASE fms_race")
+
 
 from app.api.main import app  # noqa: E402
 

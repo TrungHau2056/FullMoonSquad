@@ -25,6 +25,9 @@ VAR_DIR = Path(os.environ.get("VAR_DIR", ROOT / "var"))
 STORE_DB = VAR_DIR / "store.db"
 VAULT_DB = VAR_DIR / "vault.db"
 
+# Postgres (Supabase) giữ phần trạng thái: đề xuất, lượt duyệt, consent, hỏi đáp, nhật ký. Để trống thì nằm chung SQLite.
+DATABASE_URL = os.environ.get("DATABASE_URL", "").strip()
+
 RULE_VERSION = "rules-2026.12.18"  # thêm luật cho dataset BTC (adapters/official.py)
 # DEMO_MODE bật các nút mô phỏng lỗi (AI trả số sai, sửa audit log) để quay video.
 DEMO_MODE = os.environ.get("DEMO_MODE", "1") == "1"

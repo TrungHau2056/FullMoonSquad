@@ -1,6 +1,6 @@
 """Audit log chỉ ghi thêm, có chuỗi băm.
 
-- Trigger SQLite chặn UPDATE/DELETE.
+- Trigger chặn UPDATE/DELETE (bản Postgres ở adapters/postgres.py).
 - Mỗi dòng chứa hash của dòng trước; sửa một dòng (kể cả khi vượt trigger) là verify() phát hiện.
 - Không ghi PII: payload chỉ chứa mã bản ghi, số tiền, tên trường.
 """
@@ -40,7 +40,8 @@ BEGIN SELECT RAISE(ABORT, 'audit_log chỉ cho ghi thêm'); END;
 
 
 def init(conn: sqlite3.Connection) -> None:
-    conn.executescript(SCHEMA)
+    if not hasattr(conn, "state"):
+        conn.executescript(SCHEMA)
 
 
 def _digest(prev: str, ts: str, event_type: str, actor: str, merchant_id, subject_id, payload: str) -> str:

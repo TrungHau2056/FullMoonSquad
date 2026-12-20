@@ -328,6 +328,7 @@ async def system():
                 data_label="Fixture tự dựng (chưa phải dataset của đề)" if config.DATA_DIR.name == "fixture" else "Dataset",
                 cutoff_date=cal.CUTOFF_DATE.isoformat(), currency="VND", timezone="+07:00",
                 ingest=c.ingest_report,
+                state_store="postgres" if hasattr(c.conn, "state") else "sqlite",
                 ingest_issues=db.rows(c.conn, "SELECT code, source_table, COUNT(*) AS rows FROM ingest_issues "
                                                "GROUP BY code, source_table ORDER BY code, source_table"),
                 llm=c.gateway.provider_info, fault_modes=FAULT_MODES,
@@ -519,7 +520,7 @@ async def get_finding(finding_id: FindingId, request: Request, authorization=Dep
 
 @r.post("/findings/{finding_id}/draft", status_code=201, **doc(CASE, "Lập đề xuất xử lý (AI viết hoặc tự viết)", {
     404: NOT_FOUND, 409: "Không lập được: `no_action_needed`, `duplicate_action`, `no_recommendation`",
-    422: "Sai định dạng (`invalid_input`), AI trượt kiểm tra (`ai_draft_unavailable`), dùng lại khóa (`idempotency_key_reused`)",
+    422: "Sai định dạng (`invalid_input`), AI trượt kiểm tra (`ai_draft_unavailable`), hoàn quá số khách đã trả (`refund_over_limit`), dùng lại khóa (`idempotency_key_reused`)",
     429: RATE_LIMITED, 503: "Không gọi được model (`ai_draft_unavailable`)"}, idempotency=True))
 async def draft(finding_id: FindingId, body: DraftIn, request: Request, authorization=Depends(bearer),
                 xm=Depends(x_merchant)):
@@ -728,11 +729,13 @@ def _demo_only():
         raise ProblemError(404, "not_found", "Không có đường dẫn này.")
 
 
-@r.post("/demo/audit/tamper", **doc(DEMO, "Giả lập sửa trộm nhật ký", {404: "Đang tắt `DEMO_MODE` (`not_found`)", 409: "Chưa có sự kiện nào (`empty`)"}))
+@r.post("/demo/audit/tamper", **doc(DEMO, "Giả lập sửa trộm nhật ký", {404: "Đang tắt `DEMO_MODE` (`not_found`)", 409: "Chưa có sự kiện nào (`empty`), hoặc nhật ký đang lưu lâu dài (`persistent_audit`)"}))
 async def tamper(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "audit", x_merchant=xm)
     _demo_only()
     c = C()
+    if hasattr(c.conn, "state"):  # kho dùng chung và lưu lâu dài: sửa một dòng là hỏng chuỗi của mọi người, mãi mãi
+        raise ProblemError(409, "persistent_audit", "Nhật ký đang lưu lâu dài nên không giả lập sửa trộm ở đây. Chạy thử trên máy.")
     ev_ = audit.events(c.conn, p.merchant_id, limit=1000)
     if not ev_:
         raise ProblemError(409, "empty", "Chưa có sự kiện.")

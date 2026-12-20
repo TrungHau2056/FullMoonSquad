@@ -1,5 +1,6 @@
 """Bảo vệ người dùng bắt buộc (đề 6.4) và kiểm soát trong docs/project-context.md mục 10, 12."""
 import json
+from app import config
 
 from app.ingest.pii import find_pii
 
@@ -141,6 +142,11 @@ def test_validator_blocks_bad_outputs(client, login):
 
 
 def test_audit_chain_detects_tamper(client, login):
+    if config.DATABASE_URL:  # kho lưu lâu dài: không cho giả lập sửa trộm
+        h = login("u-018-owner")
+        assert client.post("/api/v1/demo/audit/tamper", headers=h).json()["code"] == "persistent_audit"
+        assert client.get("/api/v1/audit/verify", headers=h).json()["ok"]
+        return
     h = login("u-015-owner")
     assert client.get("/api/v1/audit/verify", headers=h).json()["ok"]
     r = client.post("/api/v1/demo/audit/tamper", headers=h).json()

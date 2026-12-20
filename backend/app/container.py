@@ -3,6 +3,7 @@
 Đổi nguồn dữ liệu, LLM hay đối tác chỉ sửa biến môi trường hoặc file này:
   DATA_SOURCE=csv      DATA_DIR=data/fixture
   LLM_PROVIDER=mock
+  DATABASE_URL=postgresql://...   (bỏ trống: SQLite)
 """
 from __future__ import annotations
 
@@ -48,6 +49,9 @@ def build(reset: bool = True) -> Container:
     report = source.ingest()
 
     conn = db.connect()
+    if config.DATABASE_URL:
+        from .adapters.postgres import PgState, SplitStore  # chỉ cần thư viện Postgres khi có dùng
+        conn = SplitStore(conn, PgState(config.DATABASE_URL))
     repo.init(conn)
     audit.init(conn)
     bus = ev.EventBus()
