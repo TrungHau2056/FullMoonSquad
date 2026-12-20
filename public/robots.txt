@@ -1,0 +1,4 @@
+# Giữ thư mục này: có nó thì Vercel chỉ phục vụ file trong public/, không phục vụ code và dataset.
+User-agent: *
+Disallow: /api/
+Disallow: /demo
