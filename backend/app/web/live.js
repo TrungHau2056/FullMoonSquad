@@ -229,6 +229,9 @@
     commit(() => {}, async () => { await api(bridge.post(uid("acc"), `/findings/${o.id}/draft`, { action_type: a.type })); return "Đã soạn tin. Kiểm tra trước khi duyệt."; });
   });
 
+  /* app.css còn một luật cũ cho .cg (lưới hai cột) đè lên bảng hiệu quả kênh, làm các dòng xếp lệch nhau */
+  document.head.insertAdjacentHTML("beforeend", "<style>.dash .cg{display:block}</style>");
+
   window.askBox = () => ""; // trang đơn dùng chung trợ lý AI ở góc màn hình
   window.botPanel = () => { if (!document.getElementById("bot")) { const el = document.createElement("div"); el.id = "bot"; el.hidden = true; document.body.appendChild(el); } const el = document.getElementById("bot"); el.hidden = true; el.innerHTML = ""; };
 
