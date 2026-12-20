@@ -145,3 +145,11 @@ def test_server_answers_others_while_the_ai_is_writing(client, shop, monkeypatch
         go_on.set()
         t.join(10)
     assert got[0].status_code == 409 and got[0].json()["code"] == "duplicate_action"
+
+
+def test_system_tells_the_ui_when_servers_do_not_share_state(client, monkeypatch):
+    from app import config
+    from app.api.main import C
+    assert client.get(f"{API}/system").json()["state_shared"] is True
+    monkeypatch.setattr(config, "MULTI_SERVER", True)
+    assert client.get(f"{API}/system").json()["state_shared"] is hasattr(C().conn, "state")  # chỉ Postgres là dùng chung

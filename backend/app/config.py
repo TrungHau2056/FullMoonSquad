@@ -32,6 +32,7 @@ RULE_VERSION = "rules-2026.12.20"  # thêm luật cho dataset BTC (adapters/offi
 # DEMO_MODE bật các nút mô phỏng lỗi (AI trả số sai, sửa audit log) để quay video.
 DEMO_MODE = os.environ.get("DEMO_MODE", "1") == "1"
 # PARTNER_SIM bật webhook đối tác và phần đóng vai đối tác. Mặc định tắt; trên Vercel luôn tắt.
+MULTI_SERVER = bool(os.environ.get("VERCEL"))  # Vercel chạy nhiều máy chủ, mỗi máy một ổ đĩa tạm riêng
 PARTNER_SIM = os.environ.get("PARTNER_SIM") == "1" and not os.environ.get("VERCEL")
 # Khóa token hóa PII. Production: lấy từ kho bí mật, không để trong code.
 PII_TOKEN_KEY = os.environ.get("PII_TOKEN_KEY", "dev-only-not-a-secret").encode()

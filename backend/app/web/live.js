@@ -4,6 +4,21 @@
 "use strict";
 (() => {
   const bridge = window.API_BRIDGE, EMPTY = { actions: [], log: [] };
+
+  /* app.css còn một luật cũ cho .cg (lưới hai cột) đè lên bảng hiệu quả kênh, làm các dòng xếp lệch nhau */
+  document.head.insertAdjacentHTML("beforeend", "<style>.dash .cg{display:block}</style>");
+
+  window.askBox = () => ""; // trang đơn dùng chung trợ lý AI ở góc màn hình
+  window.botPanel = () => { if (!document.getElementById("bot")) { const el = document.createElement("div"); el.id = "bot"; el.hidden = true; document.body.appendChild(el); } const el = document.getElementById("bot"); el.hidden = true; el.innerHTML = ""; };
+
+  /* Chưa có database chung thì mỗi lượt gọi có thể rơi vào một máy chủ khác, việc vừa duyệt sẽ biến mất.
+     Khi đó để app.js tự xử lý trong trình duyệt như bản mẫu và báo cho người dùng biết. */
+  if (bridge.system && bridge.system.state_shared === false) {
+    render(true);
+    toast("Chưa nối database: thao tác duyệt chỉ lưu tạm trong trình duyệt này.");
+    return;
+  }
+
   const store = {}; // shop → dữ liệu lần đọc gần nhất
   const uid = (role, shop = S.shop) => `u-${shop.slice(4)}-${{ own: "owner", mgr: "appr2" }[role] || "acct"}`;
   const ROLE = { accountant: "acc", owner: "own", approver2: "mgr" };
@@ -229,11 +244,6 @@
     commit(() => {}, async () => { await api(bridge.post(uid("acc"), `/findings/${o.id}/draft`, { action_type: a.type })); return "Đã soạn tin. Kiểm tra trước khi duyệt."; });
   });
 
-  /* app.css còn một luật cũ cho .cg (lưới hai cột) đè lên bảng hiệu quả kênh, làm các dòng xếp lệch nhau */
-  document.head.insertAdjacentHTML("beforeend", "<style>.dash .cg{display:block}</style>");
-
-  window.askBox = () => ""; // trang đơn dùng chung trợ lý AI ở góc màn hình
-  window.botPanel = () => { if (!document.getElementById("bot")) { const el = document.createElement("div"); el.id = "bot"; el.hidden = true; document.body.appendChild(el); } const el = document.getElementById("bot"); el.hidden = true; el.innerHTML = ""; };
 
   const render0 = render;
   window.render = keep => {
