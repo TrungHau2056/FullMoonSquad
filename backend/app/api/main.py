@@ -7,35 +7,45 @@ from __future__ import annotations
 
 import asyncio
 import csv
+import logging
 import threading
+from time import perf_counter
 from pathlib import Path
 from contextlib import asynccontextmanager
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, FastAPI, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, Path as PathParam, Query, Request, Security
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, Response
-from pydantic import AliasChoices, BaseModel, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import config, container, db
 from .. import events as ev
 from .. import repository as repo
 from .. import scenarios as scenarios_svc
+from .. import telemetry
 from ..adapters.llm.faulty import MODES as FAULT_MODES
 from ..agents.specs import AGENTS
 from ..approvals import consent as consent_svc
 from ..approvals.fsm import DomainError, PENDING_APPROVAL
 from ..approvals.service import finding_status
 from ..audit import log as audit
+from ..chat import service as chat_svc
+from ..chat import sources as chat_sources
+from ..ingest.pii import EMAIL_RE, PHONE_RE
 from ..rules import calendar as cal
 from ..rules.channels import recommend
 from ..rules.evaluate import evaluate_merchant
 from ..rules.metrics import by_channel, merchant_summary, sort_queue
 from ..rules.routing import PRIORITY_ORDER
-from .http import ProblemError, idempotent, paginate, problem, request_id
-from .security import ROLE_LABELS, USERS, Gate, Principal, Sessions, bearer, x_merchant
+from ..services.trace import order_trace
+from .openapi import (AI, APPROVAL, BAD_CURSOR, CASE, CHANNEL, CHAT_DOWN, CHAT_LIMITED, DEMO, DESCRIPTION, IMPORT, NEED_MERCHANT, NOT_FOUND,
+                      PARTNER_TAG, RATE_LIMITED, SESSION, TAGS, TRACE, add_problem_schema, doc)
+from .http import ProblemError, cursor_seq, idempotent, paginate, problem, request_id
+from . import sse
+from .security import ROLE_LABELS, USERS, Gate, Principal, Sessions, bearer, bearer_scheme, x_merchant
 
 PREFIX = "/api/v1"
 STATE: dict = {}
@@ -48,7 +58,14 @@ def _ensure_state() -> None:
     """Dựng container một lần. Chạy từ lifespan, hoặc ở request đầu tiên khi nền tảng (Vercel) không gọi lifespan."""
     with _INIT:
         if "gate" not in STATE:
-            c = container.build(reset=True)
+            start = perf_counter()
+            try:
+                c = container.build(reset=True)
+            except Exception as e:
+                telemetry.log("startup_failed", logging.ERROR, error=type(e).__name__, where=telemetry.where(e))
+                raise
+            telemetry.log("startup", duration_ms=telemetry.ms_since(start),
+                          findings=c.conn.execute("SELECT COUNT(*) FROM findings").fetchone()[0], rule_version=config.RULE_VERSION, **c.gateway.provider_info)
             STATE["c"] = c
             STATE["gate"] = Gate(Sessions(), c)
 
@@ -62,7 +79,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Full Moon Squad – Revenue Assurance Agent API", version="1.0.0", lifespan=lifespan,
-              docs_url=f"{PREFIX}/docs", openapi_url=f"{PREFIX}/openapi.json", redoc_url=None)
+              docs_url=f"{PREFIX}/docs", openapi_url=f"{PREFIX}/openapi.json", redoc_url=None, openapi_tags=TAGS,
+              description=DESCRIPTION,
+              swagger_ui_parameters=dict(displayRequestDuration=True, defaultModelsExpandDepth=-1))
 r = APIRouter(prefix=PREFIX)
 
 
@@ -119,22 +138,51 @@ async def authenticate_first(request: Request, call_next):
     """Xác thực chạy TRƯỚC kiểm đầu vào: request chưa xác thực bị 401 (có audit) trước khi body được đọc.
     Thứ tự: 1 xác thực → 5 schema → 3 RBAC → 2 cô lập merchant → 6 tần suất. Mọi response mang X-Request-ID."""
     rid = request_id(request)
-    path = request.url.path
-    if "gate" not in STATE:
+    start = perf_counter()
+    cold = "gate" not in STATE
+    if cold:  # nằm ngoài request_scope: nhật ký đối soát lúc khởi động không thuộc request này
         await asyncio.to_thread(_ensure_state)
-    if path.startswith("/api/") and path not in PUBLIC_PATHS:
-        if not gate().sessions.resolve(_token(request)):
-            C().bus.publish(ev.ACCESS_DENIED, actor="anonymous", merchant_id=None, subject_id=path,
-                            payload=dict(reason="unauthenticated", path=path, method=request.method))
-            resp = problem(request, 401, "unauthenticated", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
-                           {"WWW-Authenticate": "Bearer"})
-            resp.headers["X-Request-ID"] = rid
-            return resp
-    resp = await call_next(request)
+    with telemetry.request_scope(rid):
+        try:
+            resp = await _handle(request, call_next)
+        except Exception as e:  # noqa: BLE001 - lỗi chưa lường: trả request_id để tra log, không lộ lời lỗi
+            telemetry.log("unhandled_error", logging.ERROR, path=_log_path(request), error=type(e).__name__,
+                          where=telemetry.where(e))
+            resp = problem(request, 500, "internal_error", "Lỗi máy chủ. Gửi kèm request_id khi báo lỗi.")
+        _log_request(request, resp.status_code, telemetry.ms_since(start), cold)
     resp.headers["X-Request-ID"] = rid
     if request.headers.get("traceparent"):
         resp.headers["traceparent"] = request.headers["traceparent"]
     return resp
+
+
+def _log_path(request: Request) -> str:
+    """Đường dẫn do người gọi gõ: có dạng số điện thoại hay email thì không ghi."""
+    path = request.url.path[:200]
+    return "(đã che)" if PHONE_RE.search(path) or EMAIL_RE.search(path) else path
+
+
+def _log_request(request: Request, status: int, ms: int, cold: bool) -> None:
+    path = request.url.path
+    if status < 400 and not cold and (not path.startswith("/api/") or path == f"{PREFIX}/health"):
+        return  # file tĩnh và health check chạy ổn thì không ghi
+    s = request.state
+    level = logging.ERROR if status >= 500 else logging.WARNING if status >= 400 else logging.INFO
+    telemetry.log("request", level, method=request.method, path=_log_path(request), status=status, duration_ms=ms,
+                  code=getattr(s, "error_code", None), user_id=getattr(s, "user_id", None),
+                  merchant_id=getattr(s, "merchant_id", None), cold_start=cold or None,
+                  traceparent=(request.headers.get("traceparent") or "")[:64] or None)
+
+
+async def _handle(request: Request, call_next):
+    path = request.url.path
+    if path.startswith("/api/") and path not in PUBLIC_PATHS:
+        if not gate().sessions.resolve(_token(request)):
+            C().bus.publish(ev.ACCESS_DENIED, actor="anonymous", merchant_id=None, subject_id=path,
+                            payload=dict(reason="unauthenticated", path=path, method=request.method))
+            return problem(request, 401, "unauthenticated", "Phiên đăng nhập không hợp lệ hoặc đã hết hạn.",
+                           {"WWW-Authenticate": "Bearer"})
+    return await call_next(request)
 
 
 # ------------------------------------------------------------------ models (bước 5: kiểm đầu vào)
@@ -142,21 +190,37 @@ MERCHANT = r"^MCH-\d{3}$"
 ORDER = r"^ORD-[A-Z0-9]{4,6}$"
 
 
+def _example(**body) -> ConfigDict:
+    """Nội dung mẫu điền sẵn trong Swagger."""
+    return ConfigDict(json_schema_extra={"examples": [body]})
+
+
+FindingId = Annotated[str, PathParam(description="Mã đơn `ORD-…` hoặc mã ca `FND-ORD-…`",
+                                     openapi_examples={"don": dict(summary="Đơn COD quá hạn", value="ORD-00047")})]
+ActionId = Annotated[str, PathParam(description="Mã đề xuất, lấy từ `GET /actions`",
+                                    openapi_examples={"dx": dict(summary="Đề xuất 1 của ORD-00047",
+                                                                 value="ACT-ORD-00047-1")})]
+
+
 class LoginIn(BaseModel):
+    model_config = _example(user_id="u-018-owner")
     user_id: str = Field(max_length=40)
 
 
 class ImportIn(BaseModel):
+    model_config = _example()
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
 
 
 class ReconcileMerchantIn(BaseModel):
+    model_config = _example()
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
     cut_off: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}$",
                                 validation_alias=AliasChoices("cut_off", "cutoff"))
 
 
 class ReconcileOrderIn(BaseModel):
+    model_config = _example(order_id="ORD-00047")
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
     order_id: str = Field(pattern=ORDER)
 
@@ -169,18 +233,21 @@ class ManualActionIn(BaseModel):
 
 
 class DraftIn(BaseModel):
+    model_config = _example()
     action_type: str | None = Field(default=None, max_length=40)
     manual: ManualActionIn | None = None
     simulate: str | None = None
 
 
 class DecisionIn(BaseModel):
+    model_config = _example(approver_id="u-018-acct", decision="approve", comment="Đã xem chứng từ")
     approver_id: str = Field(max_length=40)
     decision: Literal["approve", "reject", "request_info"]
     comment: str = Field(default="", max_length=500)
 
 
 class OutcomeIn(BaseModel):
+    model_config = _example(kind="executed", external_ref="GHN-TICKET-001", note="Đã gửi hồ sơ cho hãng")
     kind: Literal["executed", "partner_reply", "write_off"]
     external_ref: str = Field(default="", max_length=80)
     note: str = Field(default="", max_length=1000)
@@ -188,12 +255,21 @@ class OutcomeIn(BaseModel):
 
 
 class AIRunIn(BaseModel):
+    model_config = _example(order_id="ORD-00047")
     order_id: str = Field(pattern=ORDER)
     action_id: str | None = None
     simulate: str | None = None
 
 
+class QuestionIn(BaseModel):
+    model_config = _example(question="Vì sao đơn này thiếu tiền?")
+    question: str = Field(min_length=2, max_length=500)
+    conversation_id: str | None = Field(default=None, pattern=r"^CNV-[0-9a-f]{10}$",
+                                        description="Lấy từ câu trả lời trước để hỏi tiếp cùng cuộc trò chuyện.")
+
+
 class ConsentIn(BaseModel):
+    model_config = _example(purpose="RM_VIEW", days=180)
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
     purpose: Literal["FINANCING", "RM_VIEW"]
     scope: str = Field(default="Chỉ số doanh thu đã xác minh 90 ngày gần nhất", max_length=200)
@@ -201,10 +277,12 @@ class ConsentIn(BaseModel):
 
 
 class ChannelsIn(BaseModel):
+    model_config = _example()
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
 
 
 class ReceiptIn(BaseModel):
+    model_config = _example(order_id="ORD-00047", kind="bank_credit", amount_vnd=418460)
     order_id: str = Field(pattern=ORDER)
     kind: Literal["bank_credit", "refund", "journal"]
     amount_vnd: int = Field(gt=0, le=10_000_000_000)
@@ -215,19 +293,19 @@ Cursor = Query(default=None, max_length=400)
 
 
 # ------------------------------------------------------------------ hệ thống, đăng nhập
-@r.get("/health")
+@r.get("/health", **doc(SESSION, "Kiểm tra máy chủ còn chạy", auth=False, validates=False))
 async def health():
     return dict(status="ok")
 
 
-@r.get("/auth/users")
+@r.get("/auth/users", **doc(SESSION, "Danh sách tài khoản mẫu", auth=False, validates=False))
 async def list_users():
     """Chỉ cho prototype: danh sách user mẫu để chọn vai trò khi đăng nhập giả lập (OAuth2/OIDC ở roadmap)."""
     return [dict(user_id=k, name=v["name"], role=v["role"], role_label=ROLE_LABELS[v["role"]],
                  merchant_id=v["merchant_id"]) for k, v in USERS.items()]
 
 
-@r.post("/auth/login")
+@r.post("/auth/login", **doc(SESSION, "Đăng nhập, lấy token", {401: "Tài khoản không tồn tại (`unknown_user`)"}, auth=False))
 async def login(body: LoginIn):
     tok = gate().sessions.login(body.user_id)
     u = USERS[body.user_id]
@@ -235,14 +313,14 @@ async def login(body: LoginIn):
                 role_label=ROLE_LABELS[u["role"]], merchant_id=u["merchant_id"])
 
 
-@r.get("/me")
-async def me(request: Request):
+@r.get("/me", **doc(SESSION, "Tôi đang đăng nhập là ai", role=False, validates=False))
+async def me(request: Request, _=Security(bearer_scheme)):
     uid = gate().sessions.resolve(_token(request))
     u = USERS[uid]
     return dict(user_id=uid, name=u["name"], role=u["role"], role_label=ROLE_LABELS[u["role"]], merchant_id=u["merchant_id"])
 
 
-@r.get("/system")
+@r.get("/system", **doc(SESSION, "Cấu hình đang chạy: dữ liệu, rule, model AI", auth=False, validates=False))
 async def system():
     c = C()
     return dict(api_version="v1", rule_version=config.RULE_VERSION, demo_mode=config.DEMO_MODE,
@@ -258,7 +336,7 @@ async def system():
                                 reads_free_text=v.allow_untrusted_text) for k, v in AGENTS.items()})
 
 
-@r.get("/rm/merchants")
+@r.get("/rm/merchants", **doc(SESSION, "Danh sách merchant cho RM ngân hàng", validates=False))
 async def rm_merchants(request: Request, authorization=Depends(bearer)):
     uid = gate().sessions.resolve(_token(request))
     if USERS[uid]["role"] != "rm":
@@ -275,7 +353,7 @@ SOURCES = ("sales_orders", "payments", "cod_shipments", "settlements", "settleme
            "gl_journal", "refunds", "merchant_provider_contracts")
 
 
-@r.post("/imports")
+@r.post("/imports", **doc(IMPORT, "Kiểm nguồn dữ liệu của merchant"))
 async def imports(body: ImportIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """Kiểm bộ nguồn của merchant: số dòng mỗi file, dòng trùng đã bỏ, file còn thiếu.
 
@@ -292,7 +370,7 @@ async def imports(body: ImportIn, request: Request, authorization=Depends(bearer
                 issues=issues)
 
 
-@r.post("/reconcile/merchant")
+@r.post("/reconcile/merchant", **doc(IMPORT, "Đối soát cả merchant", {400: NEED_MERCHANT}))
 async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, authorization=Depends(bearer),
                              xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_aggregate", body.merchant_id, xm)
@@ -382,7 +460,7 @@ def _full(f: dict) -> dict:
                     recommended_actions=C().approvals.recommendations(f))
 
 
-@r.post("/reconcile/order")
+@r.post("/reconcile/order", **doc(IMPORT, "Đối soát một đơn, kèm chứng từ", {404: NOT_FOUND}))
 async def reconcile_order(body: ReconcileOrderIn, request: Request, authorization=Depends(bearer),
                           xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_orders", body.merchant_id, xm)
@@ -420,7 +498,7 @@ def _mask_account(b: dict) -> dict:
 
 
 # ------------------------------------------------------------------ sơ đồ 3: xem ca, lập đề xuất
-@r.get("/findings")
+@r.get("/findings", **doc(CASE, "Danh sách ca", {400: BAD_CURSOR}))
 async def list_findings(request: Request, status: str | None = Query(default=None, max_length=20),
                         priority: str | None = Query(default=None, max_length=4), limit: int = Limit,
                         cursor: str | None = Cursor, detail: bool = Query(default=False),
@@ -433,14 +511,17 @@ async def list_findings(request: Request, status: str | None = Query(default=Non
     return paginate(rows, lambda x: (PRIORITY_ORDER.get(x["priority"] or "", 9), x["order_id"]), limit, cursor)
 
 
-@r.get("/findings/{finding_id}")
-async def get_finding(finding_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+@r.get("/findings/{finding_id}", **doc(CASE, "Chi tiết một ca", {404: NOT_FOUND}))
+async def get_finding(finding_id: FindingId, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_orders", x_merchant=xm)
     return _full(_check_order_access(C(), p, request, finding_id))
 
 
-@r.post("/findings/{finding_id}/draft", status_code=201)
-async def draft(finding_id: str, body: DraftIn, request: Request, authorization=Depends(bearer),
+@r.post("/findings/{finding_id}/draft", status_code=201, **doc(CASE, "Lập đề xuất xử lý (AI viết hoặc tự viết)", {
+    404: NOT_FOUND, 409: "Không lập được: `no_action_needed`, `duplicate_action`, `no_recommendation`",
+    422: "Sai định dạng (`invalid_input`), AI trượt kiểm tra (`ai_draft_unavailable`), dùng lại khóa (`idempotency_key_reused`)",
+    429: RATE_LIMITED, 503: "Không gọi được model (`ai_draft_unavailable`)"}, idempotency=True))
+async def draft(finding_id: FindingId, body: DraftIn, request: Request, authorization=Depends(bearer),
                 xm=Depends(x_merchant)):
     """AI viết bản nháp cho hành động rule đề xuất, hoặc lưu hành động người tự viết (`manual`). Lưu PROPOSED."""
     p = gate().check(request, authorization, "run_ai" if body.manual is None else "act", x_merchant=xm)
@@ -465,7 +546,7 @@ async def draft(finding_id: str, body: DraftIn, request: Request, authorization=
 
 
 # ------------------------------------------------------------------ sơ đồ 4, 5: duyệt, kết quả
-@r.get("/actions")
+@r.get("/actions", **doc(APPROVAL, "Danh sách đề xuất", {400: BAD_CURSOR}))
 async def list_actions(request: Request, status: str | None = Query(default=None, max_length=24),
                        limit: int = Limit, cursor: str | None = Cursor, authorization=Depends(bearer),
                        xm=Depends(x_merchant)):
@@ -476,16 +557,20 @@ async def list_actions(request: Request, status: str | None = Query(default=None
     return paginate(acts, lambda a: (PRIORITY_ORDER.get(a["priority"] or "", 9), a["action_id"]), limit, cursor)
 
 
-@r.get("/actions/{action_id}")
-async def get_action(action_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+@r.get("/actions/{action_id}", **doc(APPROVAL, "Chi tiết một đề xuất", {404: NOT_FOUND}))
+async def get_action(action_id: ActionId, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_actions", x_merchant=xm)
     c = C()
     _check_action_access(c, p, request, action_id)
     return c.approvals.view(c.approvals.get(p.merchant_id, action_id), p.actor)
 
 
-@r.post("/actions/{action_id}/approve")
-async def approve(action_id: str, body: DecisionIn, request: Request, authorization=Depends(bearer),
+@r.post("/actions/{action_id}/approve", **doc(APPROVAL, "Duyệt, từ chối hoặc yêu cầu bổ sung", {
+    403: "Không được duyệt: `role_forbidden`, `self_approval`, `approver_mismatch`, `agent_cannot_approve`, `cross_merchant`",
+    404: NOT_FOUND, 409: "Đề xuất không ở trạng thái chờ duyệt (`wrong_state`)",
+    422: "Sai định dạng (`invalid_input`), thiếu lý do (`reason_required`), dùng lại khóa (`idempotency_key_reused`)"},
+    idempotency=True))
+async def approve(action_id: ActionId, body: DecisionIn, request: Request, authorization=Depends(bearer),
                   xm=Depends(x_merchant)):
     """Một lượt quyết định của một người duyệt: approve, reject hoặc request_info. Gọi một lần cho mỗi người."""
     p = gate().check(request, authorization, "act", x_merchant=xm)
@@ -498,8 +583,11 @@ async def approve(action_id: str, body: DecisionIn, request: Request, authorizat
                                                              body.comment)))
 
 
-@r.post("/actions/{action_id}/outcome")
-async def outcome(action_id: str, body: OutcomeIn, request: Request, authorization=Depends(bearer),
+@r.post("/actions/{action_id}/outcome", **doc(APPROVAL, "Ghi kết quả đã làm ngoài app", {
+    404: NOT_FOUND, 409: "Sai trạng thái hoặc trùng (`wrong_state`, `nothing_to_write_off`, `duplicate_action`)",
+    422: "Sai định dạng (`invalid_input`), thiếu mã tham chiếu hoặc lý do (`reference_required`, `reason_required`), "
+         "dùng lại khóa (`idempotency_key_reused`)"}, idempotency=True))
+async def outcome(action_id: ActionId, body: OutcomeIn, request: Request, authorization=Depends(bearer),
                   xm=Depends(x_merchant)):
     """Ghi việc đã làm ngoài app (mã tham chiếu), phản hồi của đối tác, hoặc đề xuất xóa nợ phần không thu được."""
     p = gate().check(request, authorization, "act", x_merchant=xm)
@@ -512,7 +600,7 @@ async def outcome(action_id: str, body: OutcomeIn, request: Request, authorizati
 
 
 # ------------------------------------------------------------------ AI (giải thích riêng, không tạo hành động)
-@r.post("/ai/{agent}/run")
+@r.post("/ai/{agent}/run", **doc(AI, "Chạy một agent cho một đơn", {404: NOT_FOUND, 429: RATE_LIMITED}))
 async def run_agent(agent: Literal["investigator", "advisor"], body: AIRunIn, request: Request,
                     authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "run_ai", x_merchant=xm)
@@ -525,6 +613,40 @@ async def run_agent(agent: Literal["investigator", "advisor"], body: AIRunIn, re
     return c.runner.run(agent, p.merchant_id, body.order_id, p.user_id, action_id=body.action_id, simulate=body.simulate)
 
 
+# ------------------------------------------------------------------ hỏi đáp (chỉ đọc)
+@app.exception_handler(chat_svc.ChatError)
+async def _chat_error(request: Request, e: chat_svc.ChatError):
+    return problem(request, e.status, e.code, e.message, e.headers, **e.ext)
+
+
+@r.get("/questions", **doc(AI, "Lượt hỏi còn lại và dữ liệu chatbot được đọc"))
+async def chat_info(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_orders", x_merchant=xm)
+    return dict(usage=chat_svc.usage(C().conn, p.user_id),
+                reads=[dict(key=s.key, label=s.label, includes=s.includes) for s in chat_sources.enabled(p.role)])
+
+
+@r.post("/questions", **doc(AI, "Hỏi về tiền và đơn của cả shop", {429: CHAT_LIMITED, 503: CHAT_DOWN}))
+async def ask_shop(body: QuestionIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Gửi `Accept: text/event-stream` để nhận câu trả lời dần: `status` {label}, `text` {text: toàn bộ chữ tới lúc này},
+    rồi `done` (như bản JSON) hoặc `error` {status, code, detail}."""
+    p = gate().check(request, authorization, "run_ai", x_merchant=xm)
+    c = C()
+    return await sse.answer(request, lambda emit: c.chat.ask(
+        p, body.question, conversation_id=body.conversation_id, order_scope=_approver2_scope(c.conn, p), emit=emit))
+
+
+@r.post("/findings/{finding_id}/questions", **doc(AI, "Hỏi về một đơn", {404: NOT_FOUND, 429: CHAT_LIMITED, 503: CHAT_DOWN}))
+async def ask_order(finding_id: str, body: QuestionIn, request: Request, authorization=Depends(bearer),
+                    xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "run_ai", x_merchant=xm)
+    c = C()
+    f = _check_order_access(c, p, request, finding_id)
+    return await sse.answer(request, lambda emit: c.chat.ask(
+        p, body.question, order_id=f["order_id"], conversation_id=body.conversation_id,
+        order_scope=_approver2_scope(c.conn, p), emit=emit))
+
+
 # ------------------------------------------------------------------ sơ đồ 6: kênh, consent
 def _consent_view(x: dict) -> dict:
     """Trạng thái kiểu Open Banking: AUTHORISED / REVOKED / EXPIRED."""
@@ -532,13 +654,13 @@ def _consent_view(x: dict) -> dict:
     return x | dict(status=st, active=st == "AUTHORISED")
 
 
-@r.get("/consent")
+@r.get("/consent", **doc(CHANNEL, "Các lần đồng ý chia sẻ dữ liệu"))
 async def list_consent(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "consent", x_merchant=xm)
     return [_consent_view(x) for x in repo.consents(C().conn, p.merchant_id)]
 
 
-@r.post("/consent", status_code=201)
+@r.post("/consent", status_code=201, **doc(CHANNEL, "Đồng ý chia sẻ dữ liệu", idempotency=True))
 async def grant_consent(body: ConsentIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "consent", body.merchant_id, xm)
     c = C()
@@ -546,14 +668,15 @@ async def grant_consent(body: ConsentIn, request: Request, authorization=Depends
         consent_svc.grant(c.conn, c.bus, p.merchant_id, body.purpose, body.scope, p.actor, body.days))))
 
 
-@r.post("/consent/{consent_id}/revoke")
+@r.post("/consent/{consent_id}/revoke", **doc(CHANNEL, "Thu hồi đồng ý", {404: NOT_FOUND, 409: "Đã thu hồi trước đó (`wrong_state`)"}))
 async def revoke_consent(consent_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "consent", x_merchant=xm)
     c = C()
     return _consent_view(consent_svc.revoke(c.conn, c.bus, p.merchant_id, consent_id, p.actor))
 
 
-@r.get("/financing/verified-revenue")
+@r.get("/financing/verified-revenue", **doc(CHANNEL, "Doanh thu đã xác minh để xét vốn", {
+    400: NEED_MERCHANT, 409: "Chưa có consent `FINANCING` (`consent_missing`)"}))
 async def verified_revenue(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """Dùng doanh thu đã xác minh cho tài trợ vốn: bắt buộc consent FINANCING (roadmap, không thuộc MVP)."""
     p = gate().check(request, authorization, "financing", x_merchant=xm)
@@ -565,26 +688,35 @@ async def verified_revenue(request: Request, authorization=Depends(bearer), xm=D
                 open_shortage_vnd=s["shortage_vnd"], note="Chỉ số tổng hợp; không có dữ liệu người mua.")
 
 
-@r.post("/channels/recommend")
+@r.post("/channels/recommend", **doc(CHANNEL, "Gợi ý giữ, bỏ hay thêm kênh thu tiền", {400: NEED_MERCHANT}))
 async def channels(body: ChannelsIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "channels", body.merchant_id, xm)
     return repo.analysis(C().conn, p.merchant_id)["recommendation"]
 
 
 # ------------------------------------------------------------------ audit
-@r.get("/audit")
+@r.get("/audit", **doc(TRACE, "Nhật ký nghiệp vụ", {400: BAD_CURSOR}))
 async def get_audit(request: Request, subject: str | None = Query(default=None, max_length=60), limit: int = Limit,
                     cursor: str | None = Cursor, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "audit", x_merchant=xm)
-    evs = audit.events(C().conn, p.merchant_id, subject, limit=5000)
     scope = _approver2_scope(C().conn, p)
+    # Đọc đúng một trang (+1 dòng để biết còn trang sau). Người duyệt thứ hai phải lọc theo ca nên đọc rộng hơn.
+    evs = audit.events(C().conn, p.merchant_id, subject, limit=limit + 1 if scope is None else 5000,
+                       before_seq=cursor_seq(cursor))
     if scope is not None:
         keep = tuple(f"FND-{o}" for o in scope) + tuple(f"ACT-{o}-" for o in scope)
         evs = [e for e in evs if (e["subject_id"] or "").startswith(keep)]
     return paginate(evs, lambda e: (-e["seq"],), limit, cursor)
 
 
-@r.get("/audit/verify")
+@r.get("/findings/{finding_id}/trace", **doc(TRACE, "Dòng thời gian của một đơn", {404: NOT_FOUND}))
+async def get_trace(finding_id: FindingId, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Dòng thời gian của một đơn: rule, từng lần gọi AI (thời gian, token, kiểm tra), người duyệt, kèm request_id."""
+    p = gate().check(request, authorization, "audit", x_merchant=xm)
+    return order_trace(C().conn, p.merchant_id, _check_order_access(C(), p, request, finding_id))
+
+
+@r.get("/audit/verify", **doc(TRACE, "Kiểm tra nhật ký có bị sửa không"))
 async def verify_audit(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     gate().check(request, authorization, "audit", x_merchant=xm)
     return audit.verify(C().conn)
@@ -596,7 +728,7 @@ def _demo_only():
         raise ProblemError(404, "not_found", "Không có đường dẫn này.")
 
 
-@r.post("/demo/audit/tamper")
+@r.post("/demo/audit/tamper", **doc(DEMO, "Giả lập sửa trộm nhật ký", {404: "Đang tắt `DEMO_MODE` (`not_found`)", 409: "Chưa có sự kiện nào (`empty`)"}))
 async def tamper(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "audit", x_merchant=xm)
     _demo_only()
@@ -609,7 +741,7 @@ async def tamper(request: Request, authorization=Depends(bearer), xm=Depends(x_m
     return dict(tampered_seq=target, verify=audit.verify(c.conn))
 
 
-@r.post("/demo/receipts", status_code=201)
+@r.post("/demo/receipts", status_code=201, **doc(DEMO, "Giả lập tiền về, hoàn tiền hoặc bút toán", {404: NOT_FOUND}))
 async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """Giả lập dữ liệu mới về (báo có, bản ghi hoàn, bút toán) để xem vòng theo dõi và đóng ca ở sơ đồ 5."""
     p = gate().check(request, authorization, "act", x_merchant=xm)
@@ -621,7 +753,7 @@ async def demo_receipt(body: ReceiptIn, request: Request, authorization=Depends(
 
 
 # ------------------------------------------------------------------ kịch bản kiểm thử (đáp án tính tay)
-@r.get("/scenarios")
+@r.get("/scenarios", **doc(DEMO, "So rule với đáp án tính tay"))
 async def run_scenarios(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     """So kết quả rule engine với data/scenarios/kich_ban_kiem_thu.csv, chỉ cho merchant của phiên."""
     p = gate().check(request, authorization, "view_orders", x_merchant=xm)
@@ -633,7 +765,7 @@ async def run_scenarios(request: Request, authorization=Depends(bearer), xm=Depe
                 rule_version=config.RULE_VERSION, cutoff_date=cal.CUTOFF_DATE.isoformat())
 
 
-@r.get("/dataset/root-causes")
+@r.get("/dataset/root-causes", **doc(DEMO, "Tổng hợp nguyên nhân toàn dataset", auth=False, validates=False))
 async def dataset_root_causes():
     path = config.ANALYSIS_DIR / "A2_3_RootCause.csv"
     if not path.exists():
@@ -648,6 +780,12 @@ async def dataset_root_causes():
 
 
 app.include_router(r)
+if config.PARTNER_SIM:
+    from .partners import HOOKS, build_router
+    app.include_router(build_router(PREFIX, C, gate, _demo_only, _check_order_access))
+    PUBLIC_PATHS |= {f"{PREFIX}{HOOKS}/{x}" for x in ("sepay", "vnpay", "ghn")}  # đối tác không đăng nhập: tự kiểm chữ ký
+    TAGS.append(PARTNER_TAG)
+add_problem_schema(app)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 UI_DIR = config.ROOT / "ui"   # UI của chị Quỳnh, giữ nguyên file
@@ -666,10 +804,28 @@ async def ui_bridge():
     return Response((WEB_DIR / "api-bridge.js").read_text(encoding="utf-8"), media_type="text/javascript")
 
 
+@app.get("/chat.js", include_in_schema=False)
+async def ui_chat():
+    return Response((WEB_DIR / "chat.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
 @app.get("/demo", include_in_schema=False)
 async def demo_page():
     """Trang kiểm thử bốn ca của đề và hai merchant view, gọi thẳng API v1 (AI thật, duyệt thật)."""
     return HTMLResponse((WEB_DIR / "demo.html").read_text(encoding="utf-8"))
+
+
+@app.get("/trace", include_in_schema=False)
+async def trace_page():
+    """Trang xem dòng thời gian của một đơn (gọi GET /findings/{id}/trace)."""
+    return HTMLResponse((WEB_DIR / "trace.html").read_text(encoding="utf-8"))
+
+
+if config.PARTNER_SIM:
+    @app.get("/partners", include_in_schema=False)
+    async def partners_page():
+        """Trang đóng vai đối tác: gửi tin, xem request, câu trả lời và đề xuất đổi trạng thái."""
+        return HTMLResponse((WEB_DIR / "partners.html").read_text(encoding="utf-8"))
 
 
 @app.get("/{name}", include_in_schema=False)

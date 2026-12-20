@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from . import config, db
 from . import events as ev
 from . import repository as repo
+from . import telemetry
 from .adapters.llm import make_provider
 from .adapters.llm.faulty import FaultInjectingProvider
 from .adapters.sources import SOURCES
@@ -21,6 +22,7 @@ from .agents.runner import AgentRunner
 from .ai_gateway.gateway import AIGateway
 from .approvals.service import ApprovalService
 from .audit import log as audit
+from .chat.service import ChatService
 from .services.reconciliation import reconcile_all
 
 
@@ -33,6 +35,7 @@ class Container:
     approvals: ApprovalService
     ingest_report: dict
     root_codes: set[str]
+    chat: ChatService
     lock: threading.RLock = field(default_factory=threading.RLock)
 
 
@@ -48,7 +51,14 @@ def build(reset: bool = True) -> Container:
     repo.init(conn)
     audit.init(conn)
     bus = ev.EventBus()
-    bus.subscribe("*", lambda et, actor, mid, sid, payload: audit.append(conn, et, actor, mid, sid, payload))
+
+    def traced(payload: dict) -> dict:
+        """Gắn request_id để từ một dòng nhật ký lần ra request. Nhật ký lúc khởi động không có request nào."""
+        rid = telemetry.current_request_id()
+        return payload | {"request_id": rid} if rid else payload
+
+    bus.subscribe("*", lambda et, actor, mid, sid, payload: audit.append(conn, et, actor, mid, sid, traced(payload)),
+                  batch=lambda events: audit.append_many(conn, [(*e[:4], traced(e[4])) for e in events]))
 
     provider = make_provider(os.environ.get("LLM_PROVIDER", "mock"))
     gateway = AIGateway(provider)
@@ -60,7 +70,8 @@ def build(reset: bool = True) -> Container:
 
     root_codes = {r["code"] for r in db.reference(conn, "root_causes")}
     runner = AgentRunner(conn, bus, gateway_for, root_codes)
-    c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner,
-                  approvals=ApprovalService(conn, bus, runner), ingest_report=report, root_codes=root_codes)
+    approvals = ApprovalService(conn, bus, runner)
+    c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
+                  root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals))
     reconcile_all(conn, bus)
     return c

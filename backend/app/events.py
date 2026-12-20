@@ -12,6 +12,7 @@ from typing import Callable
 FINDING_GENERATED = "FINDING_GENERATED"
 AI_DRAFT = "AI_DRAFT"
 AI_VALIDATION_FAILED = "AI_VALIDATION_FAILED"
+AI_CHAT = "AI_CHAT"  # một lượt hỏi đáp; không ghi câu hỏi và câu trả lời
 APPROVAL_REQUESTED = "APPROVAL_REQUESTED"
 APPROVAL_COMPLETED = "APPROVAL_COMPLETED"
 CONSENT_RECORDED = "CONSENT_RECORDED"
@@ -19,18 +20,38 @@ ACTION_STATUS_CHANGED = "ACTION_STATUS_CHANGED"
 ACCESS_DENIED = "ACCESS_DENIED"
 REQUEST_REJECTED = "REQUEST_REJECTED"  # đầu vào sai schema (422), vẫn ghi audit
 EXTERNAL_SUBMITTED = "EXTERNAL_SUBMITTED"
+PARTNER_EVENT = "PARTNER_EVENT"  # tin từ ngân hàng, cổng, hãng giao
 
 Handler = Callable[[str, str, "str | None", "str | None", dict], None]
+Event = tuple[str, str, "str | None", "str | None", dict]  # cùng thứ tự tham số với Handler
+BatchHandler = Callable[[list[Event]], None]
 
 
 class EventBus:
     def __init__(self) -> None:
         self._subs: dict[str, list[Handler]] = defaultdict(list)
+        self._batch: dict[Handler, BatchHandler] = {}
 
-    def subscribe(self, event_type: str, handler: Handler) -> None:
+    def subscribe(self, event_type: str, handler: Handler, batch: BatchHandler | None = None) -> None:
+        """`batch`: cách nhận cả lô một lần (nhật ký dùng để ghi 2.400 dòng trong một giao dịch)."""
         self._subs[event_type].append(handler)
+        if batch:
+            self._batch[handler] = batch
 
     def publish(self, event_type: str, *, actor: str, merchant_id: str | None, subject_id: str | None,
                 payload: dict) -> None:
         for h in self._subs.get(event_type, []) + self._subs.get("*", []):
             h(event_type, actor, merchant_id, subject_id, payload)
+
+    def publish_many(self, events: list[Event]) -> None:
+        """Phát một lô sự kiện, giữ nguyên thứ tự. Bên nhận không có `batch` thì nhận từng sự kiện như publish()."""
+        groups: dict[Handler, list[Event]] = {}
+        for e in events:
+            for h in self._subs.get(e[0], []) + self._subs.get("*", []):
+                groups.setdefault(h, []).append(e)
+        for h, evs in groups.items():
+            if h in self._batch:
+                self._batch[h](evs)
+            else:
+                for e in evs:
+                    h(*e)

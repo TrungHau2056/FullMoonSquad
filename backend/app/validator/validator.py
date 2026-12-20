@@ -6,6 +6,7 @@
 4. Mã nguyên nhân thuộc root_causes.csv.
 5. Mọi record ID có thật và thuộc đúng merchant của phiên.
 6. Không lọt PII; không có câu khẳng định đã thực hiện hành động.
+7. Số tiền và lời khuyên dùng đúng việc (meaning.py), khi ctx có kết luận của đơn.
 
 Trả kết quả từng kiểm tra để hiện lên UI và ghi audit.
 """
@@ -21,6 +22,7 @@ from pydantic import ValidationError
 
 from ..agents.specs import AgentSpec
 from ..ingest.pii import find_pii
+from .meaning import OrderMeaning, meaning_errors
 
 # Số tiền: phân cách nghìn bằng "." hoặc "," (418.460 / 418,460) hoặc viết liền; đơn vị ₫, đ, đồng, VND, VNĐ.
 AMOUNT_RE = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,]\d{3})+|\d{4,})\s?(?:₫|đồng\b|đ\b|vn[dđ]\b)", re.IGNORECASE)
@@ -130,6 +132,8 @@ class ValidationContext:
     # Mã tham chiếu ngoài (mã đơn kênh, mã giao dịch cổng) có trong bản ghi đã gửi cho AI:
     # được dẫn làm bằng chứng dù không phải record ID nội bộ.
     known_refs: set[str] = field(default_factory=set)
+    orders: dict[str, OrderMeaning] = field(default_factory=dict)  # rỗng: bỏ qua kiểm tra số 7
+    focus: str | None = None
 
 
 def _texts(d: dict) -> str:
@@ -199,6 +203,10 @@ def validate(spec: AgentSpec, raw: str, ctx: ValidationContext) -> ValidationRes
     ex = executed_claims(text)
     checks.append(Check("no_executed_claims", not ex,
                         "Không khẳng định đã thực hiện" if not ex else f"Câu khẳng định đã thực hiện: \"{ex[0]}\""))
+
+    if ctx.orders:
+        wrong = meaning_errors(text, ctx.orders, ctx.focus)
+        checks.append(Check("meaning_matches_rules", not wrong, "Dùng số đúng việc" if not wrong else "; ".join(wrong)))
 
     errors = [c.name for c in checks if not c.ok]
     return ValidationResult(not errors, checks, parsed, errors)

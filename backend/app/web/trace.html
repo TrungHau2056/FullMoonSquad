@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dòng thời gian của đơn – Revenue Assurance Agent</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#d9dee7; --bg:#f6f8fb; --card:#fff;
+          --accent:#0f6b5c; --risk:#b42318; --wait:#9a6700; --ok:#1a7f37; }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.55 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg) }
+  header, main { max-width:860px; margin:auto; padding:20px 24px 0 }
+  main { padding-bottom:48px }
+  h1 { font-size:22px; margin:0 0 4px }
+  a { color:var(--accent) }
+  .sub { color:var(--muted); margin:0 }
+  form { display:flex; flex-wrap:wrap; gap:12px; align-items:end }
+  label { font-size:13px; color:var(--muted); flex:1 1 200px }
+  input, select { display:block; width:100%; font:inherit; color:var(--ink); padding:7px 10px; margin-top:4px;
+                  border:1px solid var(--line); border-radius:6px; background:var(--card) }
+  button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer }
+  button:disabled { opacity:.5; cursor:wait }
+  :is(button, input, select, summary, a):focus-visible { outline:3px solid #9fd3c7; outline-offset:2px }
+  .totals { margin:20px 0 4px }
+  ol { list-style:none; margin:12px 0 0; padding:0 }
+  ol > li { position:relative; padding:0 0 22px 26px }
+  ol > li::before { content:""; position:absolute; left:4px; top:7px; width:10px; height:10px; border-radius:50%; background:var(--c, var(--muted)) }
+  ol > li:not(:last-child)::after { content:""; position:absolute; left:8px; top:20px; bottom:-5px; width:2px; background:var(--line) }
+  li.ok { --c:var(--ok) } li.bad { --c:var(--risk) } li.wait { --c:var(--wait) }
+  .step { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 16px }
+  .meta { color:var(--muted); font-size:13px; overflow-wrap:anywhere }
+  .err { color:var(--risk) }
+  .scroll { overflow-x:auto }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin:6px 0 }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top }
+  th { color:var(--muted); font-weight:600 }
+  .num { text-align:right; white-space:nowrap }
+  summary { cursor:pointer; color:var(--accent); font-size:14px }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dòng thời gian của đơn</h1>
+  <p class="sub">Từ lúc rule ra kết quả, AI viết bản nháp, kiểm tra, đến người duyệt. <a href="/demo">Về trang demo</a></p>
+</header>
+<main>
+  <form id="f">
+    <label>Mã đơn<input id="order" required autocomplete="off" spellcheck="false"></label>
+    <label>Xem bằng tài khoản<select id="user"></select></label>
+    <button id="go">Xem</button>
+  </form>
+  <div id="out" aria-live="polite"></div>
+</main>
+<script>
+const API = "/api/v1", $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const num = n => n == null ? "–" : Number(n).toLocaleString("vi-VN");
+const vnd = n => n == null ? "–" : num(n) + " ₫";
+const sec = ms => ms == null ? "–" : ms < 1000 ? ms + " ms" : (ms / 1000).toLocaleString("vi-VN", { maximumFractionDigits:1 }) + " giây";
+const when = s => new Date(s).toLocaleString("vi-VN", { timeZone:"Asia/Ho_Chi_Minh", day:"2-digit", month:"2-digit", hour:"2-digit", minute:"2-digit", second:"2-digit" });
+const AGENT = { investigator:"AI điều tra nguyên nhân", advisor:"AI viết bản nháp" };
+const STATUS = { PROPOSED:"chờ duyệt", REVIEWED:"đã duyệt lượt 1", APPROVED:"đã duyệt", REJECTED:"từ chối", CANCELLED:"đã hủy",
+  NEEDS_REVIEW:"cần người xem", NEEDS_INVESTIGATION:"cần điều tra", VALID:"đạt kiểm tra", BLOCKED:"không gọi được" };
+const DECIDE = { approve:["Duyệt", "ok"], reject:["Từ chối", "bad"], request_info:["Yêu cầu thêm thông tin", "wait"] };
+const CHECK = { schema:"đúng định dạng", amounts_match_rules:"số tiền khớp rule", dates_match_rules:"ngày khớp rule" };
+const st = s => STATUS[s] || s || "mới";
+
+function view(s) {
+  const d = s.detail, r = s.ai_run;
+  switch (s.event_type) {
+    case "FINDING_GENERATED": return ["Rule đối soát xong", d.code ? "wait" : "ok",
+      `${d.code ? `Nguyên nhân ${esc(d.code)}, chênh lệch ${vnd(d.exposure_vnd)}` : "Không có chênh lệch"}. Bản rule ${esc(d.rule_version)}.
+       <details><summary>${(d.source_refs || []).length} chứng từ</summary>${esc((d.source_refs || []).join(", "))}</details>`];
+    case "AI_VALIDATION_FAILED": return ["Kiểm tra chặn câu trả lời của AI", "bad",
+      `Lần ${d.attempt}, trượt: ${esc((d.failed_checks || []).map(x => CHECK[x] || x).join(", "))}`];
+    case "AI_DRAFT": return [r ? AGENT[r.agent] || r.agent : "AI chạy", d.status === "VALID" ? "ok" : d.status === "BLOCKED" ? "bad" : "wait",
+      `Kết quả: ${esc(st(d.status))}. ${r ? aiTable(r) : ""}`];
+    case "APPROVAL_REQUESTED": return ["Lập đề xuất", "wait", `${esc(d.action_id)}, ${vnd(d.amount_vnd)}, cần ${d.required_approvals} người duyệt`];
+    case "APPROVAL_COMPLETED": return [...(DECIDE[d.decision] || [d.decision, ""]), `Lượt ${esc(d.level)}`];
+    case "ACTION_STATUS_CHANGED": return ["Đổi trạng thái", "", `${esc(st(d.before))} → ${esc(st(d.after))}`];
+    case "PARTNER_EVENT": return [{ sepay:"Ngân hàng báo tiền vào", ghn:"GHN gửi tin", vnpay:"VNPAY gửi tin" }[d.partner] || "Đối tác gửi tin", "ok", vnd(d.amount_vnd)];
+    default: return [s.event_type, "", ""];
+  }
+}
+function aiTable(r) {
+  return `${esc(r.model)}${r.simulate ? ", có mô phỏng lỗi" : ""}
+    <div class="scroll"><table><tr><th>Lần gọi</th><th class="num">Thời gian</th><th class="num">Token vào</th><th class="num">Token ra</th><th>Kiểm tra</th></tr>
+    ${r.attempts.map(a => `<tr><td>${a.attempt}${a.cached ? " (dùng lại kết quả cũ)" : ""}</td><td class="num">${sec(a.duration_ms)}</td>
+      <td class="num">${a.input_tokens ? num(a.input_tokens) : "–"}</td><td class="num">${num(a.output_tokens)}</td>
+      <td>${a.error ? `<span class="err">Lỗi ${esc(a.error)}</span>` : `${a.checks.filter(c => c.ok).length}/${a.checks.length} đạt`}</td></tr>`).join("")}</table></div>
+    <details><summary>${r.fields_sent.length} trường đã gửi cho AI</summary><span class="meta">${esc(r.fields_sent.join(", "))}</span></details>`;
+}
+async function load() {
+  const order = $("order").value.trim().toUpperCase(), user = $("user").value, out = $("out");
+  $("go").disabled = true;
+  try {
+    const l = await fetch(API + "/auth/login", { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ user_id:user }) });
+    const tok = (await l.json()).access_token;
+    const r = await fetch(`${API}/findings/${encodeURIComponent(order)}/trace`, { headers:{ Authorization:"Bearer " + tok } });
+    const t = await r.json();
+    if (!r.ok) { out.innerHTML = `<p class="err">${esc(t.detail || r.status)}</p><p class="meta">Mã request: ${esc(t.request_id)}</p>`; return; }
+    const n = t.totals;
+    out.innerHTML = `<p class="totals"><b>${esc(t.order_id)}</b>: ${n.ai_calls
+        ? `gọi AI ${n.ai_calls} lần, hết ${sec(n.ai_duration_ms)}, ${num(n.input_tokens)} token vào và ${num(n.output_tokens)} token ra.`
+        : `chưa gọi AI lần nào. Bấm "AI soạn đề xuất" ở trang demo rồi xem lại.`}</p>
+      <ol>${t.steps.map(s => { const [title, cls, body] = view(s); return `<li class="${cls}"><div class="step"><b>${esc(title)}</b><span class="meta">${when(s.at)}</span></div>
+        <div>${body}</div><div class="meta">${esc(s.actor)}${s.request_id ? ", request " + esc(s.request_id) : ""}</div></li>`; }).join("")}</ol>`;
+    history.replaceState(null, "", `?order=${encodeURIComponent(order)}&user=${encodeURIComponent(user)}`);
+  } catch { out.innerHTML = `<p class="err">Không kết nối được máy chủ. Thử lại sau ít giây.</p>`; }
+  finally { $("go").disabled = false; }
+}
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const users = (await (await fetch(API + "/auth/users")).json()).filter(u => u.merchant_id);
+  $("user").innerHTML = users.map(u => `<option value="${esc(u.user_id)}">${esc(u.name)}, ${esc(u.role_label)}, ${esc(u.merchant_id)}</option>`).join("");
+  if (users.some(u => u.user_id === q.get("user"))) $("user").value = q.get("user");
+  $("order").value = q.get("order") || "ORD-00047";
+  $("f").onsubmit = e => { e.preventDefault(); load(); };
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Đóng vai đối tác – Revenue Assurance Agent</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6475; --line:#d9dee7; --bg:#f6f8fb; --card:#fff;
+          --accent:#0f6b5c; --risk:#b42318; --ok:#1a7f37 }
+  * { box-sizing:border-box }
+  body { margin:0; font:15px/1.55 "Segoe UI", system-ui, sans-serif; color:var(--ink); background:var(--bg) }
+  header, main { max-width:860px; margin:auto; padding:20px 24px 0 }
+  main { padding-bottom:48px }
+  h1 { font-size:22px; margin:0 0 4px } h2 { font-size:16px; margin:24px 0 6px }
+  a { color:var(--accent) }
+  .sub, .meta { color:var(--muted); margin:0 } .meta { font-size:13px }
+  form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; margin-top:8px }
+  label { font-size:13px; color:var(--muted); flex:1 1 200px }
+  label.tick { flex:1 1 100%; display:flex; gap:8px; align-items:center; font-size:14px; color:var(--ink) }
+  label.tick input { width:auto; margin:0 }
+  input, select { display:block; width:100%; font:inherit; color:var(--ink); padding:7px 10px; margin-top:4px;
+                  border:1px solid var(--line); border-radius:6px; background:var(--card) }
+  button { font:inherit; padding:8px 16px; border-radius:6px; border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer }
+  button:disabled { opacity:.5; cursor:wait }
+  :is(button, input, select, summary, a):focus-visible { outline:3px solid #9fd3c7; outline-offset:2px }
+  [hidden] { display:none !important }
+  .result { border-left:4px solid var(--c, var(--muted)); padding:2px 0 2px 14px; margin:20px 0 0 }
+  .ok { --c:var(--ok) } .bad { --c:var(--risk) } .result b { color:var(--c, inherit) }
+  .scroll { overflow-x:auto }
+  table { border-collapse:collapse; width:100%; font-size:14px }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line) }
+  th { color:var(--muted); font-weight:600 } .num { text-align:right; white-space:nowrap }
+  pre { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:10px 12px; margin:6px 0; font-size:13px;
+        white-space:pre-wrap; overflow-wrap:anywhere }
+  summary { cursor:pointer; color:var(--accent); margin-top:12px }
+</style>
+</head>
+<body>
+<header>
+  <h1>Đóng vai đối tác</h1>
+  <p class="sub">Gửi một tin đúng định dạng và chữ ký của ngân hàng, hãng giao hoặc cổng thanh toán, rồi xem hệ thống xử lý.
+    Không có gì được gửi ra ngoài. <a href="/demo">Về trang demo</a></p>
+</header>
+<main>
+  <form id="f">
+    <label>Tài khoản<select id="user"></select></label>
+    <label>Ai gửi tin<select id="event">
+      <option value="sepay_credit">Ngân hàng báo tiền vào (SePay)</option>
+      <option value="ghn_cod_transferred">GHN báo đã chuyển COD</option>
+      <option value="vnpay_ipn">VNPAY báo thanh toán thành công</option>
+    </select></label>
+    <label>Mã đơn<input id="order" required autocomplete="off" spellcheck="false"></label>
+    <label id="amountBox">Số tiền về (₫)<input id="amount" type="number" min="1" step="1"></label>
+    <label class="tick"><input id="twice" type="checkbox">Gửi trùng hai lần</label>
+    <label class="tick"><input id="tamper" type="checkbox">Giả mạo (sửa số tiền sau khi ký, hoặc sai mã bí mật)</label>
+    <button id="go">Gửi tin</button>
+  </form>
+  <div id="out" aria-live="polite"></div>
+  <h2>Tin đã nhận</h2>
+  <div id="log"></div>
+</main>
+<script>
+const API = "/api/v1", $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const vnd = n => Number(n).toLocaleString("vi-VN") + " ₫";
+const OUT = {
+  credited:["Đã nhận và gán vào đơn", "ok"], recorded:["Đã ghi nhận. Chưa đóng ca: còn chờ tiền về ngân hàng", "ok"],
+  duplicate:["Tin trùng, bỏ qua", ""], already_confirmed:["Giao dịch này đã xác nhận trước đó, bỏ qua", ""],
+  unmatched:["Đã nhận tiền nhưng chưa biết của đơn nào", ""], unknown_account:["Tài khoản không thuộc shop nào", ""],
+  money_out:["Tiền ra, chỉ ghi nhận", ""],
+  bad_signature:["Từ chối: chữ ký không đúng", "bad"], bad_payload:["Từ chối: nội dung sai định dạng", "bad"],
+  order_not_found:["Không có đơn này", "bad"], invalid_amount:["Số tiền không khớp giao dịch", "bad"], error:["Lỗi xử lý", "bad"] };
+const ST = { PROPOSED:"chờ duyệt", REVIEWED:"đã duyệt lượt 1", APPROVED:"đã duyệt", REJECTED:"từ chối", CANCELLED:"đã hủy",
+  COMPLETED_EXTERNALLY:"đã làm, chờ tiền về", PARTLY_RECOVERED:"đã về một phần", CLOSED:"đã đóng" };
+const WHO = { sepay:"Ngân hàng (SePay)", ghn:"GHN", vnpay:"VNPAY" };
+const out = o => OUT[o] || [o, ""], st = s => ST[s] || s;
+let token = "";
+async function call(path, body) {
+  const r = await fetch(API + path, { method: body ? "POST" : "GET",
+    headers: { "Content-Type":"application/json", ...(token && { Authorization:"Bearer " + token }) }, body: body && JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.detail || "Lỗi " + r.status);
+  return j;
+}
+async function signIn() { token = ""; token = (await call("/auth/login", { user_id:$("user").value })).access_token; await log(); }
+async function log() {
+  const l = await call("/demo/partners/events");
+  $("log").innerHTML = l.length ? `<div class="scroll"><table><tr><th>Lúc</th><th>Từ</th><th>Đơn</th><th class="num">Số tiền</th><th>Kết quả</th></tr>
+    ${l.map(e => `<tr><td>${new Date(e.received_at).toLocaleTimeString("vi-VN")}</td><td>${esc(WHO[e.partner] || e.partner)}</td><td>${esc(e.order_id || "–")}</td>
+      <td class="num">${vnd(e.amount_vnd)}</td><td>${esc(out(e.outcome)[0])}</td></tr>`).join("")}</table></div>`
+    : `<p class="meta">Chưa có tin nào. Gửi thử một tin ở trên.</p>`;
+}
+const pretty = s => { try { return JSON.stringify(JSON.parse(s), null, 2); } catch { return s; } };
+function show(r) {
+  const old = Object.fromEntries(r.before.map(a => [a.action_id, a]));
+  const acts = r.after.map(a => `<tr><td>${esc(a.action_id)}<div class="meta">${esc(a.label)}</div></td><td class="num">${vnd(a.recovered_vnd)} / ${vnd(a.amount_vnd)}</td>
+    <td>${old[a.action_id] && old[a.action_id].status !== a.status ? esc(st(old[a.action_id].status)) + " → " : old[a.action_id] ? "" : "mới: "}${esc(st(a.status))}</td></tr>`).join("");
+  $("out").innerHTML = r.replies.map((x, i) => `<div class="result ${out(x.outcome)[1]}">${r.replies.length > 1 ? `Lần ${i + 1}: ` : ""}<b>${esc(out(x.outcome)[0])}</b>
+      <div class="meta">Trả lời đối tác: HTTP ${x.status} ${esc(JSON.stringify(x.body))}</div></div>`).join("")
+    + `<h2>Đề xuất của đơn</h2>` + (acts ? `<div class="scroll"><table><tr><th>Đề xuất</th><th class="num">Đã về / cần về</th><th>Trạng thái</th></tr>${acts}</table></div>`
+      : `<p class="meta">Đơn này chưa có đề xuất. Lập và duyệt ở <a href="/demo">trang demo</a>, rồi quay lại báo tiền về.</p>`)
+    + `<details><summary>Xem tin đối tác đã gửi</summary><pre>${esc(r.request.method + " " + r.request.path)}\n${Object.entries(r.request.headers).map(([k, v]) => esc(k + ": " + v)).join("\n")}${r.request.body ? "\n\n" + esc(pretty(r.request.body)) : ""}</pre></details>`;
+}
+$("event").onchange = () => { $("amountBox").hidden = $("event").value !== "sepay_credit"; };
+$("user").onchange = () => signIn().catch(e => { $("log").innerHTML = `<p class="meta">${esc(e.message)}</p>`; });
+$("f").onsubmit = async e => {
+  e.preventDefault(); $("go").disabled = true;
+  try {
+    show(await call("/demo/partners/send", { event:$("event").value, order_id:$("order").value.trim().toUpperCase(),
+      amount_vnd: $("event").value === "sepay_credit" ? Number($("amount").value) || null : null,
+      tamper:$("tamper").checked, times:$("twice").checked ? 2 : 1 }));
+    await log();
+  } catch (err) { $("out").innerHTML = `<div class="result bad"><b>Chưa gửi được</b><div>${esc(err.message)}</div></div>`; }
+  finally { $("go").disabled = false; }
+};
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const users = (await call("/auth/users")).filter(u => ["owner", "accountant"].includes(u.role));
+  $("user").innerHTML = users.map(u => `<option value="${esc(u.user_id)}">${esc(u.name)}, ${esc(u.role_label)}, ${esc(u.merchant_id)}</option>`).join("");
+  if (users.some(u => u.user_id === q.get("user"))) $("user").value = q.get("user");
+  $("order").value = q.get("order") || "ORD-00047"; $("amount").value = q.get("amount") || 418460;
+  await signIn();
+})();
+</script>
+</body>
+</html>

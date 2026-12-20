@@ -8,6 +8,7 @@ import pytest
 
 os.environ.setdefault("VAR_DIR", tempfile.mkdtemp(prefix="fms-test-"))
 os.environ.setdefault("DEMO_MODE", "1")
+os.environ["PARTNER_SIM"] = "1"
 os.environ["LLM_PROVIDER"] = "mock"  # test không bao giờ gọi AI thật, kể cả khi .env đặt khác
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 

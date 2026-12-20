@@ -56,6 +56,7 @@ class OfficialDataSource:
     """DATA_SOURCE=official, DATA_DIR=<thư mục gói dữ liệu, chứa data/ và reference/>."""
 
     name = "official"
+    transform = None
 
     def __init__(self, data_dir: Path):
         self.root = Path(data_dir)
@@ -66,13 +67,14 @@ class OfficialDataSource:
         vault = init_vault()
         vault.execute("DELETE FROM vault")
         try:
-            return load_official(self.root, conn, vault)
+            return load_official(self.root, conn, vault, self.transform)
         finally:
             conn.close()
             vault.close()
 
 
-def load_official(root: Path, conn: sqlite3.Connection, vault: sqlite3.Connection) -> dict[str, int]:
+def load_official(root: Path, conn: sqlite3.Connection, vault: sqlite3.Connection, transform=None) -> dict[str, int]:
+    """`transform`: đổi bộ dòng nguồn trước khi nạp (partner-sim cho dữ liệu đi vòng qua API đối tác)."""
     root = Path(root)
     data = root / "data" if (root / "data").is_dir() else root
     ref = root / "reference" if (root / "reference").is_dir() else root
@@ -82,6 +84,8 @@ def load_official(root: Path, conn: sqlite3.Connection, vault: sqlite3.Connectio
         "bank_accounts")}
     src |= {name: _read(ref / f"{name}.csv") for name in (
         "merchant_provider_contracts", "sla_policies", "root_causes", "chart_of_accounts")}
+    if transform:
+        src = transform(src)
 
     tok = Tokenizer(vault)
     issues: list[dict] = []

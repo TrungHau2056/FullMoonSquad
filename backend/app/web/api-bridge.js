@@ -2,6 +2,7 @@
    1. Trước khi app.js chạy: lấy mọi đơn của từng shop từ backend (GET /findings?detail=true) và ghi vào window.DATA.
       Đơn demo có sẵn trong data.js giữ lời mô tả, chỉ thay số; các đơn khác dựng từ kết quả rule.
    2. Ô "Hỏi AI" ở trang đơn có thêm nút gọi Advisor thật (Claude) qua POST /api/v1/ai/advisor/run.
+   3. Nạp chat.js: khung hỏi đáp về đơn hàng.
    Nếu API lỗi, giao diện chạy tiếp bằng data.js như cũ. */
 "use strict";
 (() => {
@@ -28,6 +29,9 @@
     });
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
   }
+
+  bridge.post = post;
+  bridge.token = token;
 
   /* Tên và việc cần làm theo reference/root_causes.csv của BTC */
   const RC = {
@@ -134,6 +138,7 @@
   function loadApp() {
     const s = document.createElement("script");
     s.src = "app.js";
+    s.onload = () => { const c = document.createElement("script"); c.src = "chat.js"; document.body.appendChild(c); };
     document.body.appendChild(s);
   }
 

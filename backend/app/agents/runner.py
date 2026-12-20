@@ -11,8 +11,11 @@ from datetime import datetime
 from .. import db
 from .. import events as ev
 from .. import repository as repo
+from .. import telemetry
 from ..ai_gateway.gateway import AIGateway, GatewayBlocked
 from ..audit.log import VN_TZ
+from ..rules.routing import recommended_actions
+from ..validator.meaning import from_finding
 from ..validator.validator import CODE_RE, ValidationContext, dates_in, validate
 
 REF_FIELDS = ("provider_order_ref", "provider_txn_id", "channel_order_ref", "end_to_end_id")
@@ -31,7 +34,8 @@ from .specs import AGENTS
 MAX_ATTEMPTS = 2  # 1 lần gọi + tối đa 1 lần thử lại
 # Kiểm tra mà chi tiết chỉ gồm giá trị do chính AI viết ra (số, ngày, mã, câu) nên gửi lại được.
 # records_belong_to_merchant chỉ gửi tên: chi tiết của nó có thể gợi ý record thuộc merchant khác.
-FEEDBACK_DETAIL_OK = {"schema", "amounts_match_rules", "dates_match_rules", "root_cause_in_catalog", "no_executed_claims"}
+FEEDBACK_DETAIL_OK = {"schema", "amounts_match_rules", "dates_match_rules", "root_cause_in_catalog", "no_executed_claims",
+                      "meaning_matches_rules"}
 
 
 def feedback(vr) -> dict:
@@ -128,10 +132,17 @@ class AgentRunner:
                                  known_tokens=known_tokens(spec, pack),
                                  # hành động ứng viên chưa lưu: mã của nó vẫn là mã hợp lệ của merchant này
                                  known_refs=known_refs(spec, pack) | ({action["action_id"]} if action else set()))
+        if agent == "advisor":  # Investigator bàn cả giả thuyết bị loại, nên không áp luật "nói đúng kết luận"
+            status = finding.get("status") or ("WAIT" if finding["root_cause_code"] == "IN_TRANSIT" else "OPEN")
+            vctx.orders = {finding["order_id"]: from_finding(
+                finding, status, recommended_actions(finding) if status not in ("WAIT", "MATCHED") else [],
+                repo.actions(self.conn, merchant_id, finding["order_id"]) + ([action] if action and "status" in action else []))}
+            vctx.focus = finding["order_id"]
         gateway: AIGateway = self.gateway_for(simulate)
         run = dict(run_id=f"AIR-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, order_id=finding["order_id"],
                    agent=agent, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),
-                   prompt_version=spec.prompt_version, simulate=simulate, attempts=[], action_id=action["action_id"] if action else None)
+                   prompt_version=spec.prompt_version, simulate=simulate, attempts=[],
+                   action_id=action["action_id"] if action else None, request_id=telemetry.current_request_id())
         try:
             for i in range(MAX_ATTEMPTS):
                 # Lần thử lại gửi kèm TÊN các kiểm tra bị trượt (không kèm output cũ hay dữ liệu) để model tự sửa.
@@ -139,7 +150,10 @@ class AgentRunner:
                 res = gateway.run(agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate))
                 vr = validate(spec, res.raw, vctx)
                 run.update(provider=res.provider, model=res.model, fields_sent=res.fields_sent, cache_key=res.cache_key)
-                run["attempts"].append(dict(attempt=i + 1, cached=res.cached, validation=vr.as_dict()))
+                run["attempts"].append(dict(attempt=i + 1, cached=res.cached, duration_ms=res.duration_ms,
+                                            usage=res.usage, validation=vr.as_dict()))
+                telemetry.log("ai_validation", run_id=run["run_id"], agent=agent, order_id=run["order_id"], attempt=i + 1,
+                              ok=vr.ok, failed_checks=vr.errors or None)
                 if vr.ok:
                     break
                 self.bus.publish(ev.AI_VALIDATION_FAILED, actor=f"agent:{agent}", merchant_id=merchant_id,
@@ -152,14 +166,15 @@ class AgentRunner:
             run["kind"] = (vr.parsed or {}).get("kind") or ("investigation" if agent == "investigator" else None)
             run["blocked_output"] = None if vr.ok else "Output bị validator chặn, không hiển thị cho người dùng."
         except GatewayBlocked as e:
+            if e.call:
+                run["attempts"].append(dict(attempt=len(run["attempts"]) + 1, cached=False, validation=None) | e.call)
             run.update(status="BLOCKED", output=None, blocked_reason=e.reason, blocked_detail=e.detail,
                        provider=gateway.provider_info["provider"], model=gateway.provider_info["model"])
-        repo.save_ai_run(self.conn, run)
-
-        self.conn.commit()
-        self.bus.publish(ev.AI_DRAFT, actor=f"agent:{agent}", merchant_id=merchant_id, subject_id=finding["finding_id"],
-                         payload=dict(run_id=run["run_id"], model=run.get("model"), provider=run.get("provider"),
-                                      prompt_version=spec.prompt_version, input_fields=run.get("fields_sent", []),
-                                      status=run["status"], source_links=finding["evidence_refs"],
-                                      output=run.get("output") if run["status"] == "VALID" else None))
+        with db.transaction(self.conn):
+            repo.save_ai_run(self.conn, run)
+            self.bus.publish(ev.AI_DRAFT, actor=f"agent:{agent}", merchant_id=merchant_id, subject_id=finding["finding_id"],
+                             payload=dict(run_id=run["run_id"], model=run.get("model"), provider=run.get("provider"),
+                                          prompt_version=spec.prompt_version, input_fields=run.get("fields_sent", []),
+                                          status=run["status"], source_links=finding["evidence_refs"],
+                                          output=run.get("output") if run["status"] == "VALID" else None))
         return run

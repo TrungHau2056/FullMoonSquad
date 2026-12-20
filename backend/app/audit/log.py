@@ -12,6 +12,8 @@ import sqlite3
 import threading
 from datetime import datetime, timezone, timedelta
 
+from .. import db
+
 VN_TZ = timezone(timedelta(hours=7))
 GENESIS = "0" * 64
 _lock = threading.Lock()
@@ -28,6 +30,8 @@ CREATE TABLE IF NOT EXISTS audit_log (
   prev_hash TEXT NOT NULL,
   hash TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS ix_audit_merchant ON audit_log(merchant_id, seq);
+CREATE INDEX IF NOT EXISTS ix_audit_subject ON audit_log(subject_id, seq);
 CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log chỉ cho ghi thêm'); END;
 CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit_log
@@ -46,17 +50,29 @@ def _digest(prev: str, ts: str, event_type: str, actor: str, merchant_id, subjec
 
 def append(conn: sqlite3.Connection, event_type: str, actor: str, merchant_id: str | None,
            subject_id: str | None, payload: dict) -> dict:
-    with _lock:
+    return append_many(conn, [(event_type, actor, merchant_id, subject_id, payload)])
+
+
+def append_many(conn: sqlite3.Connection, batch: list[tuple]) -> dict | None:
+    """Ghi một lô sự kiện (event_type, actor, merchant_id, subject_id, payload) trong một giao dịch. Trả dòng cuối.
+
+    Đọc dòng cuối và ghi tiếp nằm chung một giao dịch để chuỗi băm không bị rẽ nhánh khi có hai bên cùng ghi.
+    """
+    if not batch:
+        return None
+    with db.transaction(conn), _lock:
         row = conn.execute("SELECT hash FROM audit_log ORDER BY seq DESC LIMIT 1").fetchone()
-        prev = row[0] if row else GENESIS
-        ts = datetime.now(VN_TZ).isoformat(timespec="seconds")
-        p = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
-        h = _digest(prev, ts, event_type, actor, merchant_id, subject_id, p)
-        cur = conn.execute(
-            "INSERT INTO audit_log (ts, event_type, actor, merchant_id, subject_id, payload, prev_hash, hash) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (ts, event_type, actor, merchant_id, subject_id, p, prev, h))
-        conn.commit()
-        return dict(seq=cur.lastrowid, ts=ts, hash=h)
+        h = row[0] if row else GENESIS
+        out = []
+        for event_type, actor, merchant_id, subject_id, payload in batch:
+            prev, ts = h, datetime.now(VN_TZ).isoformat(timespec="seconds")
+            p = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
+            h = _digest(prev, ts, event_type, actor, merchant_id, subject_id, p)
+            out.append((ts, event_type, actor, merchant_id, subject_id, p, prev, h))
+        conn.executemany("INSERT INTO audit_log (ts, event_type, actor, merchant_id, subject_id, payload, prev_hash, hash) "
+                         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)", out)
+        seq = conn.execute("SELECT MAX(seq) FROM audit_log").fetchone()[0]
+    return dict(seq=seq, ts=ts, hash=h)
 
 
 def verify(conn: sqlite3.Connection) -> dict:
@@ -73,7 +89,7 @@ def verify(conn: sqlite3.Connection) -> dict:
 
 
 def events(conn: sqlite3.Connection, merchant_id: str | None, subject_id: str | None = None,
-           limit: int = 200) -> list[dict]:
+           limit: int = 200, before_seq: int | None = None) -> list[dict]:
     sql = "SELECT seq, ts, event_type, actor, merchant_id, subject_id, payload, hash FROM audit_log WHERE 1=1"
     params: list = []
     if merchant_id is not None:
@@ -82,8 +98,22 @@ def events(conn: sqlite3.Connection, merchant_id: str | None, subject_id: str | 
     if subject_id:
         sql += " AND (subject_id = ? OR subject_id LIKE ?)"
         params += [subject_id, f"%{subject_id}%"]
+    if before_seq is not None:
+        sql += " AND seq < ?"
+        params.append(before_seq)
     sql += " ORDER BY seq DESC LIMIT ?"
     params.append(limit)
+    return _rows(conn, sql, params)
+
+
+def for_subjects(conn: sqlite3.Connection, merchant_id: str, subject_ids: list[str]) -> list[dict]:
+    """Mọi sự kiện của đúng các đối tượng này (không giới hạn số dòng), cũ trước mới sau."""
+    marks = ", ".join("?" for _ in subject_ids)
+    return _rows(conn, "SELECT seq, ts, event_type, actor, merchant_id, subject_id, payload, hash FROM audit_log "
+                       f"WHERE merchant_id = ? AND subject_id IN ({marks}) ORDER BY seq", [merchant_id, *subject_ids])
+
+
+def _rows(conn: sqlite3.Connection, sql: str, params: list) -> list[dict]:
     out = []
     for r in conn.execute(sql, params):
         d = dict(zip(("seq", "ts", "event_type", "actor", "merchant_id", "subject_id", "payload", "hash"), r))

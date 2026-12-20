@@ -7,6 +7,7 @@ Thay bằng adapter thật (Bedrock, Claude API...) trong adapters/llm/ mà khô
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 
 
@@ -25,6 +26,13 @@ class MockLLM:
     def complete(self, *, agent: str, system: str, payload: dict, temperature: float) -> str:
         out = investigator(payload) if agent == "investigator" else advisor(payload)
         return json.dumps(out, ensure_ascii=False)
+
+    def converse(self, *, system: str, messages: list[dict], tools: list[dict], on_text=None) -> dict:
+        out = chat(messages, {t["name"] for t in tools})
+        if on_text:
+            for piece in re.findall(r"\S+\s*", out["text"]):
+                on_text(piece)
+        return out
 
 
 # ---------------------------------------------------------------- Investigator
@@ -155,11 +163,13 @@ def advisor(p: dict) -> dict:
         amounts = [abs(r["open_exposure_vnd"]), r["received_vnd"], r["entitled_net_vnd"], a.get("amount_vnd", 0)]
         text = (f"Khách của đơn {oid} bị thu tiền hai lần. Shop nhận {_v(r['received_vnd'])}, trong khi theo hợp đồng chỉ "
                 f"được {_v(r['entitled_net_vnd'])}: đang giữ thừa {_v(abs(r['open_exposure_vnd']))} của khách. "
-                f"Đề xuất hoàn khách {_v(a.get('amount_vnd', 0))}, cần {appr_txt}. Bút toán sửa sổ là đề xuất riêng, "
-                f"luôn cần 2 người duyệt. Đây là ưu tiên P0: tiền của khách xử lý trước.")
+                + (f"Đề xuất bút toán sửa sổ {_v(a['amount_vnd'])}, cần {appr_txt}." if a.get("action_type") == "LEDGER_FIX" else
+                   f"Đề xuất hoàn khách {_v(a.get('amount_vnd', 0))}, cần {appr_txt}. Bút toán sửa sổ là đề xuất riêng, "
+                   f"luôn cần 2 người duyệt. Đây là ưu tiên P0: tiền của khách xử lý trước."))
     elif code == "CANCEL_NOT_REFUNDED":
         amounts = [abs(r["open_exposure_vnd"]), a.get("amount_vnd", 0)]
-        text = (f"Đơn {oid} đã hủy nhưng khách chưa được hoàn tiền. Đề xuất hoàn {_v(a.get('amount_vnd', 0))}, "
+        what = "bút toán sửa sổ" if a.get("action_type") == "LEDGER_FIX" else "hoàn"
+        text = (f"Đơn {oid} đã hủy nhưng khách chưa được hoàn tiền. Đề xuất {what} {_v(a.get('amount_vnd', 0))}, "
                 f"cần {appr_txt}. Ưu tiên P0.")
     else:
         amt = abs(r["open_exposure_vnd"]) or a.get("amount_vnd", 0)
@@ -170,3 +180,31 @@ def advisor(p: dict) -> dict:
                 amounts_cited_vnd=[x for x in amounts if x is not None], dates_cited=dates, evidence_refs=refs,
                 recipient=a.get("recipient") if kind == "claim_draft" else None,
                 assumptions=[])
+
+
+# ---------------------------------------------------------------- Hỏi đáp
+def chat(messages: list[dict], tools: set[str]) -> dict:
+    """Bước 1 chọn một hàm theo từ khóa, bước 2 viết lại kết quả. Đủ để test luồng, không thay model thật."""
+    last = messages[-1]["content"]
+    if isinstance(last, list):  # đã có kết quả tra cứu
+        r = json.loads(last[0]["content"])
+        if r.get("found") and "missing_vnd" in r:
+            text = (f"{r['order_id']}: {r['status_label']}. Phải nhận {_v(r['must_receive_vnd'])}, còn thiếu "
+                    f"{_v(r['missing_vnd'])}, hạn trả {_d(r['due_date'])}.")
+        elif "orders" in r:
+            text = f"Có {r['order_count']} đơn, tổng còn thiếu {_v(r['total_missing_vnd'])}.\n" + "\n".join(
+                f"- {o['order_id']}: còn thiếu {_v(o['missing_vnd'])}" for o in r["orders"][:5])
+        elif "match_rate_pct" in r:
+            text = f"Shop có {r['order_count']} đơn, tổng còn thiếu {_v(r['total_missing_vnd'])}."
+        else:
+            text = r.get("message") or "Hệ thống chưa có dữ liệu này."
+        return dict(content=text, text=text, tool_calls=[])
+    q = last.split("Câu hỏi:")[-1]
+    m = re.search(r"ORD-\d{5}", q.upper()) or re.search(r"ORD-\d{5}", last)
+    name, args = ("get_order", {"order_id": m.group(0)}) if m else \
+        ("shop_summary", {}) if "tổng quan" in q.lower() else ("search_orders", {"status": "can_xu_ly"})
+    if name not in tools:
+        text = "Hệ thống chưa có dữ liệu này."
+        return dict(content=text, text=text, tool_calls=[])
+    call = dict(id="toolu_mock", name=name, input=args)
+    return dict(content=[dict(type="tool_use", **call)], text="", tool_calls=[call])

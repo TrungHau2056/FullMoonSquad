@@ -20,7 +20,8 @@ import time
 from collections import defaultdict, deque
 from dataclasses import dataclass
 
-from fastapi import Header, HTTPException, Request
+from fastapi import Header, HTTPException, Request, Security
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from .. import events as ev
 from ..approvals import consent as consent_svc
@@ -136,6 +137,7 @@ class Gate:
         if not uid:
             raise HTTPException(401, detail=dict(code="unauthenticated", message="Phiên đăng nhập không hợp lệ hoặc đã hết hạn."))
         u = USERS[uid]
+        request.state.user_id = uid  # cho dòng log của request
         p = Principal(user_id=uid, name=u["name"], role=u["role"], home_merchant=u["merchant_id"])
 
         # 3. RBAC (kiểm trước cô lập để agent/RM gọi sai API bị chặn sớm)
@@ -165,11 +167,17 @@ class Gate:
             exc = self._deny(429, "rate_limited", "Gọi AI quá nhiều lần, thử lại sau 1 phút.", p, request, p.merchant_id)
             exc.headers = {"Retry-After": str(AI_RATE_LIMIT[1])}
             raise exc
+        request.state.merchant_id = p.merchant_id
         return p
 
 
-def bearer(authorization: str | None = Header(default=None)) -> str | None:
-    return authorization
+# auto_error=False: thiếu token thì middleware và Gate trả 401 theo RFC 9457, không dùng lỗi mặc định của FastAPI.
+bearer_scheme = HTTPBearer(auto_error=False, scheme_name="Đăng nhập",
+                           description="Dán `access_token` lấy từ `POST /auth/login`, không cần gõ chữ Bearer.")
+
+
+def bearer(cred: HTTPAuthorizationCredentials | None = Security(bearer_scheme)) -> str | None:
+    return cred.credentials if cred else None
 
 
 def x_merchant(x_merchant_id: str | None = Header(default=None)) -> str | None:

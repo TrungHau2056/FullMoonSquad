@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+import logging
+from dataclasses import dataclass, field
+from time import perf_counter
 
+from .. import telemetry
 from ..agents.specs import AGENTS, AgentSpec
 from ..ingest.pii import find_pii
 from ..ports import LLMProvider
@@ -30,6 +33,7 @@ class GatewayBlocked(Exception):
     def __init__(self, reason: str, detail: str):
         super().__init__(detail)
         self.reason, self.detail = reason, detail
+        self.call: dict | None = None  # số đo của lần gọi model đã hỏng; None nếu bị chặn trước khi gọi
 
 
 @dataclass
@@ -42,6 +46,29 @@ class GatewayResult:
     model: str
     cache_key: str
     cached: bool
+    duration_ms: int = 0
+    usage: dict = field(default_factory=dict)
+
+
+@dataclass
+class ChatStep:
+    """Một lần model trả lời trong hội thoại: hoặc xin tra cứu (tool_calls), hoặc là câu trả lời (text)."""
+    content: list | str
+    text: str
+    tool_calls: list[dict]
+    provider: str = ""
+    model: str = ""
+    usage: dict = field(default_factory=dict)
+
+
+def _readable(messages: list[dict]) -> str:
+    """Phần chữ của hội thoại để quét PII. Bỏ khối suy nghĩ: đó là chuỗi mã hóa, dễ bị nhận nhầm là số điện thoại."""
+    out = []
+    for m in messages:
+        c = m["content"]
+        out += [c] if isinstance(c, str) else [b.get("content") or b.get("text") or json.dumps(b.get("input"), ensure_ascii=False)
+                                               for b in c if b.get("type") not in ("thinking", "redacted_thinking")]
+    return "\n".join(out)
 
 
 def _filter(rows: list[dict] | dict, allowed: tuple[str, ...]):
@@ -98,9 +125,14 @@ class AIGateway:
         body = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
         pii = find_pii(body)
         if pii:
+            telemetry.log("ai_blocked", logging.WARNING, agent=agent, merchant_id=merchant_id, reason="pii_in_prompt")
             raise GatewayBlocked("pii_in_prompt", f"Prompt chứa PII loại {pii}; không gửi tới LLM")
         key = hashlib.sha256(f"{agent}|{spec.prompt_version}|{self._provider.model}|{body}".encode()).hexdigest()[:16]
         cached = use_cache and key in self._cache
+        telemetry.begin_llm_call()
+        start = perf_counter()
+        info = dict(agent=agent, merchant_id=merchant_id, provider=self._provider.name, model=self._provider.model,
+                    prompt_version=spec.prompt_version, cache_key=key)
         if cached:
             raw = self._cache[key]
         else:
@@ -108,10 +140,49 @@ class AIGateway:
                 raw = self._provider.complete(agent=agent, system=spec.system_prompt, payload=payload,
                                               temperature=spec.temperature)
             except Exception as e:  # mạng, hết hạn mức, CLI lỗi: rơi về kết quả rule, không làm hỏng luồng
-                raise GatewayBlocked("llm_unavailable", f"Không gọi được mô hình: {type(e).__name__}") from e
+                ms, usage = telemetry.ms_since(start), telemetry.llm_usage()
+                cause = type(e.__cause__).__name__ if e.__cause__ else None
+                telemetry.log("ai_call", logging.ERROR, **info, ok=False, duration_ms=ms, error=type(e).__name__,
+                              cause=cause, http_status=getattr(e.__cause__, "status_code", None),
+                              **({"provider_request_id": getattr(e.__cause__, "request_id", None)} | usage))
+                blocked = GatewayBlocked("llm_unavailable", f"Không gọi được mô hình: {type(e).__name__}")
+                blocked.call = dict(duration_ms=ms, usage=usage, error=cause or type(e).__name__)
+                raise blocked from e
             self._cache[key] = raw
+        ms, usage = telemetry.ms_since(start), telemetry.llm_usage()
+        telemetry.log("ai_call", **info, ok=True, cached=cached, duration_ms=ms, **usage)
         return GatewayResult(raw=raw, payload=payload, fields_sent=fields, prompt_version=spec.prompt_version,
-                             provider=self._provider.name, model=self._provider.model, cache_key=key, cached=cached)
+                             provider=self._provider.name, model=self._provider.model, cache_key=key, cached=cached,
+                             duration_ms=ms, usage=usage)
+
+    def converse(self, *, agent: str, merchant_id: str, system: str, messages: list[dict], tools: list[dict],
+                 prompt_version: str, on_text=None) -> ChatStep:
+        """Một bước hội thoại có hàm tra cứu. Không đụng kho chính nên gọi được từ luồng phụ.
+
+        Dữ liệu trong `messages` do hàm tra cứu liệt kê từng trường (chat/tools.py); ở đây quét PII lần cuối."""
+        pii = find_pii(_readable(messages))
+        if pii:
+            telemetry.log("ai_blocked", logging.WARNING, agent=agent, merchant_id=merchant_id, reason="pii_in_prompt")
+            raise GatewayBlocked("pii_in_prompt", f"Prompt chứa PII loại {pii}; không gửi tới LLM")
+        if not hasattr(self._provider, "converse"):
+            raise GatewayBlocked("chat_not_supported", f"{self._provider.name} chưa hỗ trợ hỏi đáp")
+        info = dict(agent=agent, merchant_id=merchant_id, provider=self._provider.name, model=self._provider.model,
+                    prompt_version=prompt_version)
+        telemetry.begin_llm_call()
+        start = perf_counter()
+        try:
+            out = self._provider.converse(system=system, messages=messages, tools=tools,
+                                          **({"on_text": on_text} if on_text else {}))
+        except Exception as e:
+            cause = e.__cause__
+            telemetry.log("ai_call", logging.ERROR, **info, ok=False, duration_ms=telemetry.ms_since(start),
+                          error=type(e).__name__, cause=type(cause).__name__ if cause else None,
+                          http_status=getattr(cause, "status_code", None),
+                          **({"provider_request_id": getattr(cause, "request_id", None)} | telemetry.llm_usage()))
+            raise GatewayBlocked("llm_unavailable", f"Không gọi được mô hình: {type(e).__name__}") from e
+        usage = telemetry.llm_usage()
+        telemetry.log("ai_call", **info, ok=True, duration_ms=telemetry.ms_since(start), **usage)
+        return ChatStep(**out, provider=self._provider.name, model=self._provider.model, usage=usage)
 
     def clear_cache(self) -> None:
         self._cache.clear()

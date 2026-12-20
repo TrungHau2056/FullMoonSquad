@@ -112,3 +112,25 @@ def test_advisor_may_cite_the_unsaved_candidate_action_id(client, login):
     finally:
         ValidationContext.__init__ = orig
     assert "ACT-ORD-F1818-9" in seen["refs"]
+
+
+def test_converse_streams_text_and_keeps_usage():
+    from types import SimpleNamespace as N
+    from app import telemetry
+    from app.adapters.llm.anthropic_api import AnthropicLLM
+
+    block = N(type="text", text="Xin chào", to_dict=lambda: {"type": "text", "text": "Xin chào"})
+    final = N(content=[block], stop_reason="end_turn", model="claude-sonnet-5-5", usage=N(input_tokens=3, output_tokens=2))
+
+    class Stream:
+        text_stream, request_id = ["Xin ", "chào"], "req_stream"
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def get_final_message(self): return final
+
+    client = N(messages=N(stream=lambda **kw: Stream()))
+    client.with_options = lambda **kw: client
+    got = []
+    out = AnthropicLLM(client=client).converse(system="s", messages=[], tools=[], on_text=got.append)
+    assert got == ["Xin ", "chào"] and out["text"] == "Xin chào"
+    assert telemetry.llm_usage()["provider_request_id"] == "req_stream" and telemetry.llm_usage()["output_tokens"] == 2

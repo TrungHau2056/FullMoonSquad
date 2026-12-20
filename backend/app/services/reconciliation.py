@@ -31,22 +31,22 @@ def reconcile_merchant(conn, bus: ev.EventBus, merchant_id: str, cutoff: date = 
     for f in findings:
         if dup & set(f["evidence_refs"]):
             f["data_issues"] = sorted(set(f["data_issues"]) | {"duplicate_source_row"})
-    repo.save_findings(conn, findings)
     channels = by_channel(findings)
     merchant = data["merchants"][0]
     analysis = dict(merchant=merchant, summary=merchant_summary(findings, result["non_revenue"], result["batch_checks"]),
                     channels=channels, recommendation=recommend(merchant, channels),
                     batch_checks=result["batch_checks"], cutoff_date=cutoff.isoformat(), rule_version=config.RULE_VERSION)
-    repo.save_analysis(conn, merchant_id, analysis)
-    conn.commit()
-    for f in findings:
-        bus.publish(ev.FINDING_GENERATED, actor="system:rule-engine", merchant_id=merchant_id, subject_id=f["finding_id"],
-                    payload=dict(finding_id=f["finding_id"], order_id=f["order_id"], code=f["root_cause_code"],
-                                 exposure_vnd=f["open_exposure_vnd"], priority=f["priority"],
-                                 rule_version=f["rule_version"], classifier=f["classifier"],
-                                 source_refs=f["evidence_refs"]))
+    with db.transaction(conn):  # kết quả và nhật ký của một merchant vào kho cùng lúc
+        repo.save_findings(conn, findings)
+        repo.save_analysis(conn, merchant_id, analysis)
+        bus.publish_many([
+            (ev.FINDING_GENERATED, "system:rule-engine", merchant_id, f["finding_id"],
+             dict(finding_id=f["finding_id"], order_id=f["order_id"], code=f["root_cause_code"],
+                  exposure_vnd=f["open_exposure_vnd"], priority=f["priority"], rule_version=f["rule_version"],
+                  classifier=f["classifier"], source_refs=f["evidence_refs"])) for f in findings])
     return analysis
 
 
 def reconcile_all(conn, bus: ev.EventBus) -> dict[str, dict]:
-    return {m: reconcile_merchant(conn, bus, m) for m in merchant_ids(conn)}
+    with db.transaction(conn):
+        return {m: reconcile_merchant(conn, bus, m) for m in merchant_ids(conn)}

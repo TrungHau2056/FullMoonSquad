@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from .. import db
 from .. import events as ev
 from .. import repository as repo
 from ..audit.log import VN_TZ
@@ -92,11 +93,11 @@ class ApprovalService:
         a["updated_at"] = now()
         a.setdefault("history", []).append(dict(event=event, before=before, after=a["status"], by=actor_id,
                                                 at=a["updated_at"]))
-        repo.save_action(self.conn, a)
-        self.conn.commit()
-        self.bus.publish(ev.ACTION_STATUS_CHANGED, actor=actor_id, merchant_id=a["merchant_id"],
-                         subject_id=a["action_id"],
-                         payload=dict(event=event, before=before, after=a["status"], owner=a.get("owner")))
+        with db.transaction(self.conn):
+            repo.save_action(self.conn, a)
+            self.bus.publish(ev.ACTION_STATUS_CHANGED, actor=actor_id, merchant_id=a["merchant_id"],
+                             subject_id=a["action_id"],
+                             payload=dict(event=event, before=before, after=a["status"], owner=a.get("owner")))
 
     def _base(self, f: dict, rec: dict, source: str, maker: str, maker_info: dict) -> dict:
         return dict(
@@ -165,10 +166,12 @@ class ApprovalService:
                               assumptions=out.get("assumptions", []), written_by="ai",
                               suggested_cause=((inv or {}).get("output") or {}).get("root_cause_code"))
             a["ai_run_id"] = run["run_id"]
-        self._save(a, a["maker"], None, "draft")
-        self.bus.publish(ev.APPROVAL_REQUESTED, actor=a["maker"], merchant_id=merchant_id, subject_id=a["action_id"],
-                         payload=dict(action_id=a["action_id"], maker=a["maker"], amount_vnd=a["amount_vnd"],
-                                      required_approvals=a["required_approvals"], reason=a["label"], source=a["source"]))
+        with db.transaction(self.conn):
+            self._save(a, a["maker"], None, "draft")
+            self.bus.publish(ev.APPROVAL_REQUESTED, actor=a["maker"], merchant_id=merchant_id, subject_id=a["action_id"],
+                             payload=dict(action_id=a["action_id"], maker=a["maker"], amount_vnd=a["amount_vnd"],
+                                          required_approvals=a["required_approvals"], reason=a["label"],
+                                          source=a["source"]))
         return dict(action=a, ai_run=None if manual is not None else run, finding_status=status, message=None)
 
     def _no_duplicate(self, f: dict, atype: str) -> None:
@@ -203,11 +206,12 @@ class ApprovalService:
         else:  # request_info: quay về người lập, các lượt duyệt đã có bị xóa
             a["info_requests"].append(stamp)
             a["status"], a["approval_1"], a["approval_2"] = fsm.PROPOSED, None, None
-        self.bus.publish(ev.APPROVAL_COMPLETED, actor=actor.user_id, merchant_id=merchant_id, subject_id=action_id,
-                         payload=dict(decision=decision, level=lv, approver=actor.user_id, comment=stamp["comment"]))
-        self._save(a, actor.user_id, before, decision)
-        if a["action_type"] == "WRITE_OFF" and a["status"] == fsm.APPROVED:
-            self._close_write_off(a, actor)
+        with db.transaction(self.conn):  # quyết định, trạng thái mới và nhật ký: xong cả hoặc không có gì
+            self.bus.publish(ev.APPROVAL_COMPLETED, actor=actor.user_id, merchant_id=merchant_id, subject_id=action_id,
+                             payload=dict(decision=decision, level=lv, approver=actor.user_id, comment=stamp["comment"]))
+            self._save(a, actor.user_id, before, decision)
+            if a["action_type"] == "WRITE_OFF" and a["status"] == fsm.APPROVED:
+                self._close_write_off(a, actor)
         return self.view(a, actor)
 
     def _recheck(self, a: dict) -> dict | None:
@@ -236,13 +240,15 @@ class ApprovalService:
                 raise DomainError("reference_required", "Nhập mã tham chiếu của việc đã làm ngoài app.", 422)
             a["outcome"] = _stamp(actor, note) | dict(external_ref=redact(external_ref.strip()))
             a["status"] = fsm.COMPLETED_EXTERNALLY
-            self._save(a, actor.user_id, before, "executed")
-            self.track(a, actor.user_id)
+            with db.transaction(self.conn):
+                self._save(a, actor.user_id, before, "executed")
+                self.track(a, actor.user_id)
         elif kind == "partner_reply":
             # Phản hồi của đối tác chỉ được ghi lại: không tự đóng ca (sơ đồ 5).
             a["replies"].append(_stamp(actor, note) | dict(reply=reply or "pending"))
-            self._save(a, actor.user_id, before, "partner_reply")
-            self.track(a, actor.user_id)
+            with db.transaction(self.conn):
+                self._save(a, actor.user_id, before, "partner_reply")
+                self.track(a, actor.user_id)
         else:  # write_off: lập hành động xóa nợ cho phần chưa thu, cần 2 người duyệt
             if not note.strip():
                 raise DomainError("reason_required", "Đề xuất xóa nợ phải có lý do.", 422)
@@ -257,11 +263,12 @@ class ApprovalService:
                            actor.user_id, _stamp(actor, note))
             w["write_off_for"] = a["action_id"]
             w["draft"] = dict(text=redact(note), evidence_refs=w["evidence_refs"], written_by="human")
-            self._save(w, actor.user_id, None, "draft")
-            self.bus.publish(ev.APPROVAL_REQUESTED, actor=actor.user_id, merchant_id=merchant_id,
-                             subject_id=w["action_id"],
-                             payload=dict(action_id=w["action_id"], maker=actor.user_id, amount_vnd=remaining,
-                                          required_approvals=2, reason=w["label"], source="manual"))
+            with db.transaction(self.conn):
+                self._save(w, actor.user_id, None, "draft")
+                self.bus.publish(ev.APPROVAL_REQUESTED, actor=actor.user_id, merchant_id=merchant_id,
+                                 subject_id=w["action_id"],
+                                 payload=dict(action_id=w["action_id"], maker=actor.user_id, amount_vnd=remaining,
+                                              required_approvals=2, reason=w["label"], source="manual"))
             return dict(action=self.view(a, actor), write_off=self.view(w, actor))
         return dict(action=self.view(a, actor), write_off=None)
 
@@ -286,13 +293,13 @@ class ApprovalService:
             a["status"] = fsm.CLOSED
         else:
             a["status"] = fsm.PARTLY_RECOVERED
-        if before != a["status"]:
-            self._save(a, actor_id, before, "evidence_found")
-        else:
-            repo.save_action(self.conn, a)
-            self.conn.commit()
-        if kind == "bank_credit":
-            self._propose_receipt_entry(a, newly)
+        with db.transaction(self.conn):
+            if before != a["status"]:
+                self._save(a, actor_id, before, "evidence_found")
+            else:
+                repo.save_action(self.conn, a)
+            if kind == "bank_credit":
+                self._propose_receipt_entry(a, newly)
         return a
 
     def _propose_receipt_entry(self, claim: dict, amount: int) -> None:
@@ -321,14 +328,14 @@ class ApprovalService:
 
     def add_receipt(self, merchant_id: str, order_id: str, kind: str, amount_vnd: int, actor: Actor) -> list[dict]:
         """Chỉ cho demo: giả lập một báo có / bản ghi hoàn / bút toán mới về, rồi theo dõi lại các hành động."""
-        repo.save_demo_receipt(self.conn, dict(merchant_id=merchant_id, order_id=order_id, kind=kind,
-                                               amount_vnd=amount_vnd, created_at=now(), by=actor.user_id))
-        self.conn.commit()
         changed = []
-        for a in repo.actions(self.conn, merchant_id, order_id):
-            if a["status"] in fsm.TRACKING:
-                before = a["status"]
-                a = self.track(a, actor.user_id)
-                changed.append(dict(action_id=a["action_id"], before=before, after=a["status"],
-                                    recovered_vnd=a["recovered_vnd"]))
+        with db.transaction(self.conn):
+            repo.save_demo_receipt(self.conn, dict(merchant_id=merchant_id, order_id=order_id, kind=kind,
+                                                   amount_vnd=amount_vnd, created_at=now(), by=actor.user_id))
+            for a in repo.actions(self.conn, merchant_id, order_id):
+                if a["status"] in fsm.TRACKING:
+                    before = a["status"]
+                    a = self.track(a, actor.user_id)
+                    changed.append(dict(action_id=a["action_id"], before=before, after=a["status"],
+                                        recovered_vnd=a["recovered_vnd"]))
         return changed

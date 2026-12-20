@@ -6,6 +6,7 @@ Mọi truy vấn dữ liệu nghiệp vụ đi qua MerchantScope: merchant_id đ
 from __future__ import annotations
 
 import sqlite3
+import threading
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -35,10 +36,56 @@ OPTIONAL_COLUMNS: dict[str, tuple[str, ...]] = {
 }
 
 
-def connect(path=None) -> sqlite3.Connection:
-    conn = sqlite3.connect(path or config.STORE_DB, check_same_thread=False, timeout=10)
+class Store(sqlite3.Connection):
+    """Kết nối SQLite có giao dịch lồng nhau: bên trong `transaction()`, mọi commit() lẻ được hoãn tới khối ngoài cùng."""
+
+    def __init__(self, *args, **kw):
+        super().__init__(*args, **kw)
+        self._depth = 0
+        self._tx_lock = threading.RLock()
+
+    def commit(self) -> None:
+        if self._depth == 0:
+            super().commit()
+
+    @contextmanager
+    def transaction(self) -> Iterator["Store"]:
+        with self._tx_lock:
+            if self._depth == 0 and not self.in_transaction:
+                # Giữ quyền ghi ngay từ đầu: đọc dòng nhật ký cuối rồi ghi dòng kế tiếp không bị kết nối khác chen giữa.
+                self.execute("BEGIN IMMEDIATE")
+            self._depth += 1
+            try:
+                yield self
+            except BaseException:
+                self._depth -= 1
+                if self._depth == 0:
+                    self.rollback()
+                raise
+            self._depth -= 1
+            if self._depth == 0:
+                super().commit()
+
+
+@contextmanager
+def transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Ghi nhiều thứ cùng lúc: xong cả hoặc không có gì. Dùng cho "đổi trạng thái + ghi nhật ký".
+
+    Không bọc lời gọi AI (giữ quyền ghi quá lâu) và không bọc đoạn ghi ACCESS_DENIED rồi ném lỗi (sẽ mất dòng nhật ký).
+    """
+    if isinstance(conn, Store):
+        with conn.transaction():
+            yield conn
+        return
+    yield conn  # kết nối sqlite3 thường (test đơn vị): commit như trước
+    conn.commit()
+
+
+def connect(path=None) -> Store:
+    conn = sqlite3.connect(path or config.STORE_DB, check_same_thread=False, timeout=10, factory=Store)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA journal_mode = WAL")  # đọc không phải chờ ghi
     return conn
 
 

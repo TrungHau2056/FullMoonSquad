@@ -57,6 +57,8 @@ class Tokenizer:
         if not value:
             return value
         tok = token_for(value, kind)
+        if self.known.get(value) == tok:  # đã có trong vault
+            return tok
         _vault_put(self.vault, tok, kind, value)
         self.known[value] = tok
         return tok

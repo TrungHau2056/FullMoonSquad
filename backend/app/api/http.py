@@ -46,6 +46,7 @@ def request_id(request: Request) -> str:
 
 def problem(request: Request, status: int, code: str, detail: str, headers: dict | None = None,
             **extensions) -> JSONResponse:
+    request.state.error_code = code  # cho dòng log của request
     body = dict(type=PROBLEM_BASE + code, title=TITLES.get(status, "Lỗi"), status=status, detail=detail,
                 instance=request.url.path, code=code, request_id=request_id(request)) | extensions
     return JSONResponse(status_code=status, content=body, media_type="application/problem+json",
@@ -101,6 +102,16 @@ def _dec(cursor: str):
         return json.loads(base64.urlsafe_b64decode(cursor + "=" * (-len(cursor) % 4)))
     except (ValueError, json.JSONDecodeError):
         raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
+
+
+def cursor_seq(cursor: str | None) -> int | None:
+    """Con trỏ của danh sách xếp theo seq giảm dần (khóa là (-seq,)) → seq để lọc ngay trong SQL."""
+    if not cursor:
+        return None
+    key = _dec(cursor)
+    if not (isinstance(key, list) and len(key) == 1 and type(key[0]) is int):
+        raise ProblemError(400, "cursor_invalid", "Con trỏ phân trang không hợp lệ.")
+    return -key[0]
 
 
 def paginate(items: list[dict], sort_key: Callable[[dict], tuple], limit: int, cursor: str | None) -> dict:

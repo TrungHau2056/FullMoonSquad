@@ -42,6 +42,9 @@ def write_table(conn: sqlite3.Connection, table: str, cols: list[str], records: 
     conn.execute(f'CREATE TABLE "{table}" ({coldefs})')
     if "merchant_id" in cols:
         conn.execute(f'CREATE INDEX "ix_{table}_m" ON "{table}"(merchant_id)')
+    # Tra một mã bản ghi thuộc shop nào (validator gọi cho từng mã AI nhắc tới) không phải quét cả bảng.
+    for c in {db.ID_COLUMNS.get(table), "provider_txn_id" if table == "payments" else None} & set(cols):
+        conn.execute(f'CREATE INDEX "ix_{table}_{c}" ON "{table}"("{c}")')
     if records:
         placeholders = ", ".join("?" for _ in cols)
         conn.executemany(f'INSERT INTO "{table}" VALUES ({placeholders})',

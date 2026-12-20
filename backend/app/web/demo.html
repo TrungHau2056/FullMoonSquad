@@ -127,6 +127,7 @@ async function openCase(i) {
     ${acts.length ? `<table><tr><th>Loại</th><th class="num">Số tiền</th><th>Đội xử lý</th><th>Người duyệt</th></tr>
       ${acts.map(a => `<tr><td>${esc(a.label)}</td><td class="num">${vnd(a.amount_vnd)}</td><td>${esc(a.owner)}</td><td>${a.required_approvals}</td></tr>`).join("")}</table>`
       : `<p>Không cần hành động. ${f.status === "WAIT" ? `Kiểm lại sau ngày ${dmy(f.recheck_date || f.grace_end_date)}.` : ""}</p>`}
+    <p><a href="/trace?order=${c.order}&user=${c.user}">Xem dòng thời gian của đơn này</a></p>
     <button class="act" id="ai">${acts.length ? "AI soạn đề xuất" : "AI giải thích cho chủ shop"}</button>
     <div id="ai-out"></div></div>`;
   document.getElementById("ai").onclick = e => runAI(c, f, e.target);
