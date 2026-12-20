@@ -328,7 +328,7 @@ async def system():
                 data_label="Fixture tự dựng (chưa phải dataset của đề)" if config.DATA_DIR.name == "fixture" else "Dataset",
                 cutoff_date=cal.CUTOFF_DATE.isoformat(), currency="VND", timezone="+07:00",
                 ingest=c.ingest_report,
-                state_store="postgres" if hasattr(c.conn, "state") else "sqlite",
+                state_store="postgres" if hasattr(c.conn, "state") else "sqlite-fallback" if config.DATABASE_URL else "sqlite",
                 ingest_issues=db.rows(c.conn, "SELECT code, source_table, COUNT(*) AS rows FROM ingest_issues "
                                                "GROUP BY code, source_table ORDER BY code, source_table"),
                 llm=c.gateway.provider_info, fault_modes=FAULT_MODES,

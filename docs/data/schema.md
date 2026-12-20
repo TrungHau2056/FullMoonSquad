@@ -293,10 +293,10 @@ Năm bảng đứng riêng: `audit_log` (nhật ký, chỉ ghi thêm), `partner_
 
 1. Tạo project ở Supabase, chọn vùng Singapore.
 2. Bấm **Connect**, chọn **Transaction pooler**, chép chuỗi kết nối (cổng 6543) và thay mật khẩu vào.
-3. Thêm dòng `DATABASE_URL=...` vào `.env` để chạy ở máy, và vào biến môi trường Production trên Vercel để chạy trên web. Không đưa chuỗi này lên git hay vào chat.
-4. Chạy lại ứng dụng. `GET /api/v1/system` trả `"state_store": "postgres"` là đã nối.
+3. Trên Vercel, vào Settings, Environment Variables, thêm `DATABASE_URL` cho môi trường **Production**. Không đưa chuỗi này lên git hay vào chat. Không để trong `.env` ở máy: chạy thử ở máy sẽ ghi vào dữ liệu thật của web.
+4. Deploy lại. `GET /api/v1/system` trả `"state_store": "postgres"` là đã nối.
 
-Gói miễn phí giới hạn 500 MB và tạm dừng project khi ít hoạt động trong 7 ngày. Khi project bị dừng, web không khởi động được cho tới khi bấm khôi phục trên Supabase.
+Gói miễn phí giới hạn 500 MB và tạm dừng project khi ít hoạt động trong 7 ngày. Khi đó web vẫn mở được nhưng lưu tạm ở server, việc làm trong lúc này sẽ mất, và `GET /system` trả `"sqlite-fallback"`. Bấm khôi phục trên Supabase rồi deploy lại. Tắt `DEMO_MODE` thì ứng dụng dừng hẳn thay vì lưu tạm.
 
 ## 8. Đã kiểm tra
 

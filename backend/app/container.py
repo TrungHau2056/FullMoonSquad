@@ -50,8 +50,15 @@ def build(reset: bool = True) -> Container:
 
     conn = db.connect()
     if config.DATABASE_URL:
-        from .adapters.postgres import PgState, SplitStore  # chỉ cần thư viện Postgres khi có dùng
-        conn = SplitStore(conn, PgState(config.DATABASE_URL))
+        from .adapters.postgres import PgState, SplitStore, Unreachable  # chỉ cần thư viện Postgres khi có dùng
+        try:
+            conn = SplitStore(conn, PgState(config.DATABASE_URL))
+        except Unreachable as e:
+            # Bản demo: thà chạy tạm để xem được số liệu còn hơn sập cả web (Supabase miễn phí tự dừng khi ít dùng).
+            # Việc làm trong lúc này sẽ mất, nên phải báo rõ ở log và GET /system. Bản thật thì dừng hẳn.
+            if not config.DEMO_MODE:
+                raise
+            telemetry.log("state_store_down", 40, error=type(e).__name__)
     repo.init(conn)
     audit.init(conn)
     bus = ev.EventBus()
@@ -78,7 +85,7 @@ def build(reset: bool = True) -> Container:
     c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
                   root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals))
     reconcile_all(conn, bus)
-    if config.DATABASE_URL:
+    if hasattr(conn, "state"):
         from .api.security import USERS
         telemetry.log("mirror", rows=sum(conn.mirror(USERS).values()))
     return c

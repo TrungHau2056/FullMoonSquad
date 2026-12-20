@@ -65,7 +65,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | `GET /auth/users` | không | – | `[ {user_id, name, role, role_label, merchant_id} ]` (chỉ cho prototype) |
 | `POST /auth/login` | không | `{user_id}` | `{access_token, token_type:"Bearer", user_id, name, role, role_label, merchant_id}` |
 | `GET /me` | có | – | `{user_id, name, role, role_label, merchant_id}` |
-| `GET /system` | không | – | `{api_version, rule_version, demo_mode, data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
+| `GET /system` | không | – | `{api_version, rule_version, demo_mode, state_store (postgres / sqlite / sqlite-fallback), data_dir, data_label, cutoff_date, currency, timezone, ingest, ingest_issues, llm{provider, model}, fault_modes, agents}` |
 | `GET /rm/merchants` | RM | – | `[ {merchant_id, trade_name, business_type, shared} ]` |
 
 ### 2.2 Nạp dữ liệu và đối soát (Sequence Diagram, sơ đồ 2)

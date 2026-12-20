@@ -30,6 +30,7 @@ from ..rules.channels import PROVIDER_NAMES
 
 SCHEMA = "fms"  # không dùng public: API tự động của Supabase mặc định chỉ mở schema public
 WRITE_LOCK = 20261220  # mọi giao dịch ghi xếp hàng qua một khóa, giống BEGIN IMMEDIATE của SQLite
+COPY_LOCK = WRITE_LOCK + 1  # việc chép dữ liệu nguồn có khóa riêng, không chặn người đang duyệt
 PING_AFTER = 20  # giây không dùng thì thử lại kết nối: Vercel đóng băng máy chủ, pooler đóng kết nối rảnh
 BATCH = 500
 
@@ -51,6 +52,9 @@ class _Time(TextLoader):
 
     def load(self, data):
         return datetime.fromisoformat(super().load(data)).astimezone(VN_TZ).isoformat()
+
+
+Unreachable = psycopg.OperationalError
 
 
 class Result(list):
@@ -89,9 +93,13 @@ class PgState:
         self._depth = 0
         self._used = 0.0
         self._conn: psycopg.Connection | None = None
+        mark = "schema:" + hashlib.sha256(repo.SCHEMA_SQL.encode()).hexdigest()[:16]
         with self.transaction() as tx:
             if tx._run("SELECT to_regclass(%s)", (f"{SCHEMA}.once_marks",)).fetchone()[0] is None:
                 tx._conn.execute((Path(__file__).parent / "schema.sql").read_text(encoding="utf-8"))
+                repo.first_time(self, mark, datetime.now(VN_TZ).isoformat(timespec="seconds"))
+            elif not self.execute("SELECT 1 FROM once_marks WHERE mark = ?", (mark,)):
+                raise RuntimeError("schema.sql đã đổi nhưng database còn bảng cũ: cần nâng cấp bảng trước khi chạy")
 
     def _connect(self) -> psycopg.Connection:
         # Pooler của Supabase ở chế độ transaction không hỗ trợ prepared statement.
@@ -153,14 +161,14 @@ class PgState:
         return done
 
     @contextmanager
-    def transaction(self) -> Iterator["PgState"]:
+    def transaction(self, lock: int = WRITE_LOCK, wait: int = 20) -> Iterator["PgState"]:
         with self._lock:
             if self._depth == 0:
                 self._ready()
                 # Đặt giới hạn trong giao dịch (pooler không giữ cài đặt giữa các giao dịch): máy chủ bị đóng băng
                 # khi đang giữ khóa thì Postgres tự hủy giao dịch đó, không chặn các máy chủ khác.
                 self._conn.execute(f"BEGIN; SET LOCAL idle_in_transaction_session_timeout = '15s'; "
-                                   f"SET LOCAL lock_timeout = '20s'; SELECT pg_advisory_xact_lock({WRITE_LOCK})")
+                                   f"SET LOCAL lock_timeout = '{wait}s'; SELECT pg_advisory_xact_lock({lock})")
             self._depth += 1
             try:
                 yield self
@@ -225,7 +233,7 @@ class SplitStore:
         shops = {m["merchant_id"] for m in tables["merchants"]}
         tables["users"] = [dict(user_id=k) | u for k, u in users.items() if u["merchant_id"] in shops | {None}]
         digest = hashlib.sha256(json.dumps(tables, ensure_ascii=False).encode()).hexdigest()
-        with self.transaction():
+        with self.state.transaction(COPY_LOCK, 90):
             if not repo.first_time(self, f"mirror:{digest}", datetime.now(VN_TZ).isoformat(timespec="seconds")):
                 return {}
             return self.state.load(tables)

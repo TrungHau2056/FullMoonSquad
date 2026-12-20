@@ -103,6 +103,25 @@ def test_work_survives_a_restart(tmp_path, monkeypatch):
     c.conn.close()
 
 
+def test_unreachable_database_keeps_the_demo_readable_but_stops_a_real_deployment(tmp_path, monkeypatch):
+    for name, value in (("VAR_DIR", tmp_path), ("STORE_DB", tmp_path / "store.db"), ("VAULT_DB", tmp_path / "vault.db"),
+                        ("DATABASE_URL", "postgresql://u:p@127.0.0.1:9/x")):
+        monkeypatch.setattr(config, name, value)
+    c = container.build()
+    assert not hasattr(c.conn, "state") and repo.findings(c.conn, "MCH-018")
+    c.conn.close()
+    monkeypatch.setattr(config, "DEMO_MODE", False)
+    with pytest.raises(pg.Unreachable):
+        container.build()
+
+
+@needs_pg
+def test_old_tables_are_not_used_with_a_new_schema(monkeypatch):
+    monkeypatch.setattr(repo, "SCHEMA_SQL", repo.SCHEMA_SQL + " ")
+    with pytest.raises(RuntimeError, match="schema.sql đã đổi"):
+        pg.PgState(URL)
+
+
 # ------------------------------------------------------------------ dataset BTC trên schema nguyên bản
 OFFICIAL = config.ROOT / "dataset" / "ai-merchant-revenue-assurance"
 
