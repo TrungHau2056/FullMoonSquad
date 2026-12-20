@@ -15,6 +15,18 @@ from datetime import date
 
 from .context import OrderContext, fee_under, n0, s, vnd
 
+HOLD_REASONS = {"RISK_REVIEW": "đối tác đang kiểm tra rủi ro"}
+
+
+def _day(iso: str) -> str:
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}"
+
+
+def _when(iso: str) -> str:
+    """2026-09-03T14:20:00+07:00 -> 14:20 ngày 03/09/2026."""
+    return f"{iso[11:16]} ngày {_day(iso)}"
+
+
 TRANSFER_MATCH_WINDOW_DAYS = 3
 
 
@@ -55,7 +67,7 @@ def run_chain(c: OrderContext) -> tuple[Verdict, str]:
         if v is not None:
             return v, type(clf).__name__
     return Verdict(code=None, exposure=c.entitled - c.received, state="NEEDS_INVESTIGATION",
-                   steps=["Không classifier nào giải thích được chênh lệch: cần người xem."]), "Fallback"
+                   steps=["Chưa xác định được nguyên nhân chênh lệch: cần người xem."]), "Fallback"
 
 
 # ------------------------------------------------------------------ các classifier
@@ -75,7 +87,7 @@ class FalsePaymentSuccess(Classifier):
         if c.is_cod or live or c.claims or c.order["payment_status_reported"] != "SUCCESS":
             return None
         failed = [p for p in c.pays if p["status"] == "FAILED"]
-        steps = ["Đơn báo thanh toán thành công nhưng không có capture, settlement hay báo có ngân hàng."]
+        steps = ["Đơn báo thanh toán thành công nhưng không có giao dịch trên cổng, không có tiền đối tác trả và ngân hàng không báo có."]
         if failed:
             steps.append(f"Cổng chỉ ghi giao dịch thất bại: {', '.join(p['payment_id'] for p in failed)}.")
         else:
@@ -102,7 +114,7 @@ class AmbiguousProviderRef(Classifier):
     def classify(self, c):
         if not c.ambiguous:
             return None
-        steps = [f"{p['payment_id']} có mã provider {s(p['provider_order_ref'])} trùng nhiều đơn cùng merchant; "
+        steps = [f"{p['payment_id']} có mã tham chiếu {s(p['provider_order_ref'])} trùng nhiều đơn của shop; "
                  "không tự chọn đơn." for p in c.ambiguous]
         return Verdict(code=None, exposure=0, state="NEEDS_INVESTIGATION", steps=steps,
                        extra={"error": "ambiguous_provider_ref",
@@ -121,14 +133,14 @@ class OrderMappingError(Classifier):
         conflicts = [p for p in c.claims + c.pays if p["order_id"] != pt.get(p["payment_id"])]
         if not conflicts:
             return None
-        steps = [f"{p['payment_id']} ghi {p['order_id']} nhưng mã provider {s(p['provider_order_ref'])} "
-                 f"xác định {pt[p['payment_id']]} cùng merchant." for p in conflicts]
+        steps = [f"{p['payment_id']} ghi {p['order_id']} nhưng mã tham chiếu {s(p['provider_order_ref'])} "
+                 f"là của {pt[p['payment_id']]}." for p in conflicts]
         if c.claims and not c.pays:
             steps.append(f"{c.oid} không còn giao dịch nào của riêng mình: kiểm tra đơn được trả bằng cách nào "
                          "trước khi gọi là thất thoát.")
         else:
             steps.append(f"Khoản tiền tính một lần cho {c.oid}; không thu lại khách của đơn này.")
-        steps.append("Bằng chứng mâu thuẫn: chưa kết luận thiếu tiền, chuyển Investigator.")
+        steps.append("Chứng từ mâu thuẫn: chưa kết luận thiếu tiền, cần kiểm tra thêm.")
         return Verdict(self.code, 0, needs_ai=True, steps=steps,
                        extra={"mapping": [(p["payment_id"], p["order_id"], pt[p["payment_id"]]) for p in conflicts]})
 
@@ -140,7 +152,7 @@ class CancelNotRefunded(Classifier):
     def classify(self, c):
         if c.order["order_status"] == "CANCELLED" and c.captured and c.refunded < c.captured_gross:
             return Verdict(self.code, -c.received if c.received else -c.entitled,
-                           steps=[f"Đơn đã hủy nhưng đã capture {vnd(c.captured_gross)}, chưa có refund khớp."],
+                           steps=[f"Đơn đã hủy nhưng khách đã bị trừ {vnd(c.captured_gross)}, chưa có khoản hoàn tiền nào khớp."],
                            extra={"refund_amount": c.captured_gross - c.refunded})
 
 
@@ -152,9 +164,9 @@ class DuplicateCapture(Classifier):
         extra_paid = c.captured_gross - c.nb.customer_paid
         if len(c.captured) > 1 and c.refunded < extra_paid:
             return Verdict(self.code, c.entitled - c.received, steps=[
-                f"{len(c.captured)} capture cho cùng đơn ({', '.join(p['payment_id'] for p in c.captured)}), "
-                f"tổng {vnd(c.captured_gross)}; không có refund khớp.",
-                f"Đã nhận {vnd(c.received)} so với net hợp đồng {vnd(c.entitled)}."],
+                f"{len(c.captured)} giao dịch thành công cho cùng đơn ({', '.join(p['payment_id'] for p in c.captured)}), "
+                f"tổng {vnd(c.captured_gross)}; chưa có khoản hoàn tiền nào khớp.",
+                f"Đã nhận {vnd(c.received)} so với {vnd(c.entitled)} phải nhận theo hợp đồng."],
                 extra={"refund_amount": extra_paid - c.refunded})
 
 
@@ -173,10 +185,10 @@ class RefundNotSynced(Classifier):
         entitled = c.entitled - c.refunded
         if n0(c.ar["revenue_511_vnd"]) <= 0:  # sổ đã đảo doanh thu
             if entitled == c.received:
-                return Verdict("NONE", 0, steps=["Hoàn tiền đã ghi đủ trên cổng, payout và sổ."])
+                return Verdict("NONE", 0, steps=["Hoàn tiền đã ghi đủ ở cổng thanh toán, tiền đối tác trả và sổ."])
             return None
         return Verdict(self.code, entitled - c.received, steps=[
-            f"Cổng đã hoàn {vnd(c.refunded)} và payout đã trừ lại (tiền quy về đơn {vnd(c.received)}).",
+            f"Cổng đã hoàn {vnd(c.refunded)} và đã trừ lại trong tiền trả shop (đơn này còn nhận {vnd(c.received)}).",
             f"Sổ phải thu vẫn ghi doanh thu {vnd(n0(c.ar['revenue_511_vnd']))}: chưa đảo doanh thu và VAT."],
             extra={"ledger_amount": c.refunded, "entitled_after_refund_vnd": entitled})
 
@@ -192,8 +204,8 @@ class Chargeback(Classifier):
         debit = -sum(b["amount_vnd"] for b in c.chargebacks)
         return Verdict(self.code, c.entitled - c.received, steps=[
             f"Ngân hàng ghi nợ tranh chấp {vnd(debit)} ({', '.join(b['bank_line_id'] for b in c.chargebacks)}) "
-            f"sau khi payout đã về.",
-            f"Tiền quy về đơn còn {vnd(c.received)} so với net hợp đồng {vnd(c.entitled)}."],
+            f"sau khi tiền đã về.",
+            f"Tiền shop thực nhận cho đơn này là {vnd(c.received)}, theo hợp đồng phải là {vnd(c.entitled)}."],
             extra={"chargeback_vnd": debit})
 
 
@@ -220,15 +232,15 @@ class ProviderHoldPayment(Classifier):
         if not c.held_pays or c.captured:
             return None
         reasons = sorted({s(p.get("failure_reason")) for p in c.held_pays if s(p.get("failure_reason"))})
-        steps = [f"Giao dịch {', '.join(p['payment_id'] for p in c.held_pays)} đang bị nhà cung cấp giữ"
-                 + (f" ({', '.join(reasons)})." if reasons else ".")]
+        steps = [f"Giao dịch {', '.join(p['payment_id'] for p in c.held_pays)} đang bị đối tác giữ"
+                 + (f", lý do: {', '.join(HOLD_REASONS.get(x, x) for x in reasons)}." if reasons else ".")]
         extra = {"projected_payout_date": c.sched_expected.isoformat() if c.sched_expected else None,
                  "projected_grace_end_date": c.sched_grace.isoformat() if c.sched_grace else None,
                  "hold_reason": reasons}
         if c.sched_overdue:
-            steps.append(f"Đã quá ân hạn theo lịch dự kiến nội bộ ({c.sched_grace:%d/%m/%Y}).")
+            steps.append(f"Đã quá ân hạn tạm tính ({c.sched_grace:%d/%m/%Y}).")
             return Verdict("PROVIDER_HOLD", c.entitled - c.received, steps=steps, extra=extra)
-        return Verdict("IN_TRANSIT", 0, steps=steps + ["Còn trong lịch dự kiến nội bộ, theo dõi."], extra=extra)
+        return Verdict("IN_TRANSIT", 0, steps=steps + ["Còn trong hạn tạm tính, tiếp tục theo dõi."], extra=extra)
 
 
 @register(order=30)
@@ -278,15 +290,15 @@ class CashDrawer(Classifier):
         if c.oid in c.book.cash_short_for:
             short, _ = c.book.cash_short_for[c.oid]
             return Verdict("CASH_DRAWER_SHORT", short, steps=[
-                f"Biên bản kiểm quỹ ngày {day}: thiếu {vnd(short)} so với POS.",
+                f"Biên bản kiểm quỹ ngày {_day(day)}: thiếu {vnd(short)} so với máy POS.",
                 "Theo quy ước, toàn bộ thiếu hụt gán cho đơn tiền mặt có số khách trả lớn nhất trong ngày."],
                 extra=info | {"shortage_vnd": short})
         if not drawer:
             c.issues.append("missing_cash_drawer")
-            return Verdict("NONE", 0, steps=[f"Tiền mặt, không có payout; chưa có biên bản kiểm quỹ ngày {day}."],
+            return Verdict("NONE", 0, steps=[f"Tiền mặt, không qua đối tác; chưa có biên bản kiểm quỹ ngày {_day(day)}."],
                            extra=info)
         note = "khớp" if n0(drawer["variance_vnd"]) >= 0 else "thiếu, đã gán cho đơn tiền mặt lớn nhất trong ngày"
-        return Verdict("NONE", 0, steps=[f"Tiền mặt, không có payout; biên bản kiểm quỹ ngày {day} {note}."],
+        return Verdict("NONE", 0, steps=[f"Tiền mặt, không qua đối tác; biên bản kiểm quỹ ngày {_day(day)} {note}."],
                        extra=info)
 
 
@@ -314,36 +326,36 @@ class PayoutNetting(Classifier):
             return None  # giao trễ hoặc thiếu mốc: phạt có thể đúng, để các luật sau / người xem
         penalty = -c.line_sum("PENALTY")
         return Verdict(self.code, c.entitled - c.received, steps=[
-            f"Payout trừ phạt {vnd(penalty)} nhưng giao lúc {o['delivered_at'][:16]}, "
-            f"không muộn hơn cam kết {o['promise_deliver_by'][:16]}."], extra={"penalty_vnd": penalty})
+            f"Đối tác trừ tiền phạt {vnd(penalty)} nhưng hàng giao lúc {_when(o['delivered_at'])}, "
+            f"không muộn hơn hạn cam kết {_when(o['promise_deliver_by'])}."], extra={"penalty_vnd": penalty})
 
 
 def _bookkeeping_from_ar(c: OrderContext) -> Verdict | None:
     """So sổ phải thu với dòng settlement cùng loại (reconciliation-rules.md, Sổ và sao kê)."""
     ar = c.ar
-    steps = [f"Đã nhận {vnd(c.received)} vào ngân hàng, khớp net hợp đồng."]
+    steps = [f"Đã nhận {vnd(c.received)} vào ngân hàng, khớp số tiền theo hợp đồng."]
     fee_line = -c.line_sum("PAYMENT_FEE")
     fee_booked = n0(ar["fee_booked_vnd"])
     if fee_booked < fee_line:
         old = [k for k in c.book.expired_contracts(c.provider, c.contract_day) if fee_under(c, k) == fee_booked]
         if old and fee_booked > 0:
-            steps.append(f"Payout trừ phí {vnd(fee_line)} đúng biểu hiện hành; sổ ghi {vnd(fee_booked)} theo "
-                         f"biểu đã hết hiệu lực {old[0]['contract_id']} (đến {old[0]['effective_to']}).")
+            steps.append(f"Đối tác trừ phí {vnd(fee_line)} đúng biểu phí hiện hành; sổ ghi {vnd(fee_booked)} theo "
+                         f"biểu phí đã hết hiệu lực {old[0]['contract_id']} (đến {_day(old[0]['effective_to'])}).")
             return Verdict("STALE_FEE_SCHEDULE", 0, steps=steps,
                            extra={"ledger_amount": fee_line - fee_booked, "stale_contract_id": old[0]["contract_id"]})
-        steps.append(f"Sổ phải thu chưa ghi đủ phí cổng: settlement {vnd(fee_line)}, sổ {vnd(fee_booked)}.")
+        steps.append(f"Sổ chưa ghi đủ phí cổng: đối tác đã trừ {vnd(fee_line)}, sổ ghi {vnd(fee_booked)}.")
         return Verdict("FEE_NOT_ACCRUED", 0, steps=steps, extra={"ledger_amount": fee_line - fee_booked})
     for code, ltype, col, label in (
             ("COMMISSION_NOT_ACCRUED", "COMMISSION", "commission_booked_vnd", "hoa hồng sàn"),
-            ("WITHHOLDING_NOT_ACCRUED", "WITHHOLDING", "withholding_booked_vnd", "khoản khấu trừ trên payout")):
+            ("WITHHOLDING_NOT_ACCRUED", "WITHHOLDING", "withholding_booked_vnd", "khoản khấu trừ")):
         on_line, booked = -c.line_sum(ltype), n0(ar[col])
         if booked < on_line:
-            steps.append(f"Payout trừ {label} {vnd(on_line)}, sổ mới ghi {vnd(booked)}.")
+            steps.append(f"Đối tác đã trừ {label} {vnd(on_line)}, sổ mới ghi {vnd(booked)}.")
             return Verdict(code, 0, steps=steps, extra={"ledger_amount": on_line - booked})
     liability = n0(ar["liability_3387_vnd"])
     if liability and c.has_line("PLATFORM_SUBSIDY"):
-        steps.append(f"Payout có trợ giá sàn {vnd(c.line_sum('PLATFORM_SUBSIDY'))}; sổ chỉ ghi doanh thu hàng hóa, "
-                     f"treo {vnd(liability)} trên 3387.")
+        steps.append(f"Tiền sàn trả có trợ giá {vnd(c.line_sum('PLATFORM_SUBSIDY'))}; sổ chỉ ghi doanh thu hàng hóa, "
+                     f"treo {vnd(liability)} ở tài khoản 3387.")
         return Verdict("PLATFORM_SUBSIDY_MISSING", 0, steps=steps, extra={"ledger_amount": liability})
     if n0(ar["open_ar_vnd"]):
         c.issues.append("open_ar_unexplained")
@@ -360,7 +372,7 @@ class MatchedOrFeeNotAccrued(Classifier):
             return None
         if c.ar:
             return _bookkeeping_from_ar(c)
-        steps = [f"Đã nhận {vnd(c.received)} vào ngân hàng, khớp net hợp đồng."]
+        steps = [f"Đã nhận {vnd(c.received)} vào ngân hàng, khớp số tiền theo hợp đồng."]
         if c.fee_total and not any(j["account"] == "FEE_EXPENSE" for j in c.book.gl_for.get(c.oid, [])):
             steps.append(f"Sổ cái chưa có bút toán phí {vnd(c.fee_total)}.")
             return Verdict("FEE_NOT_ACCRUED", 0, steps=steps, extra={"ledger_amount": c.fee_total})
@@ -394,7 +406,7 @@ class ShippingOmitted(Classifier):
         if sale != c.customer_payable - ship:
             return None
         return Verdict(self.code, ship, steps=[
-            f"Khách trả {vnd(c.customer_payable)} gồm ship {vnd(ship)}; dòng sale trên payout chỉ có {vnd(sale)}."],
+            f"Khách trả {vnd(c.customer_payable)} gồm phí ship {vnd(ship)}; đối tác chỉ trả tiền hàng {vnd(sale)}."],
             extra={"shipping_vnd": ship})
 
 
@@ -405,7 +417,7 @@ class ProviderHold(Classifier):
     def classify(self, c):
         if not c.held:
             return None
-        steps = ["Dòng settlement đang ở trạng thái HELD (provider giữ tiền)."]
+        steps = ["Đối tác đang giữ khoản tiền này."]
         if c.overdue:
             return Verdict(self.code, c.entitled - c.received, steps=steps)
         return Verdict("IN_TRANSIT", 0, steps=steps)
@@ -422,6 +434,6 @@ class LateOrInTransit(Classifier):
         if c.overdue:
             code = "COD_NOT_REMITTED" if c.is_cod else "SETTLEMENT_LATE"
             return Verdict(code, gap, steps=[
-                f"Chưa có payout khớp sau ân hạn {c.grace:%d/%m/%Y}; còn thiếu {vnd(gap)}."])
+                f"Chưa thấy tiền về sau ân hạn {c.grace:%d/%m/%Y}; còn thiếu {vnd(gap)}."])
         return Verdict("IN_TRANSIT", 0, steps=[
-            f"Còn trong cửa sổ quyết toán (ân hạn tới {c.grace:%d/%m/%Y}); {vnd(gap)} đang về."])
+            f"Còn trong hạn đối tác trả tiền (ân hạn tới {c.grace:%d/%m/%Y}); {vnd(gap)} đang về."])

@@ -14,7 +14,7 @@ from ..agents.runner import Steps, drive
 from ..audit.log import VN_TZ
 from ..ingest.pii import redact
 from ..rules.context import REFUND_DONE, vnd
-from ..rules.routing import ACTION_LABELS, MANUAL_TYPES, recommended_actions, required_approvals
+from ..rules.routing import MANUAL_TYPES, action_label, recommended_actions, required_approvals
 from . import fsm
 from .fsm import Actor, DomainError
 
@@ -114,7 +114,7 @@ class ApprovalService:
         return dict(
             action_id=self._new_id(f["merchant_id"], f["order_id"], rec.get("action_id")), finding_id=f["finding_id"],
             merchant_id=f["merchant_id"], order_id=f["order_id"], action_type=rec["action_type"],
-            label=ACTION_LABELS[rec["action_type"]], amount_vnd=int(rec["amount_vnd"]), currency="VND",
+            label=action_label(rec["action_type"], f.get("root_cause_code")), amount_vnd=int(rec["amount_vnd"]), currency="VND",
             owner=rec.get("owner") or f.get("owner") or "", recipient=rec.get("recipient"),
             required_approvals=required_approvals(rec["action_type"], int(rec["amount_vnd"])),
             priority=f["priority"], status=fsm.PROPOSED, source=source, maker=maker, maker_info=maker_info,

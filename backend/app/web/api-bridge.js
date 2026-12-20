@@ -37,25 +37,25 @@
   /* Tên và việc cần làm theo reference/root_causes.csv của BTC */
   const RC = {
     IN_TRANSIT: ["Tiền đang về", "Theo dõi, chưa truy thu."],
-    FEE_NOT_ACCRUED: ["Chưa hạch toán phí cổng", "Hạch toán phí theo settlement, cấn công nợ. Không khiếu nại nhà cung cấp."],
+    FEE_NOT_ACCRUED: ["Chưa hạch toán phí cổng", "Ghi sổ khoản phí đối tác đã trừ, giảm công nợ. Không cần khiếu nại đối tác."],
     FEE_OVERCHARGE: ["Phí cao hơn hợp đồng", "Tách phần phí đúng hợp đồng và phần vượt; khiếu nại phần vượt."],
     STALE_FEE_SCHEDULE: ["Nội bộ đang dùng biểu phí cũ", "Cập nhật biểu phí nội bộ và hạch toán phần chênh."],
-    SETTLEMENT_LATE: ["Tiền về quá hạn", "Mở tra soát với nhà cung cấp, theo dõi đến khi tiền về."],
+    SETTLEMENT_LATE: ["Tiền về quá hạn", "Yêu cầu đối tác tra soát, theo dõi đến khi tiền về."],
     REFUND_NOT_SYNCED: ["Đã hoàn tiền nhưng sổ chưa ghi", "Ghi nhận hoàn tiền, giảm doanh thu, đối chiếu phần phí không được hoàn."],
     COD_NOT_REMITTED: ["Hãng chưa trả tiền COD", "Đối soát vận đơn với hãng, yêu cầu bảng kê nộp tiền."],
-    TRANSFER_UNMATCHED: ["Tiền chuyển khoản chưa gắn vào đơn", "Khớp theo số tiền, thời điểm, người chuyển; cấn công nợ. Không thu khách lần hai."],
+    TRANSFER_UNMATCHED: ["Tiền chuyển khoản chưa gắn vào đơn", "Khớp theo số tiền, thời điểm, người chuyển; giảm công nợ. Không thu khách lần hai."],
     DUPLICATE_CAPTURE: ["Khách bị trừ tiền 2 lần", "Hoàn một giao dịch cho khách, ghi khoản phải trả đến khi hoàn xong."],
     PARTIAL_PAYMENT: ["Khách thanh toán thiếu", "Thu nốt phần thiếu hoặc điều chỉnh nếu chấp nhận giảm giá."],
     PLATFORM_SUBSIDY_MISSING: ["Chưa ghi trợ giá sàn", "Ghi nhận doanh thu trợ giá sàn."],
-    COMMISSION_NOT_ACCRUED: ["Chưa hạch toán hoa hồng sàn", "Hạch toán hoa hồng theo dòng settlement, đóng công nợ."],
+    COMMISSION_NOT_ACCRUED: ["Chưa hạch toán hoa hồng sàn", "Ghi sổ khoản hoa hồng sàn đã trừ, đóng công nợ."],
     PROVIDER_HOLD: ["Đối tác đang giữ tiền", "Bổ sung chứng từ theo lý do giữ tiền, theo dõi ngày nhả tiền."],
     SHIPPING_OMITTED: ["Tiền về thiếu phí ship", "Yêu cầu đối tác trả bổ sung phí ship đã thu."],
     CHARGEBACK: ["Bị ghi nợ tranh chấp thẻ", "Lập hồ sơ giao hàng và hóa đơn, khiếu nại trong hạn."],
     CANCEL_NOT_REFUNDED: ["Đơn hủy nhưng chưa hoàn khách", "Hoàn tiền cho khách. Phí cổng có thể không được trả lại."],
     ORDER_MAPPING_ERROR: ["Thanh toán gắn sai đơn", "Sửa liên kết theo mã tham chiếu cổng, mở lại công nợ đúng đơn."],
-    FALSE_PAYMENT_SUCCESS: ["Máy POS báo thành công nhưng không có tiền", "Đối chiếu log máy với cổng; thu lại khách hoặc ghi nhận thất thoát."],
+    FALSE_PAYMENT_SUCCESS: ["Máy POS báo thành công nhưng không có tiền", "Đối chiếu nhật ký máy POS với cổng thanh toán; thu lại khách hoặc ghi nhận thất thoát."],
     CASH_DRAWER_SHORT: ["Tiền mặt cuối ca bị thiếu", "Truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ."],
-    WITHHOLDING_NOT_ACCRUED: ["Chưa ghi khoản khấu trừ trên tiền về", "Hạch toán khoản khấu trừ theo dòng settlement."],
+    WITHHOLDING_NOT_ACCRUED: ["Chưa ghi khoản khấu trừ trên tiền về", "Ghi sổ khoản đối tác đã khấu trừ."],
     PAYOUT_NETTING: ["Bị phạt dù giao đúng hạn", "Khiếu nại kèm mốc thời gian giao hàng, yêu cầu hoàn phạt."],
   };
   const PNAME = { JNT: "J&T", CASH: "Tiền mặt", BANK_TRANSFER: "Chuyển khoản", TIKTOK: "TikTok Shop", SHOPEE: "Shopee",
@@ -72,10 +72,10 @@
   function toAct(a, i, p) {
     const type = a.action_type, two = a.required_approvals > 1;
     return { id: "A" + (i + 1), type, two, why: !two ? "đến 1,000,000 VND, không sửa sổ kế toán" : a.amount_vnd > 1e6 ? "trên 1,000,000 VND" : "áp dụng cho mọi lần sửa sổ hoặc gắn lại đơn",
-      kind: kindOf(type), name: a.label.replace(/\bprovider\b/g, p || "đối tác"), amt: a.amount_vnd,
+      kind: kindOf(type), name: a.label.replace(/\bprovider\b|đối tác/g, p || "đối tác"), amt: a.amount_vnd,
       to: type === "REFUND" || type === "COLLECT_BALANCE" ? "Khách hàng" : type === "CASH_SHORTAGE_REVIEW" ? "Cửa hàng"
         : type === "LEDGER_FIX" ? "Sổ kế toán" : type === "LINK_CORRECTION" ? "Phần mềm bán hàng" : p,
-      note: a.recipient || "", msg: "" };
+      note: (a.recipient || "").replace(/^[A-Z_]+\b/, c => PNAME[c] || c), msg: "" };
   }
   bridge.toAct = toAct;
 

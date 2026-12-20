@@ -11,15 +11,15 @@
   const user = () => (USERS[S.shop] && ROLE[S.role] ? USERS[S.shop] + ROLE[S.role] : null);
   const pageOrder = () => { const [a, b] = route(); return a === "don" && bridge.findings[b]?.merchant_id === S.shop ? b : null; };
 
-  /* Hình trợ lý: bong bóng chat có tia sáng. */
-  const BOT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 11.5a8 8 0 0 1-8.3 7.7 9 9 0 0 1-3.2-.6L4 20l1.3-3.9a7.3 7.3 0 0 1-1.8-4.6 8 8 0 0 1 8.5-7.7"/><path d="M18 2.5l.9 2.6 2.6.9-2.6.9L18 9.5l-.9-2.6-2.6-.9 2.6-.9z" fill="currentColor" stroke="none"/><path d="M8.5 11.7h.01M12 11.7h.01M15.5 11.7h.01" stroke-width="2.4"/></svg>';
+  /* Hình trợ lý: đầu robot, để không lẫn với bong bóng của nút Góp ý. */
+  const BOT = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 7V4.4"/><circle cx="12" cy="3.1" r="1.3" fill="currentColor" stroke="none"/><rect x="4.5" y="7" width="15" height="12.5" rx="3.6"/><path d="M2 12v3M22 12v3"/><circle cx="9" cy="12.3" r="1.45" fill="currentColor" stroke="none"/><circle cx="15" cy="12.3" r="1.45" fill="currentColor" stroke="none"/><path d="M9.6 16.1h4.8"/></svg>';
   const UP = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>';
   const PEN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-6"/><path d="M18.4 3.6a1.8 1.8 0 0 1 2.5 2.5L13 14l-3.4.9.9-3.4z"/></svg>';
 
   const css = el("style");
   css.textContent = `
-.cb{position:fixed;right:24px;bottom:24px;z-index:6;display:grid;place-items:center;width:52px;height:52px;padding:0;border:0;border-radius:50%;background:var(--green-d);color:#fff;box-shadow:0 6px 18px rgba(20,60,50,.28)}
-.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px}
+.cb{position:fixed;right:24px;bottom:24px;z-index:6;display:flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border:0;border-radius:26px;background:linear-gradient(90deg,#1b6aa0,var(--green-d));color:#fff;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px rgba(20,60,50,.28)}
+.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px} .cb[hidden]{display:none} body .fb{right:154px;bottom:28px}
 .cp{position:fixed;right:24px;bottom:24px;z-index:6;width:min(420px,calc(100vw - 48px));height:min(680px,calc(100vh - 48px));display:flex;flex-direction:column;background:#f5f7f8;border-radius:20px;box-shadow:0 20px 60px rgba(20,28,36,.32);overflow:hidden}
 .cp header{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 16px;color:#fff;background:linear-gradient(90deg,#1b6aa0,var(--green-d))}
 .cp-id{flex:1;min-width:0} .cp-id h2{font-size:16px;line-height:1.35} .cp-id span{display:block;font-size:13px;opacity:.92}
@@ -43,11 +43,11 @@
 .cp textarea{flex:1;min-width:0;resize:none;border:0;outline:0!important;background:none;padding:9px 10px;min-height:42px;max-height:120px;line-height:1.5}
 .cp-go{flex:none;display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:var(--green-d);color:#fff} .cp-go svg{width:20px;height:20px} .cp-go:hover{background:#00632c} .cp-go:disabled{background:#c3cbd1;cursor:default}
 .cp-f{padding:7px 18px 10px;font-size:13px;color:var(--sub);display:flex;justify-content:space-between;gap:10px}
-@media (max-width:860px){.cb{right:14px;bottom:84px}.cp{inset:0;width:auto;height:auto;border-radius:0}}
+@media (max-width:860px){.cb{right:14px;bottom:84px} body .fb{right:142px;bottom:88px}.cp{inset:0;width:auto;height:auto;border-radius:0}}
 @media (prefers-reduced-motion:reduce){.cp-wait i,.cp-live .cp-a *::after{animation:none!important}}`;
   document.head.appendChild(css);
 
-  const btn = el("button", "cb", BOT), box = el("section", "cp");
+  const btn = el("button", "cb", BOT + "<span>Hỏi AI</span>"), box = el("section", "cp");
   btn.type = "button";
   btn.title = "Hỏi trợ lý AI";
   btn.setAttribute("aria-label", "Hỏi trợ lý AI");
@@ -86,7 +86,7 @@
 
   function reply(m, i) {
     if (m.live) return m.n ? `<div class="cp-a">${answer(m.a.slice(0, m.n))}</div>` : `<div class="cp-wait"><i></i><i></i><i></i><span>${esc(m.step)}</span></div>`;
-    if (m.limit) return `<div class="cp-off"><b>Hết lượt hỏi hôm nay</b><span>Mở lại lúc ${day(m.limit)}. Cần thêm lượt thì liên hệ kinh doanh.</span></div>`;
+    if (m.limit) return `<div class="cp-off"><b>Hết lượt hỏi hôm nay</b><span>Mở lại lúc ${day(m.limit)}.</span><button class="btn sm" type="button" data-sales>Liên hệ kinh doanh</button></div>`;
     if (m.off) return `<div class="cp-off"><b>AI tạm ngừng</b><span>${esc(m.off)}</span><button class="btn sm" type="button" data-retry="${i}">Thử lại</button></div>`;
     return `<div class="cp-a">${answer(m.a)}${m.src.length ? `<span class="cp-n">Nguồn: ${esc(m.src.join(", ").toLowerCase())}</span>` : ""}</div>`;
   }
@@ -200,6 +200,17 @@
       if (r.ok) { t.usage = (await r.json()).usage; draw(); }
     } catch { /* chỉ thiếu dòng "còn bao nhiêu lượt" */ }
   }
+  /* Hết lượt: gửi lời nhắn cho đội qua đường góp ý đã có. Không hỏi số điện thoại hay email. */
+  function sales() {
+    window.ask("Liên hệ kinh doanh", `<p class="sub">Shop ${esc(D.shops[S.shop].name)} đã dùng hết lượt hỏi AI hôm nay.</p>
+      <label>Nội dung<textarea class="in" name="m" maxlength="1500">Shop cần thêm lượt hỏi AI.</textarea></label>`, "Gửi", d => {
+      const m = d.get("m").trim();
+      if (m.length < 3) return "Nhập nội dung.";
+      fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ screen: "lien-he", shop: S.shop, role: S.role, order: null, name: "", message: `Liên hệ kinh doanh: ${m}` }) })
+        .then(r => toast(r.ok ? "Đã gửi yêu cầu." : "Chưa gửi được. Thử lại sau."), () => toast("Chưa gửi được. Thử lại sau."));
+    });
+  }
   function close() { box.hidden = true; draw(); btn.focus(); }
 
   btn.addEventListener("click", open);
@@ -209,6 +220,7 @@
     if (!b) return;
     if (b.dataset.c === "close") close();
     else if (b.dataset.c === "new") { if (!thread().busy) { Object.assign(thread(), { id: null, items: [] }); draw(); ta.focus(); } }
+    else if ("sales" in b.dataset) sales();
     else if (b.dataset.askQ) ask(b.dataset.askQ, pageOrder());
     else if (b.dataset.retry) { const t = thread(), m = t.items[+b.dataset.retry]; t.items.splice(+b.dataset.retry - 1, 2); ask(m.q0, m.o0); }
     else if (b.tagName === "A" && innerWidth <= 860) close();

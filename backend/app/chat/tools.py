@@ -100,8 +100,8 @@ def _partner_code(v: str) -> str | None:
 
 
 def _label(label: str, f: dict | None) -> str:
-    """Nhãn của rule ghi chung là "provider"; người đọc cần tên đối tác."""
-    return label.replace("provider", PARTNERS.get(f["provider"], "đối tác") if f else "đối tác")
+    """Nhãn của rule ghi chung là "đối tác"; người đọc cần tên. Đề xuất lưu trước 20/12 còn ghi "provider"."""
+    return re.sub(r"\bprovider\b|đối tác", PARTNERS.get(f["provider"], "đối tác") if f else "đối tác", label)
 
 
 def _money(f: dict) -> dict:

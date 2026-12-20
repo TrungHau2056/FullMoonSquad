@@ -15,6 +15,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 
 from . import calendar as cal
+from .channels import PROVIDER_NAMES
 from .money import NetBreakdown, bps, contractual_net
 
 
@@ -24,6 +25,11 @@ def s(v) -> str:
 
 def dt(v: str) -> datetime:
     return datetime.fromisoformat(v)
+
+
+def partner(code: str) -> str:
+    """Tên đối tác để viết cho người đọc: JNT -> J&T."""
+    return PROVIDER_NAMES.get(code, code)
 
 
 def vnd(n: int | None) -> str:
@@ -210,6 +216,7 @@ def _net_for(o: dict, c: dict) -> NetBreakdown:
 
 
 KNOWN_RAILS = {"domestic", "international"}
+RAIL_NAMES = {"domestic": "thẻ nội địa", "international": "thẻ quốc tế"}
 
 
 def pick_contract(book: MerchantBook, o: dict, d: date, line_fee: int | None):
@@ -228,7 +235,7 @@ def pick_contract(book: MerchantBook, o: dict, d: date, line_fee: int | None):
         for c in cands:
             nb = _net_for(o, c)
             if nb.processing_fee + nb.commission + nb.withholding == line_fee:
-                return c, nb, f"rail {c['rail']}, phí khớp phí đã thu", None
+                return c, nb, f"{RAIL_NAMES.get(s(c['rail']), s(c['rail']))}, khớp phí đã trừ", None
     c = next((c for c in cands if s(c["rail"]) == "domestic"), None)
     if c is None:
         # Nhiều hợp đồng cùng hiệu lực, không có rail nội địa để mặc định: không đoán.
@@ -366,36 +373,36 @@ def build_context(book: MerchantBook, o: dict, cutoff: date = cal.CUTOFF_DATE) -
             c.issues.append("unsupported_card_rail")
     if not c.provider:
         c.issues.append("missing_contract")
-        c.steps.append("Không có giao dịch cổng nào cho đơn nên không xác định được nhà cung cấp và hợp đồng.")
-        c.date_steps.append("Không có giao dịch nên không có ngày payout.")
+        c.steps.append("Không có giao dịch cổng nào cho đơn nên không xác định được đối tác và hợp đồng.")
+        c.date_steps.append("Không có giao dịch nên không có ngày tiền về.")
         c.refs += [j["journal_id"] for j in book.gl_for.get(oid, [])]
         return c
     c.contract, c.nb, rail_note, err = pick_contract(book, o, contract_day, c.line_fee)
     if c.contract is None:
         c.issues.append(err)
         c.steps.append({
-            "missing_contract": f"Không có hợp đồng {c.provider} hiệu lực tại {contract_day:%d/%m/%Y}.",
-            "missing_contract_effective_date": f"Hợp đồng {c.provider} thiếu ngày hiệu lực, không áp được.",
-            "unsupported_card_rail": f"Nhiều rail {c.provider} cùng hiệu lực, phí đã thu không khớp và không có rail nội địa.",
+            "missing_contract": f"Không có hợp đồng {partner(c.provider)} hiệu lực ngày {contract_day:%d/%m/%Y}.",
+            "missing_contract_effective_date": f"Hợp đồng {partner(c.provider)} thiếu ngày hiệu lực, không áp được.",
+            "unsupported_card_rail": f"{partner(c.provider)} có nhiều mức phí theo loại thẻ, phí đã trừ không khớp mức nào và không có mức thẻ nội địa.",
         }[err])
-        c.date_steps.append("Không có hợp đồng áp được nên chưa tính ngày payout.")
+        c.date_steps.append("Không có hợp đồng áp được nên chưa tính ngày tiền về.")
         return c
     # Phí đã thu không khớp rail nào: exposure tính theo rail nội địa và ghi là giả định
     # (reconciliation-rules.md; tập luyện tập để trống net hợp đồng của các đơn này).
     c.rail_assumed = bool(rail_note and "không khớp" in rail_note and c.line_fee is not None)
     c.refs.append(c.contract["contract_id"])
     nb = c.nb
-    c.steps.append(f"Hợp đồng {c.contract['contract_id']} ({c.provider}" + (f", {rail_note}" if rail_note else "")
-                   + f"), hiệu lực tại {contract_day:%d/%m/%Y}.")
+    c.steps.append(f"Hợp đồng {c.contract['contract_id']} ({partner(c.provider)}" + (f", {rail_note}" if rail_note else "")
+                   + f"), hiệu lực ngày {contract_day:%d/%m/%Y}.")
     c.steps.append(
-        f"Seller basis {vnd(nb.seller_basis)}"
+        f"Tiền hàng {vnd(nb.seller_basis)}"
         + (f" + trợ giá {vnd(nb.platform_subsidy)}" if nb.platform_subsidy else "")
-        + (f" + ship khách trả {vnd(nb.shipping_customer)}" if nb.shipping_customer else "")
-        + f" − phí xử lý {vnd(nb.processing_fee)}"
+        + (f" + phí ship khách trả {vnd(nb.shipping_customer)}" if nb.shipping_customer else "")
+        + f" − phí thanh toán {vnd(nb.processing_fee)}"
         + (f" − hoa hồng {vnd(nb.commission)}" if nb.commission else "")
         + (f" − khấu trừ {vnd(nb.withholding)}" if nb.withholding else "")
-        + (f" − ship shop chịu {vnd(nb.shipping_merchant)}" if nb.shipping_merchant else "")
-        + f" = net {vnd(nb.contractual_net)}.")
+        + (f" − phí ship shop chịu {vnd(nb.shipping_merchant)}" if nb.shipping_merchant else "")
+        + f" = phải nhận {vnd(nb.contractual_net)}.")
 
     cutoff_hour = None if c.contract["cutoff_hour"] in (None, "") else int(c.contract["cutoff_hour"])
     sla = 7 if c.is_cod else int(c.contract["sla_business_days"] or 0)
@@ -404,25 +411,25 @@ def build_context(book: MerchantBook, o: dict, cutoff: date = cal.CUTOFF_DATE) -
         c.expected = cal.add_business_days(anchor, sla)
         c.grace = cal.grace_end(c.expected)
         c.recheck = cal.recheck_date(c.expected)
-        label = "đặt đơn (COD)" if c.is_cod else "capture"
-        c.date_steps.append(f"Mốc {label}: {anchor_ts:%H:%M} ngày {anchor_ts:%d/%m/%Y}.")
+        label = "Đặt đơn (COD)" if c.is_cod else "Khách thanh toán"
+        c.date_steps.append(f"{label} lúc {anchor_ts:%H:%M} ngày {anchor_ts:%d/%m/%Y}.")
         if anchor != anchor_ts.date():
-            c.date_steps.append(f"Ngày nghỉ hoặc sau giờ cutoff, nên bắt đầu đếm từ {anchor:%d/%m/%Y}.")
+            c.date_steps.append(f"Vào ngày nghỉ hoặc sau giờ chốt nên bắt đầu đếm từ {anchor:%d/%m/%Y}.")
         c.date_steps.append(f"Cộng {sla} ngày làm việc: dự kiến {c.expected:%d/%m/%Y}, ân hạn tới {c.grace:%d/%m/%Y}.")
         c.overdue = cal.is_overdue(c.expected, cutoff)
     elif c.is_cod:
         c.issues.append("no_payout_date")
-        c.date_steps.append("Hãng chưa xác nhận đã thu COD nên chưa có ngày payout.")
+        c.date_steps.append("Hãng chưa xác nhận đã thu COD nên chưa có ngày tiền về.")
     else:
         c.issues.append("no_payout_date")
-        c.date_steps.append("Không có capture thành công nên chưa có ngày payout kỳ vọng.")
+        c.date_steps.append("Chưa có giao dịch thành công đủ tiền nên chưa có ngày dự kiến tiền về.")
         if sched_ts:
             c.sched_expected = cal.expected_payout(sched_ts, cutoff_hour, sla)
             c.sched_grace = cal.grace_end(c.sched_expected)
             c.sched_overdue = cal.is_overdue(c.sched_expected, cutoff)
             c.date_steps.append(
-                f"Lịch dự kiến nội bộ (chỉ để đánh giá khoản đang bị giữ): mốc {sched_ts:%H:%M %d/%m/%Y}, "
-                f"cộng {sla} ngày làm việc ra {c.sched_expected:%d/%m/%Y}, ân hạn tới {c.sched_grace:%d/%m/%Y}.")
+                f"Ngày tạm tính để theo dõi: từ {sched_ts:%H:%M} ngày {sched_ts:%d/%m/%Y}, "
+                f"cộng {sla} ngày làm việc là {c.sched_expected:%d/%m/%Y}, ân hạn tới {c.sched_grace:%d/%m/%Y}.")
 
     for ln in c.lines:
         bank = book.settlement_in_bank.get(ln["settlement_id"])

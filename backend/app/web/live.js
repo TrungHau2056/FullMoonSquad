@@ -31,7 +31,7 @@
   const store = {}; // shop → dữ liệu lần đọc gần nhất
   const uid = (role, shop = S.shop) => `u-${shop.slice(4)}-${role === "own" ? "owner" : "acct"}`;
   const ROLE = { accountant: "acc", owner: "own", approver2: "mgr" };
-  const MGR = { name: "Quản lý", title: "Duyệt lần 2" }, AI = { name: "Trợ lý AI", title: "Tự động" };
+  const MGR = { name: "Người duyệt thay", title: "Duyệt lần 2" }, AI = { name: "Trợ lý AI", title: "Tự động" };
   const CLAIM = ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "COLLECT_BALANCE", "CASH_SHORTAGE_REVIEW"];
   const PROOF = { REFUND: "refund", CASH_SHORTAGE_REVIEW: "journal" };
   const money = s => s.replace(/(\d{1,3}(?:\.\d{3})+|\d+)\s?₫/g, (_, n) => n.replace(/\./g, ",") + " VND");
@@ -154,7 +154,18 @@
   let busy = false, hold = null, pending = null;
   const toast0 = toast, ask0 = ask;
   window.toast = m => { if (hold) hold.msg = m; else toast0(m); };
-  window.ask = (title, body, label, done) => { const send = pending; ask0(title, body, label, send ? d => commit(() => done(d), () => send(d)) : done); };
+  /* "Quản lý" trong form mời chỉ là người duyệt lần 2 khi shop không có kế toán: gọi đúng tên việc để không tưởng là thêm một cấp duyệt. */
+  const ALT = "Người duyệt thay", memTab0 = memTab;
+  window.memTab = own => memTab0(own).replaceAll("Quản lý · ", ALT + " · ");
+  window.ask = (title, body, label, done) => {
+    if (title === "Mời nhân viên") {
+      const done0 = done;
+      body = body.replace(">Quản lý<", `>${ALT} (khi không có kế toán)<`);
+      done = d => { const bad = done0(d); if (!bad) S.log[0].detail = S.log[0].detail.replace(/, Quản lý$/, `, ${ALT}`); return bad; };
+    }
+    const send = pending;
+    ask0(title, body, label, send ? d => commit(() => done(d), () => send(d)) : done);
+  };
 
   /* Chạy phần đổi màn hình của app.js, giữ lại lời báo và nhật ký của nó, rồi mới gửi. Lời báo chỉ hiện khi backend đã lưu. */
   function commit(local, send) {
@@ -232,7 +243,7 @@
   window.prop = a => {
     const k = a.oid + a.id, r = S.role;
     let h;
-    if (a.third) { S.role = "rm"; try { h = prop0(a).replaceAll("Chờ chủ shop duyệt", "Chờ quản lý duyệt lần 2"); } finally { S.role = r; } }
+    if (a.third) { S.role = "rm"; try { h = prop0(a).replaceAll("Chờ chủ shop duyệt", "Chờ người duyệt thay duyệt lần 2"); } finally { S.role = r; } }
     else h = prop0(a);
     if (a.st === "p1" && S.role === "acc" && !a.aid && !a.msg && ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST"].includes(a.type) && !S.aiDown)
       h = h.replace('<div class="acts">', `<div class="acts"><button class="btn sm" data-live="draft" data-k="${k}">${ic("spark", 16, 2)}Soạn tin gợi ý</button>`);

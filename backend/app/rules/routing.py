@@ -38,14 +38,27 @@ ACTION_LABELS = {
     "REFUND": "Đề xuất hoàn tiền khách",
     "LEDGER_FIX": "Đề xuất bút toán sửa sổ",
     "CLAIM_CARRIER": "Hồ sơ đòi tiền hãng vận chuyển",
-    "CLAIM_PROVIDER": "Hồ sơ đòi phí thu dư",
-    "PROVIDER_REQUEST": "Yêu cầu provider xác nhận và chuyển tiền",
+    "CLAIM_PROVIDER": "Đòi lại khoản đối tác trừ sai",
+    "PROVIDER_REQUEST": "Yêu cầu đối tác xác nhận và chuyển tiền",
     "LINK_CORRECTION": "Đề xuất sửa liên kết chứng từ",
     "COLLECT_BALANCE": "Thu nốt phần khách còn thiếu",
     "CASH_SHORTAGE_REVIEW": "Truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ",
     "WRITE_OFF": "Đề xuất xóa khoản không thu hồi được",
     "RECEIPT_ENTRY": "Bút toán ghi nhận tiền về (Nợ 112 / Có 131)",
 }
+# Cùng là đòi đối tác, nhưng tên việc phải nói đúng nguyên nhân của đơn.
+CLAIM_LABELS = {
+    "FEE_OVERCHARGE": "Đòi lại phí thu dư",
+    "CHARGEBACK": "Khiếu nại tranh chấp thẻ",
+    "SHIPPING_OMITTED": "Đòi phí ship còn thiếu",
+    "PAYOUT_NETTING": "Đòi lại tiền phạt",
+}
+
+
+def action_label(action_type: str, code: str | None) -> str:
+    return (CLAIM_LABELS.get(code) if action_type == "CLAIM_PROVIDER" else None) or ACTION_LABELS[action_type]
+
+
 # Hành động thay đổi sổ sách: luôn cần 2 người duyệt (đề 6.4).
 LEDGER_TYPES = {"LEDGER_FIX", "LINK_CORRECTION", "WRITE_OFF", "RECEIPT_ENTRY"}
 # Loại hành động người dùng được tự lập (viết tay) khi AI không có bản nháp.
@@ -111,7 +124,7 @@ def recommended_actions(f: dict) -> list[dict]:
     elif code is None:
         out.append(("LINK_CORRECTION", 0, "merchant_finance", None))
 
-    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=ACTION_LABELS[atype],
+    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=action_label(atype, code),
                  amount_vnd=int(amount or 0), owner=owner, recipient=recipient,
                  required_approvals=required_approvals(atype, int(amount or 0)), priority=f["priority"])
             for i, (atype, amount, owner, recipient) in enumerate(out, 1)]

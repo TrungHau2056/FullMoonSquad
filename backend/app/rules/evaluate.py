@@ -63,7 +63,9 @@ def to_finding(c: OrderContext, v: Verdict, classifier: str) -> dict:
         expected_payout_date=c.expected.isoformat() if c.expected else None,
         grace_end_date=c.grace.isoformat() if c.grace else None,
         recheck_date=c.recheck.isoformat() if (c.recheck and v.code == "IN_TRANSIT") else None,
-        days_overdue=cal.days_overdue(c.expected, c.cutoff) if (c.expected and is_exc and v.exposure > 0) else 0,
+        # Tranh chấp thẻ: tiền đã về rồi mới bị ghi nợ lại, đối tác không trả chậm nên không đếm ngày trễ.
+        days_overdue=(cal.days_overdue(c.expected, c.cutoff)
+                      if (c.expected and is_exc and v.exposure > 0 and v.code != "CHARGEBACK") else 0),
         received_vnd=c.received,
         in_transit_vnd=(c.entitled - c.received) if v.code == "IN_TRANSIT" else 0,
         open_exposure_vnd=v.exposure, root_cause_code=v.code, category=r["category"],

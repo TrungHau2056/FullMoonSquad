@@ -515,7 +515,7 @@ Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus tw
 | # | What differs or is assumed | Confirm with |
 |---|---|---|
 | 1 | Who gives the first approval. The accountant, in the BPMN, the UI and the code (20/12). The owner approves first only when no other accountant can; the second approver must then be someone else (`approver2`) | Hậu, An Nguyên |
-| 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Quản lý). The code calls this role `approver2` | Hậu |
+| 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Người duyệt thay). The code calls this role `approver2` | Hậu |
 | 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
 | 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |
 | 5 | Daily run. BPMN and the UI: reconcile every day. Code: once at start-up | Hậu |

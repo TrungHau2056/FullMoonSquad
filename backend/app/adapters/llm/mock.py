@@ -148,7 +148,7 @@ def advisor(p: dict) -> dict:
             text = (f"Kính gửi {r['provider']},\n\nĐề nghị đối chiếu và chuyển tiền COD cho vận đơn "
                     f"{(shp or {}).get('shipment_id', '')} (đơn {oid}). Số tiền thu hộ {_v(cod)}, phí vận chuyển theo hợp đồng "
                     f"{r['contract_id']} là {_v(fee)}, số cần chuyển {_v(net)}. Hạn chuyển theo hợp đồng {_d(exp)}, "
-                    f"ân hạn tới {_d(grace)}. Tới ngày chốt {_d(r['cutoff_date'])} chưa có payout khớp.\n\n"
+                    f"ân hạn tới {_d(grace)}. Tới ngày chốt {_d(r['cutoff_date'])} chưa thấy tiền về.\n\n"
                     f"Chứng từ: {', '.join(refs)}.\n\nHồ sơ này là bản nháp, cần {appr_txt} trước khi gửi.")
         else:
             text = (f"Hãng {r['provider']} đã thu hộ {_v(cod)} cho đơn {oid} nhưng chưa chuyển tiền. Sau phí {_v(fee)}, "

@@ -14,7 +14,7 @@ import pytest
 from app import config, db
 from app.rules.evaluate import evaluate_merchant
 from app.rules.metrics import sort_queue
-from app.rules.routing import required_approvals
+from app.rules.routing import recommended_actions, required_approvals
 from app.services.dataset_run import practice_check, raw_values, run_dataset
 
 DATASET = Path(os.environ.get("OFFICIAL_DATASET_DIR", config.ROOT / "dataset" / "ai-merchant-revenue-assurance"))
@@ -224,3 +224,29 @@ def _reference(run, name):
         return db.reference(conn, name)
     finally:
         conn.close()
+
+
+# ------------------------------------------------------------------ lời viết cho người dùng
+def test_claim_is_named_after_its_cause(run):
+    want = {"FEE_OVERCHARGE": "Đòi lại phí thu dư", "CHARGEBACK": "Khiếu nại tranh chấp thẻ",
+            "SHIPPING_OMITTED": "Đòi phí ship còn thiếu", "PAYOUT_NETTING": "Đòi lại tiền phạt"}
+    got = {}
+    for f in run.findings.values():
+        for a in recommended_actions(f):
+            if a["action_type"] == "CLAIM_PROVIDER":
+                got.setdefault(f["root_cause_code"], set()).add(a["label"])
+    assert got == {k: {v} for k, v in want.items()}
+
+
+def test_chargeback_is_not_late(run):
+    """Tiền đã về rồi mới bị ghi nợ lại: không đếm ngày trễ."""
+    fs = [f for f in run.findings.values() if f["root_cause_code"] == "CHARGEBACK"]
+    assert len(fs) == 15 and all(f["days_overdue"] == 0 and f["open_exposure_vnd"] > 0 for f in fs)
+
+
+def test_explanations_use_no_technical_words(run):
+    bad = re.compile(r"\b(seller basis|rail|payout|capture|settlement|provider|refund|net|merchant|classifier|cutoff|held|"
+                     r"investigator|risk_review|onepay,? rail)\b|\b[A-Z]+_[A-Z_]+\b|\d{4}-\d\d-\d\d", re.I)
+    hits = {x for f in run.findings.values() for x in f["reasoning"] + f["date_reasoning"] if bad.search(x)}
+    hits |= {a["label"] for f in run.findings.values() for a in recommended_actions(f) if bad.search(a["label"])}
+    assert not hits, sorted(hits)[:5]

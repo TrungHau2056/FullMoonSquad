@@ -16,7 +16,8 @@ VPBANK_FEE_NOTE = "Phí và SLA VPBank: giả định, chưa có nguồn chính 
 # Tên đối tác hiển thị cho người dùng
 PROVIDER_NAMES = {"JNT": "J&T", "GHN": "GHN", "GHTK": "GHTK", "MOMO": "MoMo", "ZALOPAY": "ZaloPay", "VNPAY": "VNPAY",
                   "ONEPAY": "OnePay", "VIETQR": "VietQR", "SHOPEE": "Shopee", "TIKTOK": "TikTok Shop", "CASH": "Tiền mặt",
-                  "BANK_TRANSFER": "Chuyển khoản"}
+                  "BANK_TRANSFER": "Chuyển khoản",
+                  "LAZADA": "Lazada", "GRABFOOD": "GrabFood", "SHOPEEFOOD": "ShopeeFood"}
 
 # (channel, method) → sản phẩm VPBank gần nhất
 NEAREST = {

@@ -9,6 +9,8 @@ from .routing import PRIORITY_ORDER
 def _ageing_bucket(f: dict) -> str | None:
     if f["open_exposure_vnd"] <= 0 or not f["is_exception"]:
         return None
+    if f["root_cause_code"] == "CHARGEBACK":
+        return "tranh chấp thẻ, không tính ngày trễ"
     if not f["expected_payout_date"]:
         return "không có ngày kỳ vọng"
     d = f["days_overdue"]
