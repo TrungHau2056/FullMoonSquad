@@ -6,11 +6,13 @@
   PROPOSED, REVIEWED ─yêu cầu bổ sung─► PROPOSED (xóa các lượt duyệt, duyệt lại từ lượt 1)
   APPROVED ─ghi đã làm ngoài app─► COMPLETED_EXTERNALLY ─rule thấy đủ tiền─► CLOSED
                                                         └─thấy một phần─► PARTLY_RECOVERED ─thấy đủ─► CLOSED
-  Không thu hồi được: lập hành động WRITE_OFF (2 người duyệt); WRITE_OFF duyệt xong thì cả hai CLOSED.
+  Không thu hồi được: lập hành động WRITE_OFF (kế toán duyệt, rồi chủ shop duyệt); duyệt xong thì cả hai CLOSED.
 
 Chính sách duyệt (đề 6.4, phỏng vấn merchant 18/12):
 - Lượt 1: kế toán hoặc chủ shop. Lượt 2: chủ shop hoặc người duyệt thứ hai.
 - Mỗi lượt là một người có tên, khác người lập và khác người duyệt lượt trước.
+- Ghi lỗ (WRITE_OFF): kế toán ký lượt 1, chủ shop ký lượt 2, không ai thay được. Hai vai khác nhau nên luôn đủ hai người,
+  vì vậy kế toán được ký lượt 1 cho đề xuất ghi lỗ do chính mình lập.
 - Agent và tài khoản hệ thống không bao giờ duyệt, không bao giờ thực thi.
 - Duyệt chỉ đổi trạng thái. App không chuyển tiền, không ghi sổ, không gửi gì ra ngoài.
 """
@@ -66,6 +68,11 @@ def guard_decision(a: dict, actor: Actor, decision: str) -> int:
     if decision not in DECISIONS:
         raise DomainError("bad_request", f"Quyết định không hợp lệ: {decision}.", 422)
     lv = level(a)
+    if a["action_type"] == "WRITE_OFF":
+        role, who = (("accountant", "kế toán"), ("owner", "chủ shop"))[lv - 1]
+        if actor.role != role:
+            raise DomainError("role_forbidden", f"Ghi lỗ: lượt duyệt {lv} do {who} thực hiện.", 403)
+        return lv
     if lv == 1:
         if actor.role not in L1_ROLES:
             raise DomainError("role_forbidden", "Lượt duyệt 1 do kế toán hoặc chủ shop thực hiện.", 403)

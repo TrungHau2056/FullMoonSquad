@@ -103,7 +103,7 @@ PROPOSED ─lượt 1─┬─ cần 1 người ──────────�
 PROPOSED, REVIEWED ─reject─► REJECTED        ─request_info─► PROPOSED (xóa các lượt duyệt)
 APPROVED ─executed (mã tham chiếu)─► COMPLETED_EXTERNALLY ─thấy đủ bằng chứng─► CLOSED
                                                           └─thấy một phần─► PARTLY_RECOVERED ─thấy đủ─► CLOSED
-COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OFF mới (PROPOSED, 2 người duyệt);
+COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OFF mới (PROPOSED, kế toán rồi chủ shop duyệt);
                                                     duyệt xong thì cả hai CLOSED
 ```
 
@@ -112,6 +112,7 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | Người lập (`maker`) | `agent:advisor` khi AI viết, user khi lập tay, `system:rule-engine` cho bút toán ghi nhận tiền về |
 | Lượt 1 | kế toán hoặc chủ shop, khác người lập |
 | Lượt 2 | chủ shop hoặc người duyệt thứ hai, khác người lập và người duyệt lượt 1 |
+| Ghi lỗ (`WRITE_OFF`) | lượt 1 chỉ kế toán, kể cả khi kế toán là người lập; lượt 2 chỉ chủ shop |
 | Cần 2 người | `amount_vnd > 1.000.000` (từng hành động, BRD) hoặc thay đổi sổ (`LEDGER_FIX`, `LINK_CORRECTION`, `WRITE_OFF`, `RECEIPT_ENTRY`) |
 | Agent, hệ thống | không được duyệt hay ghi kết quả |
 | Bằng chứng đóng ca | đòi tiền (`CLAIM_*`, `PROVIDER_REQUEST`): báo có ngân hàng; hoàn tiền: bản ghi hoàn; sửa sổ: bút toán trong sổ. Phản hồi của đối tác chỉ được ghi lại, không tự đóng ca. |

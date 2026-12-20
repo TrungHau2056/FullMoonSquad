@@ -171,6 +171,18 @@ def test_second_level_needs_a_third_person():
     assert after_approve(_action(), 1) == "FINAL"
 
 
+def test_write_off_is_signed_by_accountant_then_owner():
+    for maker in ("a", "o"):  # ai lập cũng vậy: luôn đủ hai người khác nhau
+        a = _action(action_type="WRITE_OFF", maker=maker, required_approvals=2)
+        assert guard_decision(a, ACCT, "approve") == 1
+        assert _err(lambda: guard_decision(a, OWNER, "approve")) == "role_forbidden"
+        a |= dict(status="REVIEWED", approval_1=dict(user_id="a"))
+        assert guard_decision(a, OWNER, "approve") == 2
+        for other in (ACCT, ACCT2, APPR2, RM):
+            assert _err(lambda: guard_decision(a, other, "approve")) == "role_forbidden"
+        assert _err(lambda: guard_decision(a, AGENT, "approve")) == "agent_cannot_approve"
+
+
 def test_rm_and_agent_can_never_approve():
     a = _action()
     assert _err(lambda: guard_decision(a, RM, "approve")) == "role_forbidden"

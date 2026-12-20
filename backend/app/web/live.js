@@ -20,7 +20,7 @@
   }
 
   const store = {}; // shop → dữ liệu lần đọc gần nhất
-  const uid = (role, shop = S.shop) => `u-${shop.slice(4)}-${{ own: "owner", mgr: "appr2" }[role] || "acct"}`;
+  const uid = (role, shop = S.shop) => `u-${shop.slice(4)}-${role === "own" ? "owner" : "acct"}`;
   const ROLE = { accountant: "acc", owner: "own", approver2: "mgr" };
   const MGR = { name: "Quản lý", title: "Duyệt lần 2" }, AI = { name: "Trợ lý AI", title: "Tự động" };
   const CLAIM = ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "COLLECT_BALANCE", "CASH_SHORTAGE_REVIEW"];
@@ -48,9 +48,9 @@
   }
 
   function fill(a, x) {
-    const wo = x.action_type === "WRITE_OFF", last = x.info_requests.at(-1), out = x.outcome || {};
+    const last = x.info_requests.at(-1), out = x.outcome || {};
     const signed = [x.approval_1, x.approval_2].filter(Boolean).map(s => ROLE[s.role]);
-    Object.assign(a, { aid: x.action_id, amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: wo ? ["acc", ...signed] : signed });
+    Object.assign(a, { aid: x.action_id, amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: signed });
     if (x.draft && x.draft.text && ["claim", "refund"].includes(a.kind)) a.msg = money(x.draft.text);
     if (last) { a.ques = last.comment; a.ans = x.approval_1 ? x.approval_1.comment : ""; }
     if (x.outcome) Object.assign(a, { sent: out.amount_vnd || x.amount_vnd, ref: out.external_ref, rem: day(out.remind_on) });
@@ -59,7 +59,7 @@
     a.esc = Math.min(quiet, 3);
     a.third = x.status === "REVIEWED" && signed.includes("own"); // chủ shop đã ký lượt 1: lượt 2 phải là người khác
     const sent = a.kind === "claim" ? "track" : a.kind === "refund" ? "wait" : "closed";
-    a.st = { PROPOSED: wo ? "p2" : last ? "back" : "p1", REVIEWED: wo ? "p3" : "p2", APPROVED: "ok", REJECTED: "rej", CANCELLED: "cancel",
+    a.st = { PROPOSED: last ? "back" : "p1", REVIEWED: "p2", APPROVED: "ok", REJECTED: "rej", CANCELLED: "cancel",
              COMPLETED_EXTERNALLY: sent, PARTLY_RECOVERED: "part", CLOSED: "closed" }[x.status];
     if (["track", "part"].includes(a.st) && said.at(-1) === "refused") a.st = "no";
     if (a.msg2 && ["ok", "wait", "closed"].includes(a.st)) a.msg = a.msg2;
@@ -187,7 +187,7 @@
       if (first) await receipt(a, o, a.amt);
       const x = await decide(id, who, "approve", text ? { text } : {});
       if (x.status === "CANCELLED") return (x.cancel_reason || {}).code === "money_arrived" ? "Tiền đã về, yêu cầu đã tự hủy." : "Không cần làm nữa, yêu cầu đã tự hủy.";
-      if (a.type === "WRITE_OFF") return "Đã duyệt. Chờ quản lý duyệt lần 2.";
+      if (a.type === "WRITE_OFF" && x.status === "CLOSED") return "Đã duyệt ghi lỗ.";
     };
   });
   dialog("no", (a, o) => { const who = role(), text = a.msg; return async d => { await decide(await saved(a, o, text), who, "reject", { comment: d.get("w").trim() }); }; });
@@ -219,18 +219,12 @@
   };
 
   /* ---------- phần thêm vào màn hình ---------- */
-  ST.p3 = ["Chờ quản lý duyệt", "o"];
-  const sent0 = WT.cho[1];
-  WT.cho[1] = a => a.st === "p3" || sent0(a);
-
   const prop0 = prop;
   window.prop = a => {
-    const wait = a.third || a.st === "p3", k = a.oid + a.id, r = S.role;
+    const k = a.oid + a.id, r = S.role;
     let h;
     if (a.third) { S.role = "rm"; try { h = prop0(a).replaceAll("Chờ chủ shop duyệt", "Chờ quản lý duyệt lần 2"); } finally { S.role = r; } }
     else h = prop0(a);
-    if (a.type === "WRITE_OFF") h = h.replace(`${WHO.acc.name} đã duyệt`, `${WHO.acc.name} đã đề xuất`).replace("<b>Kế toán và chủ shop duyệt", "<b>Chủ shop và quản lý duyệt");
-    if (wait) h = h.replace("</article>", `${a.st === "p3" ? '<p class="sub small wt">Chờ quản lý duyệt lần 2</p>' : ""}<div class="sim"><span>Giả lập</span><div class="acts"><button class="btn sm" data-live="second" data-k="${k}">Quản lý duyệt</button></div></div></article>`);
     if (a.st === "p1" && S.role === "acc" && !a.aid && !a.msg && ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST"].includes(a.type) && !S.aiDown)
       h = h.replace('<div class="acts">', `<div class="acts"><button class="btn sm" data-live="draft" data-k="${k}">${ic("spark", 16, 2)}Soạn tin gợi ý</button>`);
     return h;
@@ -239,7 +233,6 @@
     const b = e.target.closest("[data-live]"); if (!b) return;
     if (busy) return toast0("Đang xử lý, chờ một chút.");
     const a = S.acts[b.dataset.k], o = byId(a.oid);
-    if (b.dataset.live === "second") return commit(() => {}, async () => { await decide(a.aid, "mgr", "approve"); return "Quản lý đã duyệt lần 2."; });
     b.disabled = true; b.innerHTML = '<span class="spin g"></span>Đang soạn tin, khoảng nửa phút';
     commit(() => {}, async () => { await api(bridge.post(uid("acc"), `/findings/${o.id}/draft`, { action_type: a.type })); return "Đã soạn tin. Kiểm tra trước khi duyệt."; });
   });

@@ -265,7 +265,7 @@ sequenceDiagram
         ACC->>UI: Approve, reject or ask for more information, with a reason
     end
     UI->>API: POST /actions/{id}/approve (approver_id, decision, Idempotency-Key)
-    API->>API: Gateway checks. Approver is not the maker
+    API->>API: Gateway checks. Approver is not the maker (except a write-off, approved by the accountant, then the owner)
 
     API->>AUD: Approval completed (first decision)
 
@@ -357,7 +357,7 @@ sequenceDiagram
             API-->>UI: Keep tracking
         else The accountant decides it cannot be recovered
             API->>DB: New write-off action, PROPOSED
-            Note over ACC,AUD: Goes back to diagram 4 and needs two approvers. CLOSED after both approve.
+            Note over ACC,AUD: Goes back to diagram 4. The accountant approves, then the owner. CLOSED after both approve.
         end
         API->>AUD: Action status changed, if any
     end

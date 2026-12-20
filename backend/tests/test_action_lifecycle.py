@@ -76,9 +76,14 @@ def test_request_info_then_partial_recovery_and_two_person_write_off(client, log
     w = r.json()["write_off"]
     assert w["action_type"] == "WRITE_OFF" and w["amount_vnd"] == 430000 - 24840 and w["required_approvals"] == 2
     assert w["maker"] == "u-015-acct" and w["write_off_for"] == aid
-    assert _decide(client, acct, w["action_id"], "u-015-acct").json()["code"] == "self_approval"
-    assert _decide(client, owner, w["action_id"], "u-015-owner").json()["status"] == "REVIEWED"
-    assert _decide(client, appr2, w["action_id"], "u-015-appr2").json()["status"] == "CLOSED"
+    assert _decide(client, owner, w["action_id"], "u-015-owner").json()["code"] == "role_forbidden"  # kế toán ký trước
+    assert _decide(client, acct, w["action_id"], "u-015-acct").json()["status"] == "REVIEWED"
+    for h, uid in ((acct, "u-015-acct"), (appr2, "u-015-appr2")):  # lượt 2 chỉ chủ shop
+        assert _decide(client, h, w["action_id"], uid).json()["code"] == "role_forbidden"
+    r = _decide(client, owner, w["action_id"], "u-015-owner", "request_info", "Cần thư từ chối của cổng")
+    assert r.json()["status"] == "PROPOSED" and r.json()["approval_1"] is None
+    assert _decide(client, acct, w["action_id"], "u-015-acct").json()["status"] == "REVIEWED"
+    assert _decide(client, owner, w["action_id"], "u-015-owner").json()["status"] == "CLOSED"
     parent = client.get(f"/api/v1/actions/{aid}", headers=owner).json()
     assert parent["status"] == "CLOSED" and parent["written_off_vnd"] == 405160 and parent["recovered_vnd"] == 24840
 

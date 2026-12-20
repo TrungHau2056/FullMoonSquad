@@ -310,7 +310,7 @@ class ApprovalService:
             a["replies"].append(_stamp(actor, note) | dict(reply=reply or "pending"))
             self._save(a, actor.user_id, before, "partner_reply")
             self.track(a, actor.user_id)
-        else:  # write_off: lập hành động xóa nợ cho phần chưa thu, cần 2 người duyệt
+        else:  # write_off: lập hành động xóa nợ cho phần chưa thu, kế toán rồi chủ shop duyệt
             if not note.strip():
                 raise DomainError("reason_required", "Đề xuất xóa nợ phải có lý do.", 422)
             remaining = a["amount_vnd"] - a["recovered_vnd"]
