@@ -32,7 +32,9 @@ def _of(rows, event):
 
 def test_request_line_has_id_user_status_and_no_query(client, login, lines):
     rid = uuid.uuid4().hex
-    client.get("/api/v1/audit", headers=login("u-018-acct") | {"X-Request-ID": rid}, params={"subject": "bi-mat"})
+    headers = login("u-018-acct")
+    lines.clear()  # lần đăng nhập đầu tiên cũng ghi một dòng request
+    client.get("/api/v1/audit", headers=headers | {"X-Request-ID": rid}, params={"subject": "bi-mat"})
     row, = _of(lines, "request")
     assert row["request_id"] == rid and row["status"] == 200 and row["path"] == "/api/v1/audit"
     assert row["user_id"] == "u-018-acct" and row["merchant_id"] == "MCH-018" and row["duration_ms"] >= 0
