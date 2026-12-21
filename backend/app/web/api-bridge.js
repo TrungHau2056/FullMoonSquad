@@ -199,7 +199,7 @@
   /* ADVICE là bảng câu viết sẵn của app.js. Shop nào backend trả lời thì thay cả bảng của shop đó. */
   function syncAdvice() {
     for (const [shop, list] of Object.entries(bridge.advice)) {
-      ADVICE[shop] = Object.fromEntries(list.map(a => [a.channel, { rec: a.headline, why: esc(a.reason), vp: esc(a.vpbank_product), cmp: esc(a.vpbank_condition) }]));
+      ADVICE[shop] = Object.fromEntries(list.map(a => [a.channel, { kind: a.decision, rec: a.headline, why: esc(a.reason), vp: esc(a.vpbank_product), cmp: esc(a.vpbank_condition) }]));
     }
   }
 

@@ -29,12 +29,12 @@ const SRC = {oms: ["Phần mềm bán hàng", "Đơn hàng, vận đơn, hoàn h
 /* Channel advice: BRD V1 section 12. MCH-015 has none yet. */
 const ADVICE = {
   "MCH-018": {
-    POS: {rec: "Giữ nguyên", why: "Không có đơn cần xử lý.", vp: "SmartPOS", cmp: "Chỉ đổi nếu phí thấp hơn, báo cáo đầy đủ hơn và máy ổn định hơn máy đang dùng."},
-    WEB: {rec: "Giữ COD, thử thêm QR trả trước", why: "Cả 8 đơn cần xử lý đều thuộc website, trong đó 2 đơn chưa về tiền COD. Nên thử QR trả trước với một nhóm khách để so sánh.", vp: "MerchantQR", cmp: "Phù hợp nếu có mã QR riêng cho từng đơn và phí thấp hơn phí COD."}},
+    POS: {kind: "KEEP", rec: "Giữ nguyên", why: "Không có đơn cần xử lý.", vp: "SmartPOS", cmp: "Chỉ đổi nếu phí thấp hơn, báo cáo đầy đủ hơn và máy ổn định hơn máy đang dùng."},
+    WEB: {kind: "ADD", rec: "Giữ COD, thử thêm QR trả trước", why: "Cả 8 đơn cần xử lý đều thuộc website, trong đó 2 đơn chưa về tiền COD. Nên thử QR trả trước với một nhóm khách để so sánh.", vp: "MerchantQR", cmp: "Phù hợp nếu có mã QR riêng cho từng đơn và phí thấp hơn phí COD."}},
   "MCH-011": {
-    WEB: {rec: "Giữ cổng hiện tại, chặn thanh toán trùng", why: "1 đơn bị thanh toán trùng, 1 đơn COD giá trị lớn chưa về tiền.", vp: "EcomPay", cmp: "Cần chạy thử để so sánh phí, thời gian tiền về, tra soát và hoàn tiền trước khi đổi."},
-    TIKTOK: {rec: "Giữ nguyên", why: "18/20 đơn đã khớp. Sàn tự thanh toán theo lịch, không đổi được cổng."},
-    SHOPEE: {rec: "Giữ nguyên", why: "1 khoản phạt 15,000 cần khiếu nại. Sàn tự thanh toán theo lịch, không đổi được cổng."}}};
+    WEB: {kind: "KEEP", rec: "Giữ cổng hiện tại, chặn thanh toán trùng", why: "1 đơn bị thanh toán trùng, 1 đơn COD giá trị lớn chưa về tiền.", vp: "EcomPay", cmp: "Cần chạy thử để so sánh phí, thời gian tiền về, tra soát và hoàn tiền trước khi đổi."},
+    TIKTOK: {kind: "KEEP", rec: "Giữ nguyên", why: "18/20 đơn đã khớp. Sàn tự thanh toán theo lịch, không đổi được cổng."},
+    SHOPEE: {kind: "KEEP", rec: "Giữ nguyên", why: "1 khoản phạt 15,000 cần khiếu nại. Sàn tự thanh toán theo lịch, không đổi được cổng."}}};
 
 const P = {
   plus: '<path d="M12 5v14M5 12h14"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
@@ -256,22 +256,10 @@ function setupView() {
     : n === 1 ? `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
       <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`
-    : result();
+    : "";
   return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${step}/${B.length} · ${B[step - 1]}</span></div><div class="ckbar" role="progressbar" aria-valuemin="0" aria-valuemax="${B.length}" aria-valuenow="${step}"><i style="width:${(step) / B.length * 100}%"></i></div></div>
     <section class="card big">${body}</section></div>`;
 }
-/* last setup step: the numbers before finishing, then the default approval rule */
-function result() {
-  const all = whole(), L = live(), wait = all.filter(o => o.state === "wait" && !noData(o)), ok = cnt(all.filter(fine)), miss = cnt(all.filter(noData));
-  const short = L.filter(o => openAmt(o) > 0).reduce((t, o) => t + openAmt(o), 0), over = L.filter(o => openAmt(o) < 0).reduce((t, o) => t - openAmt(o), 0);
-  return `<h1>Kết quả đối soát</h1><p class="sub">${cnt(all)} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}.</p>
-    <div class="tiles"><div class="tile"><span>Đã khớp</span><b class="num">${ok} đơn</b></div><div class="tile c"><span>Đang về</span><b class="num">${cnt(wait)} đơn</b></div><div class="tile b"><span>Cần xử lý</span><b class="num">${cnt(L)} đơn</b></div></div>
-    ${kv([["Còn thiếu", vnd(short)], ["Thu thừa của khách", vnd(over)], ...(miss ? [["Chưa đối soát do thiếu nguồn", `${miss} đơn`]] : [])])}
-    <div class="rhd"><h2 class="runh">Quy tắc duyệt</h2><button class="link" data-do="limedit">Chỉnh sửa</button></div>
-    ${kv([[`Đến ${f(limit())} VND`, "Kế toán"], [`Trên ${f(limit())} VND`, "Kế toán › Chủ shop"], ["Sửa sổ kế toán", "Kế toán › Chủ shop"]])}
-    <div class="acts"><button class="btn p" data-do="finish">Hoàn thành thiết lập</button></div>`;
-}
-
 /* ---------- home ---------- */
 const actRow = a => { const o = byId(a.oid); return `<button class="row" data-go="${o.id}" data-a="${a.id}">${logo(o.p)}<span class="t">${a.name}${o.pr === "P0" && a.kind !== "book" ? '<span class="chip r">Ưu tiên</span>' : ""}</span><span class="a num">${f(a.amt)}</span><span class="d">${o.id} · ${["p1", "p2", "back", "rej"].includes(a.st) ? (o.short || o.p) : `${WHO[asgOf(a)].name} · hạn ${dmy(dueOf(a))}`}</span><span class="e">${chip([a.third ? "Chờ người duyệt khác" : stepChip(a), ST[a.st][1]])}</span></button>`; };
 const followRow = a => `<button class="fol" data-go="${a.oid}" data-a="${a.id}"><span><b>${a.to}</b><small>${a.st === "track" || a.st === "wait" ? "Nhắc ngày " + a.rem : ST[a.st][0]}</small></span><b class="num">${f(a.kind === "claim" ? openAmt(byId(a.oid)) : a.amt)}</b></button>`;
@@ -609,11 +597,12 @@ function channels() {
     <section class="card dash"><div class="dtop"><div class="tabs" role="tablist">${[["kenh", "Hiệu quả"], ["phi", "Biểu phí"]].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-kt="${k}">${l}</button>`).join("")}</div>
       ${tab === "phi" ? `<button class="btn sm" data-do="feeedit">Sửa biểu phí</button>` : tab === "kenh" ? `<button class="info" data-tip="${RULES}" aria-label="Cách tính">${ic("info", 18, 1.8)}</button>` : ""}</div>${body}</section>`;
 }
-const KIND = r => /^Bỏ/i.test(r) ? ["Bỏ kênh", "r"] : /^Đổi/i.test(r) ? ["Đổi nhà cung cấp", "o"] : /thêm/i.test(r) ? ["Thêm kênh", "s"] : ["Giữ kênh", "g"];
+/* keep / change / add / drop comes with the advice (backend: decision), never read from its wording */
+const KIND = k => ({CHANGE: ["Đổi nhà cung cấp", "o"], ADD: ["Thêm kênh", "s"], DROP: ["Bỏ kênh", "r"]})[k] || ["Giữ kênh", "g"];
 /* advice, one card per channel: the problems found (only checks that are not good), then keep / change / add / drop and the VPBank alternative. Figures stay in the table above. */
 function recCards(R, adv, all) {
   return `<div class="dpad hl"><h2>Đề xuất theo kênh</h2><div class="hlg">${R.map(([c, x]) => {
-    const K = checks(x), w = Math.max(...K.map(k => k[1])), a = adv[c], bad = K.filter(k => k[1]).sort((p, q) => q[1] - p[1]), kd = KIND(a ? a.rec : ""), debt = new Map();
+    const K = checks(x), w = Math.max(...K.map(k => k[1])), a = adv[c], bad = K.filter(k => k[1]).sort((p, q) => q[1] - p[1]), kd = KIND(a && a.kind), debt = new Map();
     for (const o of all.filter(o => o.ch === c && actionable(o) && openAmt(o) > 0)) { const who = o.cust ? "Khách còn nợ" : cashOrder(o) ? "Lệch quỹ" : o.p || "Cần xác minh"; debt.set(who, (debt.get(who) || 0) + openAmt(o)); }
     return `<article class="hc"><header><b>${CH[c]}</b><span class="chip ${HL[w][0]}">${HL[w][1]}</span></header>
       <div><span class="hsub">Vấn đề</span>${bad.length ? `<ul class="hck">${bad.map(([n, l, v, rule]) => `<li class="h${l}" data-tip="${esc(rule)}"><i></i><span><b>${n}:</b> ${v}</span></li>`).join("")}</ul>` : '<p class="sub small">Không có điểm nào chưa tốt.</p>'}</div>
@@ -998,7 +987,7 @@ const CMD = {
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
     const go = $('[data-do="first"]'); go.classList.add("busy"); go.innerHTML = `<span class="spin" aria-hidden="true"></span>Đang đối soát…`;
-    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.step = 2; render(); });
+    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
   },
   finish() { S.ready = true; open_("#/hom-nay"); toast("Đã hoàn thành thiết lập."); },
   sales() { toast("Chưa hỗ trợ trong bản demo."); },
