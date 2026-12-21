@@ -22,9 +22,13 @@ async function check(browser, width) {
     await p.waitForFunction(value=>S.shop===value&&!LIVE.busy(),value);
   };
   await p.goto("http://127.0.0.1:"+port+"/#/bat-dau");
+  await p.fill("#companyName", "Organic Góc Bếp");
+  await p.fill("#fullName", "Chủ shop demo");
+  await p.fill("#email", "owner@example.com");
+  await p.check('[name="role"][value="owner"]');
+  await p.check("#consent");
+  await p.click("#submit");
   await p.waitForFunction(()=>!!window.LIVE && !!window.SHOP && !!window.API_BRIDGE.ok);
-  await p.check("#agree");
-  await click("[data-do=agree]");
   await click("[data-do=next]");
   assert.match(await p.innerText("#main"),/59 đơn/);
   await click("[data-do=skip]");
@@ -74,7 +78,7 @@ async function check(browser, width) {
   await go("hom-nay");
   await shop("MCH-015");
   assert.match(await p.innerText(".balance"),/61 đơn/);
-  assert.match(await p.textContent("#head .who"),/Cô Hạnh/);
+  assert.match(await p.textContent("#head .who"),/Chủ shop demo/);
   await click(".review-links [data-tab=mapping]");
   await p.waitForSelector("#list");
   await click("#list [data-go='ORD-00219']:visible");

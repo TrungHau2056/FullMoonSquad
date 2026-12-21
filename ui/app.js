@@ -1,4 +1,4 @@
-/* Demo UI. Data comes from data.js. State lives in memory; "Đặt lại" or a reload resets it.
+/* Demo UI. Data comes from data.js. Demo profile lives in sessionStorage; reconciliation state lives in memory.
    Flow follows the final BPMN: accountant decides first, owner second when needed, re-check, people act outside the app. */
 "use strict";
 const D = window.DATA, MAX = 1000000, NEXT = "2026-12-07"; // default reminder: three business days after the data date
@@ -54,7 +54,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, auth: true, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, lf: "all", chg: {}, jump: "", apiSeen: false};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, auth: true, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -117,6 +117,26 @@ const diff = o => {
   const v = openAmt(o); return v > 0 ? `<span class="neg">Thiếu ${f(v)}</span>` : v < 0 ? `<span class="warn">Thừa ${f(v)}</span>` : '<span class="sub">0</span>'; };
 const nextOf = o => noData(o) || o.state === "ok" || ended(o) ? "" : o.state === "wait" ? `Dự kiến ${o.due.slice(0, 5)}` : lead(o).name;
 
+/* Keep demo identity separate from the fixture actors, orders and merchant IDs. */
+const profileRole = profile => profile.role === "owner" ? "own" : "acc";
+function showProfile() {
+  FMSOnboarding.mount({
+    force: !!S.profile,
+    initialProfile: S.profile,
+    onComplete(profile) {
+      S.profile = profile;
+      S.role = profileRole(profile);
+      render();
+    }
+  });
+}
+function displayUser() {
+  const w = WHO[S.role], p = S.profile;
+  if (!p || S.role !== profileRole(p)) return w;
+  const initials = p.fullName.split(/\s+/).slice(-2).map(part => [...part][0]).join("").toUpperCase();
+  return {...w, name: esc(p.fullName), ini: esc(initials), email: esc(p.email)};
+}
+
 /* ---------- frame ---------- */
 const NAV = [["hom-nay", "home", "Tổng quan"], ["viec", "todo", "Việc cần làm"], ["don-hang", "list", "Đơn hàng"], ["kenh", "shop", "Kênh bán"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
 const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b, c]; };
@@ -135,10 +155,10 @@ function frame() {
     <label>Shop <select data-set="shop">${Object.entries(D.shops).map(([k, s]) => opt(k, s.name, S.shop)).join("")}</select></label>
     ${setup || route()[0] === "dang-nhap" ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
     ${setup ? '<button data-do="skip">Bỏ qua thiết lập</button>' : ""}<button data-do="reset">Đặt lại demo</button>`;
-  const login = route()[0] === "dang-nhap", w = WHO[setup ? "own" : S.role], s = D.shops[S.shop], cur = route()[0], n = todoN(), bare = setup || login || S.role === "rm";
-  $("#head").innerHTML = `<a class="brand" href="#/${login ? "dang-nhap" : setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a>${login ? "" : `<div class="shop"><b>${esc(s.name)}</b><span>${s.type} · ${S.shop}</span></div>`}
+  const login = !S.auth || route()[0] === "dang-nhap", w = displayUser(), s = D.shops[S.shop], cur = route()[0], n = todoN(), bare = setup || login || S.role === "rm";
+  $("#head").innerHTML = `<a class="brand" href="#/${login ? "dang-nhap" : setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a>${login ? "" : `<div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>`}
     ${login ? "" : `<details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
-      <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${CONTACT[setup ? "own" : S.role] ? CONTACT[setup ? "own" : S.role][0] : w.title}</span></div></div>
+      <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
       <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Hệ thống</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div>
       <div class="msec"><button role="menuitem" data-do="logout">${ic("out", 18)}Đăng xuất</button></div></details>`}`;
@@ -147,13 +167,13 @@ function frame() {
   $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${k === "viec" && n ? `<span class="badge" aria-label="${n} việc">${n}</span>` : ""}</a>`).join("");
 }
 function render(keep) {
+  if (S.auth && !S.profile) return showProfile();
   frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", ["bat-dau", "dang-nhap"].includes(route()[0]) || S.role === "rm");
   const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
   $("#main").innerHTML = a === "dang-nhap" || !S.auth ? loginView() : a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
   if (!keep) scrollTo(0, 0);
   /* opened from a task: bring that action card into view */
   if (!keep && a === "don" && c) { const el = document.getElementById("act-" + c); if (el) { el.classList.add("focus"); el.scrollIntoView({block: "center"}); } }
-  if (a === "bat-dau" && S.step === 0 && S.auth && !S.apiSeen) { S.apiSeen = true; setTimeout(() => { if (!sheet.open && route()[0] === "bat-dau") { S.how = S.how || {}; apiWin(); } }, 250); }
   if (S.jump) { const j = document.getElementById(S.jump); S.jump = ""; if (j) j.scrollIntoView({block: "start"}); }
 }
 const open_ = h => { if (location.hash === h) render(); else location.hash = h; };
@@ -210,18 +230,18 @@ function linked(k, h) {
 const RUNS = ["Tải dữ liệu", "Ẩn thông tin người mua", "Tính số tiền dự kiến nhận", "Đối chiếu sao kê", "Phân loại chênh lệch"];
 const runList = () => `<ol class="run">${RUNS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>`;
 function setupView() {
-  const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Nhập dữ liệu", "Đối soát lần đầu", "Kết quả"];
+  const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Hồ sơ", "Nhập dữ liệu", "Đối soát lần đầu"], step = Math.min(n + 2, B.length);
   const nApi = all.filter(k => S.on[k] && how(k) && how(k).kind !== "file").length;
   const body = n === 0 ? `<h1>Nhập dữ liệu</h1>
       <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${nApi ? `Đã kết nối API ${nApi}/${all.length} nguồn` : "Kết nối API"}</b><small>Tự đồng bộ hằng ngày</small></div><button class="btn p" data-do="apiwin">${nApi ? "Quản lý" : "Kết nối"}</button></div>
       <h2 class="runh">Hoặc tải file lên</h2><div class="box">${all.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${on.length}/${all.length} nguồn · CSV, Excel, tối đa 20 MB</p>
-      <div class="acts">${on.length < all.length ? `<button class="btn ${on.length ? "" : "p"}" data-do="allon">Dùng dữ liệu mẫu</button>` : ""}${on.length ? `<button class="btn p" data-do="next">Tiếp tục</button>` : ""}</div>
+      <div class="acts"><button class="btn" data-do="prev">Quay lại</button>${on.length < all.length ? `<button class="btn ${on.length ? "" : "p"}" data-do="allon">Dùng dữ liệu mẫu</button>` : ""}${on.length ? `<button class="btn p" data-do="next">Tiếp tục</button>` : ""}</div>
       `
     : n === 1 ? `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
       <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`
     : result();
-  return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${B.length} · ${B[n]}</span></div><div class="ckbar" role="progressbar" aria-valuemin="0" aria-valuemax="${B.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / B.length * 100}%"></i></div></div>
+  return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${step}/${B.length} · ${B[step - 1]}</span></div><div class="ckbar" role="progressbar" aria-valuemin="0" aria-valuemax="${B.length}" aria-valuenow="${step}"><i style="width:${(step) / B.length * 100}%"></i></div></div>
     <section class="card big">${body}</section></div>`;
 }
 /* last setup step: the numbers before finishing, then the default approval rule */
@@ -616,9 +636,9 @@ function notiTab() {
 }
 const CONTACT = {acc: ["lan.phuong@•••••.vn", "09•• ••• 218"], own: ["hoang.nam@•••••.vn", "09•• ••• 547"]};
 function profileTab() {
-  const w = WHO[S.role], c = CONTACT[S.role] || ["", ""];
-  return `${head("Hồ sơ")}<div class="prof"><i class="av lg">${w.ini}</i><div><b>${w.name}</b><div class="sub small">${w.title} · ${esc(D.shops[S.shop].name)}</div></div></div>
-    ${kv([["Họ tên", w.name], ["Vai trò", w.title], ["Email", c[0]], ["Số điện thoại", c[1]]])}
+  const w = displayUser(), c = CONTACT[S.role] || ["", ""];
+  return `${head("Hồ sơ")}<div class="prof"><i class="av lg">${w.ini}</i><div><b>${w.name}</b><div class="sub small">${w.title} · ${esc(S.profile.companyName)}</div></div></div>
+    ${kv([["Họ tên", w.name], ["Vai trò", w.title], ["Email", w.email || c[0]], ["Số điện thoại", c[1]]])}
     <h3 class="grp">Mật khẩu</h3><div class="box"><div class="line"><div><b>Mật khẩu</b><div class="sub small">Đổi lần cuối 12/11/2026</div></div><button class="btn sm" data-do="pwd">Đổi mật khẩu</button></div></div>`;
 }
 const devs = () => S.dev[S.role] = S.dev[S.role] || [{id: 1, d: "Chrome · macOS", t: "Thiết bị này", cur: true}, {id: 2, d: "Ứng dụng di động · iPhone", t: "Hoạt động 2 giờ trước"}, {id: 3, d: "Safari · iPad", t: "Hoạt động 28/11/2026"}];
@@ -826,7 +846,7 @@ function wizard(k0, choose) {
   draw(); sheet.classList.add("wide"); if (!sheet.open) sheet.showModal();
 }
 const CMD = {
-  reset() { reset(); open_("#/bat-dau"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
+  reset() { FMSOnboarding.clearProfile(); reset(); open_("#/bat-dau"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
   allon() { S.how = S.how || {}; used().forEach(k => { if (!S.on[k]) { S.on[k] = true; S.how[k] = k === "bank" ? {kind: isVP() ? "neo" : "file"} : {kind: "api", name: pick(k)[0]}; } }); render(true); },
   link(el) {
     const k = el.dataset.s; S.how = S.how || {};
@@ -898,15 +918,15 @@ const CMD = {
     };
     sheet.showModal(); $("textarea", sheet).focus();
   },
-  unlink(el) { const k = el.dataset.s; S.on[k] = false; if (S.how) delete S.how[k]; render(true); }, next() { S.step++; render(); }, prev() { S.step--; render(); },
+  unlink(el) { const k = el.dataset.s; S.on[k] = false; if (S.how) delete S.how[k]; render(true); }, next() { S.step++; render(); }, prev() { if (!S.step) return showProfile(); S.step--; render(); },
   clearOrders() { S.q = S.ch = S.p = ""; S.tab = "all"; render(true); },
-  skip() { S.ready = true; S.role = "own"; open_("#/hom-nay"); },
+  skip() { S.ready = true; open_("#/hom-nay"); },
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
     const go = $('[data-do="first"]'); go.classList.add("busy"); go.innerHTML = `<span class="spin" aria-hidden="true"></span>Đang đối soát…`;
     run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.step = 2; render(); });
   },
-  finish() { S.role = "own"; S.ready = true; open_("#/hom-nay"); toast("Đã hoàn thành thiết lập."); },
+  finish() { S.ready = true; open_("#/hom-nay"); toast("Đã hoàn thành thiết lập."); },
   sales() { toast("Chưa hỗ trợ trong bản demo."); },
   srcall() { S.off[S.shop] = {}; say("Đồng ý tất cả nguồn dữ liệu", ""); render(true); },
   share() {
@@ -922,7 +942,7 @@ const CMD = {
   stab(el) { S[el.dataset.g] = el.dataset.t; route()[0] === "nhat-ky" ? open_("#/he-thong") : render(true); },
   shopsw(el) { if (el.dataset.s !== S.shop) { setShop(el.dataset.s); toast(`Đã chuyển sang ${D.shops[S.shop].name}`); } else $("details.who").open = false; },
   goset() { $("details.who").open = false; open_("#/cai-dat"); },
-  logout() { S.auth = false; open_("#/dang-nhap"); },
+  logout() { FMSOnboarding.clearProfile(); S.profile = null; S.auth = false; open_("#/dang-nhap"); },
   forgot() { toast("Chưa hỗ trợ trong bản demo."); },
   neo() { signin(); },
   mfa() { S.mfa[S.role] = !S.mfa[S.role]; say(S.mfa[S.role] ? "Bật xác thực 2 bước" : "Tắt xác thực 2 bước", ""); render(true); },
