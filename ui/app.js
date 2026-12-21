@@ -429,8 +429,8 @@ const datesOf = o => o.dates.flatMap(([k, v]) => k === "Hạn thanh toán" ? [[o
 function feeCard(o) {
   if (!o.fee3 || !o.calc.length) return "";
   const [c, d, b] = o.fee3, off = d != null && d !== c, bad = b !== c;
-  const msg = off ? `${o.p} trừ ${f(d)}, ${d > c ? "cao" : "thấp"} hơn hợp đồng ${f(Math.abs(d - c))}${o.rc === "DUPLICATE_CAPTURE" ? ", do trừ phí cả 2 giao dịch" : ""}.` : bad ? `Sổ kế toán ghi ${f(b)}, khác hợp đồng ${f(Math.abs(b - c))}.` : d == null ? `Phí ghi sổ khớp hợp đồng. Kiểm tra lại khi ${o.p} trả tiền.` : "Phí khớp hợp đồng.";
-  return `<section class="card"><h2>Đối chiếu phí</h2>${kv([["Theo hợp đồng", f(c)], ["Đối tác đã trừ", d == null ? '<span class="sub">Chưa trả tiền</span>' : `<span class="${off ? "warn" : ""}">${f(d)}</span>`], ["Đã ghi sổ", `<span class="${bad ? "warn" : ""}">${f(b)}</span>`]])}<p class="note${off || bad ? " w" : ""}">${msg}</p></section>`;
+  const msg = off ? `${o.p} đã trừ ${f(d)}, ${d > c ? "nhiều" : "ít"} hơn hợp đồng ${f(Math.abs(d - c))}${o.rc === "DUPLICATE_CAPTURE" ? " (do tính phí 2 lần cho cùng một giao dịch)" : ""}.` : bad ? `Kế toán đang ghi nhận phí ${f(b)}, lệch hợp đồng ${f(Math.abs(b - c))}.` : d == null ? `Phí kế toán ghi nhận đúng hợp đồng. ${o.p} chưa trả tiền nên chưa biết họ trừ bao nhiêu, hãy so lại khi tiền về.` : `Phí ${o.p} trừ khớp với hợp đồng.`;
+  return `<section class="card"><h2>Kiểm tra phí</h2>${kv([["Phí theo hợp đồng", f(c)], [`${o.p} thực trừ`, d == null ? '<span class="sub">Chưa có (chưa trả tiền)</span>' : `<span class="${off ? "warn" : ""}">${f(d)}</span>`], ["Kế toán đã ghi nhận", `<span class="${bad ? "warn" : ""}">${f(b)}</span>`]])}<p class="note${off || bad ? " w" : ""}">${msg}</p></section>`;
 }
 /* Ask AI: answers come from this order's records only; 5 questions per order per day */
 const TURNS = 5;
