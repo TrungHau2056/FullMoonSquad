@@ -99,7 +99,7 @@ Dữ liệu gốc không bị sửa. File nhập thêm và mức phí mới nằ
 | Model khác | Một lớp có `complete()`, chọn bằng `LLM_PROVIDER` |
 | Hàm cho trợ lý | Một hàm `@tool` trong `chat/tools.py` |
 | Nhóm dữ liệu trợ lý được đọc | Biến `CHAT_DATA` |
-| Đơn tại quầy | Đặt `ONLINE_ONLY=0` |
+| Đơn tại quầy | Có sẵn trong demo. Đặt `ONLINE_ONLY=1` để chỉ xem online và ca ORD-00219. |
 | Đăng nhập thật | Thay `Sessions` trong `api/security.py`, giữ `Gate.check` |
 
 ## 6. Chưa có

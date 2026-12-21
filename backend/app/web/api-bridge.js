@@ -2,7 +2,7 @@
    1. Trước khi app.js chạy: lấy mọi đơn của từng shop từ backend (GET /findings?detail=true) và ghi vào window.DATA.
       Đơn demo có sẵn trong data.js giữ lời mô tả, chỉ thay số; các đơn khác dựng từ kết quả rule.
    2. Đề xuất ở màn Kênh bán lấy từ POST /channels/recommend, thay câu viết sẵn trong app.js.
-   3. Chỉ giữ đơn bán online: bỏ kênh tại quầy và shop chỉ bán tại quầy (backend quyết định qua /system).
+   3. Khi bật chế độ chỉ bán online: bỏ kênh tại quầy và shop chỉ bán tại quầy (backend quyết định qua /system).
    4. Nạp live.js (duyệt, ghi kết quả, nhật ký), shop.js (thiết lập, nhập file, biểu phí, đối soát lại, cài đặt) và chat.js (trợ lý AI).
    Nếu API lỗi, giao diện chạy tiếp bằng data.js như cũ. */
 "use strict";
@@ -182,7 +182,13 @@
 
   async function syncOrders() {
     const D = window.DATA;
-    bridge.system = await fetch(API + "/system").then(r => r.json());
+    const [system, actors] = await Promise.all(["/system", "/auth/users"].map(async path => {
+      const response = await fetch(API + path);
+      if (!response.ok) throw new Error(path + ": " + response.status);
+      return response.json();
+    }));
+    bridge.system = system;
+    bridge.actors = Object.fromEntries(actors.filter(a=>OWNER[a.merchant_id]).map(a=>[a.user_id, a]));
     if (bridge.system.online_only) onlineOnly(bridge.system.case_orders || []);
     const shops = Object.keys(D.shops).filter(s => OWNER[s]);
     await Promise.all([...shops.map(s => advise(s).catch(() => {})), ...shops.map(loadShop)]);

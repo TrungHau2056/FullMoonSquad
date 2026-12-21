@@ -124,11 +124,15 @@
 
   /* ---------- nhật ký ---------- */
   const key = l => l.ts || `${l.d.split("/").reverse().join("-")}T${l.t}`;
-  const actor = id => /-acct$/.test(id) ? WHO.acc : /-owner$/.test(id) ? WHO.own : /-appr2$/.test(id) ? MGR : /^agent:/.test(id) ? AI : BOT;
+  const actor = (shop,id) => {
+    const user = bridge.actors?.[id];
+    if (user?.merchant_id===shop) return {name:user.name,title:user.role_label};
+    return /-appr2$/.test(id) ? MGR : /^agent:/.test(id) ? AI : BOT;
+  };
   function logRows(shop, events) {
     const out = [], runs = {}, acts = {}; // đọc từ cũ tới mới: tên và số tiền lấy từ chính nhật ký, vì đề xuất có thể đã bị xóa khi đặt lại demo
     for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
-      const p = e.payload || {}, row = (what, detail, oid, basis) => out.push({ live: true, shop, ts: e.ts, t: e.ts.slice(11, 16), d: day(e.ts), who: actor(e.actor), what, detail: detail || "", oid, basis: basis || "" });
+      const p = e.payload || {}, row = (what, detail, oid, basis) => out.push({ live: true, shop, ts: e.ts, t: e.ts.slice(11, 16), d: day(e.ts), who: actor(shop,e.actor), what, detail: detail || "", oid, basis: basis || "" });
       const oid = (String(e.subject_id).match(/ORD-\d{5}/) || [])[0], o = byId(oid);
       if (p.action_type && o) { const x = extra(o, p, 1); acts[e.subject_id] = { ...x, name: (o.acts || []).find(y => y.type === p.action_type)?.name || x.name, two: p.required_approvals > 1, ref: p.external_ref }; }
       const a = acts[e.subject_id], name = a ? `${a.name}, ${f(a.amt)} VND` : e.subject_id;

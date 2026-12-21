@@ -37,9 +37,8 @@ PARTNER_SIM = os.environ.get("PARTNER_SIM") == "1" and not os.environ.get("VERCE
 # Khóa token hóa PII. Production: lấy từ kho bí mật, không để trong code.
 PII_TOKEN_KEY = os.environ.get("PII_TOKEN_KEY", "dev-only-not-a-secret").encode()
 
-# Sản phẩm tập trung vào đơn bán qua website và sàn. Đơn tại quầy và đơn trả tiền mặt vẫn nằm trong dữ liệu, vẫn được rule tính
-# (một khoản tiền có thể dính tới cả hai loại đơn), nhưng không đưa lên màn hình, tổng hợp và chatbot. ONLINE_ONLY=0 để xem lại đủ.
-ONLINE_ONLY = os.environ.get("ONLINE_ONLY", "1") == "1"
+# Demo cả cửa hàng bán tại quầy và trực tuyến. Tôn trọng cấu hình phạm vi của từng bản triển khai.
+ONLINE_ONLY = os.environ.get("ONLINE_ONLY", "0" if DEMO_MODE else "1") == "1"
 
 
 # ORD-00219 là đơn tại quầy nhưng là một trong bốn tình huống của đề nên vẫn hiện.

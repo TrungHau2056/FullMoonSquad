@@ -107,7 +107,7 @@ table{font-size:15px}.stack thead{display:none}.stack tr{display:grid;padding-bl
 <li><b>02/12/2026</b><span>Ngày chốt sổ. Tiền vẫn chưa về, trễ 56 ngày tính từ ngày dự kiến 07/10.</span></li></ul></div>
 </div>
 <h3 style="margin-top:40px">Mỗi đơn nhận đúng một trạng thái</h3>
-<p>Đơn được đưa qua 20 luật theo thứ tự. Luật nào khớp trước thì lấy kết quả của luật đó. Số bên dưới là 32 đơn bán online của shop Organic Góc Bếp. Đơn tại quầy và tiền mặt không đưa vào phạm vi của bản này.</p>
+<p>Đơn được đưa qua 20 luật theo thứ tự. Luật nào khớp trước thì lấy kết quả của luật đó. Ví dụ dưới đây chọn 32 đơn bán online của Organic Góc Bếp (ONLINE_ONLY=1). Bản demo mặc định hiển thị cả 27 đơn tại quầy.</p>
 <div id="stat"></div>
 </div></section>
 
@@ -194,7 +194,7 @@ $("nodes").innerHTML=Object.entries(N).map(([k,[x,y,w,h,t,s]])=>{const row=h<50;
 const S=[
 ["Nạp dữ liệu",["data","ingest","db"],["di","id"],"Khi ứng dụng khởi động, nó đọc các file của BTC: đơn hàng, thanh toán, giao COD, sao kê ngân hàng, sổ kế toán.",["Tên, số điện thoại, địa chỉ khách được thay bằng mã trước khi vào kho.","Dòng trùng được bỏ và ghi lại.","Giá trị gốc nằm ở một kho riêng trên máy chủ, không API nào đọc ra và không đưa lên Supabase."]],
 ["Rule đối soát mọi đơn",["rules","db","pg"],["rd","dp"],"Chạy luôn cho cả 2.400 đơn, chưa cần ai bấm gì và chưa gọi AI.",["ORD-00710 phải nhận 743.510 ₫, ngân hàng báo có 0 ₫.","Trạng thái OPEN, nguyên nhân COD_NOT_REMITTED: hãng vận chuyển chưa trả tiền thu hộ.","Web đọc bản SQLite nằm ngay cạnh máy chủ cho nhanh. Supabase giữ một bản sao."]],
-["Kế toán mở web",["ui","gate","db"],["ug","gd"],"Cửa vào kiểm token, vai trò và shop, rồi mới cho đọc kho dữ liệu.",["Kế toán Lan Phương thuộc shop MCH-018 nên chỉ thấy 32 đơn bán online của shop mình.","Cố xem đơn của shop khác thì nhận lỗi 403 và bị ghi nhật ký."]],
+["Kế toán mở web",["ui","gate","db"],["ug","gd"],"Cửa vào kiểm token, vai trò và shop, rồi mới cho đọc kho dữ liệu.",["Trong ví dụ chỉ xem online, kế toán Lan Phương thấy 32 đơn trực tuyến của MCH-018.","Cố xem đơn của shop khác thì nhận lỗi 403 và bị ghi nhật ký."]],
 ["Hỏi trợ lý AI",["ui","gate","chat","db","gw","llm"],["ug","gc","cd","cg","gl","lg"],"Hỏi “Đơn này trễ bao nhiêu ngày?”, câu trả lời chạy ra dần như chat.",["AI chọn trong 8 hàm. Hàm chỉ đọc, và chỉ đọc dữ liệu của shop đang đăng nhập.","Đơn này trễ 56 ngày: con số lấy từ rule, AI không tự tính.","Câu trả lời dẫn số không có trong kết quả tra cứu thì phải viết lại, vẫn sai thì không hiện."]],
 ["Soạn tin đòi tiền",["ui","gate","appr","agents"],["ug","ga","aa"],"Rule đã chọn việc cần làm: hồ sơ đòi GHN 743.510 ₫. Kế toán bấm “Soạn tin gợi ý” để AI viết phần chữ.",["Số tiền đòi luôn là số trên thẻ việc, do rule định.","Đơn này chứng từ rõ ràng nên chỉ cần Advisor. Nếu chứng từ mâu thuẫn, Investigator chạy trước để gợi ý nguyên nhân.","Không dùng AI cũng được: kế toán duyệt thẳng đề xuất của rule."]],
 ["Gateway gọi Claude",["agents","gw","llm"],["ag","gl","lg"],"Đây là cửa duy nhất được phép gọi AI, kể cả cho trợ lý.",["Chỉ gửi các trường trong danh sách cho phép, của đúng một shop.","Phát hiện tên, số điện thoại hay email thì dừng, không gửi.","Investigator và Advisor không có công cụ nào, chỉ nhận chữ và trả chữ."]],

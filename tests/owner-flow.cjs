@@ -1,0 +1,101 @@
+/* UI smoke test. Use only a local demo with the official dataset and ONLINE_ONLY=0. */
+const assert = require("node:assert/strict");
+const { chromium } = require("playwright-core");
+const port = Number(process.env.OWNER_PORT || 8000);
+
+async function check(browser, width) {
+  const p = await browser.newPage({viewport:{width,height:850}});
+  const errors = [], grants = [];
+  p.on("pageerror",e=>errors.push(e.message));
+  p.on("request",r=>{if(r.method()==="POST" && r.url().endsWith("/consent")) grants.push(r.url());});
+  await p.route("https://**",r=>r.abort());
+  p.setDefaultTimeout(7000);
+  const go = async path=>{
+    await p.evaluate(path=>location.hash="#/"+path,path);
+    await p.waitForFunction(path=>route()[0]===path.split("/")[0],path);
+    await p.waitForTimeout(100);
+  };
+  const click = s=>p.locator(s).first().click();
+  const fits = async ()=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),p.url());
+  const shop = async value=>{
+    await p.selectOption("[data-set=shop]",value);
+    await p.waitForFunction(value=>S.shop===value&&!LIVE.busy(),value);
+  };
+  await p.goto("http://127.0.0.1:"+port+"/#/bat-dau");
+  await p.waitForFunction(()=>!!window.LIVE && !!window.SHOP && !!window.API_BRIDGE.ok);
+  await p.check("#agree");
+  await click("[data-do=agree]");
+  await click("[data-do=next]");
+  assert.match(await p.innerText("#main"),/59 đơn/);
+  await click("[data-do=skip]");
+  await p.waitForSelector(".balance");
+  assert.equal(grants.length,0);
+  assert.equal(await p.inputValue("[data-set=role]"),"own");
+  await fits();
+  await click("#head .cb");
+  await p.waitForSelector(".cp:not([hidden])");
+  await click("[data-c=close]");
+  await click(".money-tiles [data-tab=wait]");
+  await p.waitForSelector("#list");
+  await p.fill("[data-set=q]","SHP-000003");
+  await click("#list [data-go='ORD-00047']:visible");
+  await p.waitForSelector(".case");
+  assert.match(await p.innerText(".case"),/418,460/);
+  await click(".evidence summary");
+  assert.match(await p.innerText(".evidence"),/SHP-000003/);
+  await go("don/ORD-02186");
+  assert.match(await p.innerText("#main"),/0 VND/);
+  assert.equal(await p.locator("[data-act=yes]").count(),0);
+  await go("hom-nay");
+  await shop("MCH-011");
+  assert.match(await p.innerText(".refund"),/1,854,000.*[\s\S]*1,720,047/);
+  assert.match(await p.innerText(".task-group"),/Kế toán đang phụ trách/);
+  assert.equal(await p.locator(".aibar").count(),0);
+  await fits();
+  await click(".money-tiles [data-tab=short]");
+  await p.waitForSelector("#list");
+  assert.equal(await p.locator("#list [data-go]:visible").count(),3);
+  await go("hom-nay");
+  await click(".refund");
+  await p.waitForSelector("#list");
+  assert.equal(await p.locator("#list [data-go]:visible").count(),2);
+  await fits();
+  await click("#list [data-go='ORD-00373']:visible");
+  await p.waitForSelector(".case");
+  assert.match(await p.innerText(".case"),/931,000/);
+  assert.equal(await p.locator("[data-act=yes]").count(),0);
+  await go("viec");
+  assert.equal(await p.getAttribute("[data-wt=other]","aria-selected"),"true");
+  await fits();
+  await go("kenh");
+  await p.locator(".dash summary").filter({hasText:"Website"}).click();
+  assert.match(await p.innerText(".dash"),/VPBank EcomPay/);
+  await fits();
+  await go("hom-nay");
+  await shop("MCH-015");
+  assert.match(await p.innerText(".balance"),/61 đơn/);
+  assert.match(await p.textContent("#head .who"),/Cô Hạnh/);
+  await click(".review-links [data-tab=mapping]");
+  await p.waitForSelector("#list");
+  await click("#list [data-go='ORD-00219']:visible");
+  await p.waitForSelector(".case");
+  assert.match(await p.innerText(".case"),/ORD-00220/);
+  assert.match(await p.innerText(".case"),/178,000/);
+  await fits();
+  await go("don-hang");
+  await p.fill("[data-set=q]","ORD-00220");
+  await click("#list [data-go='ORD-00220']:visible");
+  await p.waitForSelector(".case");
+  assert.match(await p.innerText("#main"),/ORD-00219/);
+  await go("don/ORD-00297");
+  assert.match(await p.innerText(".case"),/khớp quỹ/);
+  await fits();
+  assert.deepEqual(errors,[]);
+  await p.close();
+  console.log("Owner flow passed at width",width);
+}
+(async()=>{
+  const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||"msedge"});
+  try {for(const width of [1366,390,360]) await check(browser,width);}
+  finally {await browser.close();}
+})();

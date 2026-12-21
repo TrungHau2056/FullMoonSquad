@@ -383,3 +383,70 @@ body .fb{right:88px}
 .dash .tabs button:hover{color:var(--ink)}
 .dash .tabs button[aria-selected=true]{background:none;box-shadow:none;color:var(--ink);font-weight:600;border-bottom-color:var(--green)}
 @media (max-width:860px){.dtop{padding:0 12px} .dash .tabs{gap:20px} .dash .tabs button{padding:0;font-size:14px}}
+
+/* Prioritise unresolved money and the next person to act. */
+.onboard-note{margin:18px 0;padding:16px;color:#125334;background:var(--green-l);border-radius:12px}
+.onboard-note p{margin-top:4px}
+.setup .terms{margin-top:16px}
+.balance header{flex-wrap:wrap}
+.money-tiles{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.money-tiles .tile{padding:17px 16px;gap:6px;transition:border-color .12s}
+.money-tiles .tile:hover{border-color:var(--green-d)}
+.money-tiles .tile span,.money-tiles .tile small{font-size:14px}
+.money-tiles .tile span{color:var(--ink);font-weight:600}
+.money-tiles .tile b{font-size:clamp(18px,1.6vw,25px);font-variant-numeric:tabular-nums}
+.tile.refund{--dot:var(--red);border-color:#f3cdc8;background:#fff7f5}
+.tile.refund b{color:#ad2620}
+.money-tiles .tile.b b{color:#994700}
+.owner-work{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,390px),1fr));gap:16px;align-items:start}
+.owner-work .card{min-width:0}
+.breakdown{margin-top:14px;border-top:1px solid var(--line);padding-top:8px}
+.breakdown summary,.task-group summary,.evidence summary{font-weight:600;cursor:pointer;color:var(--green-d);padding:9px 0}
+.breakdown p,.breakdown .link,.evidence p{margin-top:10px}
+.evidence{overflow-wrap:anywhere}
+.task-group .row{min-height:78px}
+.task-group .row .t{font-size:16px}
+.task-group .row .e{white-space:normal}
+.task-group .row .chip{white-space:normal;text-align:left}
+.main .btn.sm,.main .tabs button,.main .link{min-height:42px}
+.main .tabs{flex-wrap:wrap}
+.main .tabs button{font-size:14px}
+.main .small{font-size:14px}
+.main{padding-bottom:110px}
+@media(max-width:1000px){
+  .money-tiles{grid-template-columns:1fr}
+  .money-tiles .tile{grid-column:auto;grid-template-columns:1fr auto;align-items:center;gap:5px 8px;padding:12px}
+  .money-tiles .tile small{grid-column:1/-1}
+}
+@media(max-width:860px){
+  .main{padding-bottom:150px}
+  .main .tabs button{font-size:14px;padding-inline:9px}
+  .nav a{font-size:12.5px}
+  .task-group .row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"t t" "d d" "a e";gap:5px 8px}
+  .task-group .row>.pt{display:none}
+  .task-group .row .e{max-width:156px}
+  .task-group .row .a{font-size:15px}
+  .balance header{gap:0 8px}
+  .balance header h2{font-size:16px}
+  .balance .link{font-size:14px}
+}
+@media(max-width:460px){
+  .money-tiles .tile{grid-template-columns:1fr;gap:2px}
+  .money-tiles .tile b{font-size:20px}
+  .task-group .row .chip{font-size:12px}
+}
+
+.head:has(.cb){position:sticky;top:0;z-index:5}
+.main [id^="act-"],.main details,.main .card{scroll-margin-top:90px}
+@media(max-width:860px){
+  .main{padding-bottom:100px}
+  .head:has(.cb){gap:8px}
+  .list+.cards .row{grid-template-columns:minmax(0,1fr);grid-template-areas:"t" "d" "a" "e";gap:4px}
+  .list+.cards .row .e{text-align:left}
+  .list+.cards .row>.pt{display:none}
+  .money-tiles .tile small{line-height:1.4}
+  .money-tiles .tile b{font-size:19px}
+}
+
+.review-links{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:6px}
+.review-links+.breakdown{margin-top:0}

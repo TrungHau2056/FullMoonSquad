@@ -82,11 +82,11 @@
       <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
       <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
       <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
-      <li>VPBank nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
-      <li>Đồng ý có hạn 12 tháng. Chủ shop rút lại được bất cứ lúc nào tại Hệ thống, mục Điều khoản và chia sẻ dữ liệu. Rút lại không làm mất kết quả đối soát.</li>
+      <li>Chỉ khi chủ shop bật chia sẻ trong Hệ thống, VPBank mới nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
+      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop rút lại được bất cứ lúc nào tại Hệ thống, mục Điều khoản và chia sẻ dữ liệu. Rút lại không làm mất kết quả đối soát.</li>
       <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul></details>`;
   const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
-  const STEPS = ["Điều khoản", "Nhập dữ liệu", "Đối soát lần đầu"];
+  const STEPS = ["Giới thiệu", "Nguồn dữ liệu", "Đối soát lần đầu"];
   const FILES = `CSV hoặc Excel (.xlsx), tối đa ${MAX_MB} MB`;
 
   window.srcStat = k => {
@@ -97,12 +97,17 @@
   };
   window.setupView = () => {
     const n = Math.min(S.step, 2), all = used(), on = all.filter(k => S.on[k]), api = all.filter(k => S.on[k] && how(k) && how(k).kind === "api").length, fin = S.fin[S.shop];
-    const body = n === 0 ? `<h1>Điều khoản và chia sẻ dữ liệu</h1><p class="sub">Khi đồng ý, ${esc(D.shops[S.shop].name)} chia sẻ doanh thu đã xác minh với VPBank.</p>
-        <div class="termb">${shared()}</div>${TERMS}
-        ${fin ? `<p class="note g">Đã đồng ý ngày ${fin.at}.</p>` : `<label class="agree"><input type="checkbox" id="agree"><span>Tôi là chủ shop, đồng ý với điều khoản sử dụng và việc chia sẻ doanh thu nêu trên.</span></label>`}
-        <div class="acts"><button class="btn p" data-do="${fin ? "next" : "agree"}" ${fin ? "" : "disabled"}>${fin ? "Tiếp tục" : "Đồng ý và tiếp tục"}</button></div>`
-      : n === 1 ? `<h1>Nhập dữ liệu</h1>
-        <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${api ? `Đã kết nối API ${api}/${all.length} nguồn` : "Kết nối API"}</b><small>Mỗi nguồn nối được nhiều đối tác, ví dụ cả GHN và J&T</small></div><button class="btn p" data-do="apiwin">${api ? "Quản lý" : "Kết nối"}</button></div>
+    const body = n === 0 ? `<h1>Kiểm tra tiền bán hàng đã về đủ chưa</h1>
+        <p class="sub">Đối chiếu đơn của ${esc(D.shops[S.shop].name)} với tiền đã nhận. Xem khoản nào cần đòi, hoàn cho khách hoặc chờ thêm.</p>
+        <div class="onboard-note"><b>Shop kiểm soát mọi giao dịch</b><p>Trợ lý chỉ phân tích và soạn đề xuất. Người của shop duyệt và tự thực hiện.</p></div>
+        <p class="small">${fin ? `Shop đã cho phép chia sẻ doanh thu với VPBank ngày ${fin.at}. Có thể rút lại trong Hệ thống.` : "Bạn có thể đối soát mà không chia sẻ doanh thu với VPBank. Nếu cần xét hạn mức, chủ shop có thể bật chia sẻ riêng trong Hệ thống."}</p>
+        ${TERMS}
+        <label class="agree"><input type="checkbox" id="agree"><span>Tôi đồng ý với điều khoản sử dụng để đối soát cho shop.</span></label>
+        <div class="acts"><button class="btn p" data-do="agree" disabled>Chọn nguồn dữ liệu</button></div>`
+      : n === 1 ? `<h1>Kết nối dữ liệu bán hàng</h1>
+        <p class="sub">Chỉ dùng tệp thử đã ẩn thông tin người mua. Bạn cũng có thể xem thử ngay với dữ liệu mẫu.</p>
+        ${!on.length?'<div class="acts"><button class="btn p" data-do="next">Xem thử với dữ liệu mẫu</button></div>':""}
+        <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${api ? `Đã kết nối ${api}/${all.length} nguồn` : "Kết nối phần mềm"}</b><small>Mỗi nguồn nối được nhiều đối tác, ví dụ cả GHN và J&T</small></div><button class="btn" data-do="apiwin">${api ? "Quản lý" : "Kết nối"}</button></div>
         <h2 class="runh">Hoặc tải file lên</h2><div class="box">${all.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${on.length}/${all.length} nguồn. ${FILES}. Nguồn chưa nối sẽ dùng dữ liệu mẫu.</p>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
       : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
@@ -113,7 +118,7 @@
   };
   document.addEventListener("change", e => { if (e.target.id === "agree") { const b = document.querySelector("[data-do=agree]"); if (b) b.disabled = !e.target.checked; } });
   const consent = say => async () => { await L.api(bridge.post(L.uid("own"), "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); return say; };
-  CMD.agree = () => { if (!L.busy()) L.commit(() => {}, async () => { await consent()(); S.step = 1; return "Đã lưu đồng ý."; }); };
+  CMD.agree = () => { if (!L.busy() && document.getElementById("agree")?.checked) CMD.next(); };
   CMD.unshare = () => {
     const fin = S.fin[S.shop]; if (!fin || L.busy()) return;
     form("Rút lại đồng ý", "<p>VPBank sẽ không xem được doanh thu của shop nữa. Kết quả đối soát và lịch sử duyệt giữ nguyên.</p>", "Rút lại đồng ý", null,
@@ -132,7 +137,7 @@
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
       await L.api(bridge.put(u, "/settings/setup"));
-      S.role = "own"; S.ready = true; S.step = 0; S.ckshut[shop] = true;
+      S.role = "own"; S.ready = true; S.step = 0; S.ckshut[shop] = false;
       open_("#/hom-nay");
       return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;
     }));
@@ -145,10 +150,10 @@
     const u = used(), n = u.filter(k => S.on[k] && how(k)).length;
     const list = [["src", "Kết nối nguồn dữ liệu thật", `Đã kết nối ${n}/${u.length} nguồn, còn lại dùng dữ liệu mẫu.`, n === u.length, "Kết nối dữ liệu"],
       ["fee", "Kiểm tra biểu phí đối tác", "Đối chiếu với hợp đồng.", !!S.feeok[S.shop], "Xem biểu phí"],
-      ["mem", "Mời nhân viên", "Kế toán lập yêu cầu, chủ shop duyệt.", (S.mem[S.shop] || []).length > 0, "Mời nhân viên"]];
+      ["mem", "Mời nhân viên", "Kế toán duyệt trước. Chủ shop duyệt thêm khi cần hai người.", (S.mem[S.shop] || []).length > 0, "Mời nhân viên"]];
     const done = list.filter(x => x[3]).length; if (done === list.length) return "";
     const cur = list.find(x => x[0] === S.ck && !x[3]) || list.find(x => !x[3]), shut = !S.ckshut[S.shop];
-    return `<section class="card ck"><button class="ckh" data-do="ckfold" aria-expanded="${!shut}"><span><b>Việc nên làm tiếp</b><small>Đã xong ${done}/${list.length}</small></span>${ic(shut ? "go" : "back", 18)}</button>
+    return `<section class="card ck"><button class="ckh" data-do="ckfold" aria-expanded="${!shut}"><span><b>Hoàn thiện cài đặt shop</b><small>Đã xong ${done}/${list.length}</small></span>${ic(shut ? "go" : "back", 18)}</button>
       <div class="ckbar"><i style="width:${done / list.length * 100}%"></i></div>
       ${shut ? "" : `<ol class="cklist">${list.map(([k, h, d, ok, b]) => `<li class="${ok ? "y" : ""}${k === cur[0] ? " open" : ""}"><button class="cki" data-do="ckopen" data-k="${k}" ${ok ? "disabled" : ""}><i>${ok ? ic("ok", 13, 3) : ""}</i><span>${h}</span></button>${k === cur[0] ? `<div class="ckd"><p class="sub small">${d}</p><button class="btn p sm" data-do="ckgo" data-k="${k}">${b}</button></div>` : ""}</li>`).join("")}</ol>`}</section>`;
   };
@@ -202,7 +207,7 @@
     const k = el.dataset.s, api = isApi(k), can = k !== "bank" || isVP();
     sheet.className = "sheet";
     sheet.innerHTML = `<header><h2>Thêm dữ liệu: ${SRC[k][0].toLowerCase()}</h2><button class="link" data-x>Đóng</button></header><div class="body opts">
-      ${can ? `<button class="opt" data-o="api">${ic("plug", 22)}<span><b>${api ? "Đồng bộ ngay" : "Kết nối API"}</b><small>${api ? `Chỉ lấy dữ liệu mới sau ${lastSync(k)}` : "Tự đồng bộ hằng ngày"}</small></span></button>` : ""}
+      ${can ? `<button class="opt" data-o="api">${ic("plug", 22)}<span><b>${api ? "Đồng bộ ngay" : "Kết nối phần mềm"}</b><small>${api ? `Chỉ lấy dữ liệu mới sau ${lastSync(k)}` : "Tự đồng bộ hằng ngày"}</small></span></button>` : ""}
       <button class="opt" data-o="file">${ic("up", 22)}<span><b>Tải file lên</b><small>${FILES}</small></span></button></div>`;
     get("[data-x]").onclick = () => sheet.close();
     sheet.querySelectorAll(".opt").forEach(b => { b.onclick = () => { if (b.dataset.o === "file") return wizard(k); if (api) return syncNow(k); sheet.close(); if (S.role !== "own") return toast("Chỉ chủ shop kết nối được API."); apiWin(k); }; });
@@ -424,7 +429,7 @@
     const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit());
     const person_ = (ini, name, chip_, note) => `<div class="line"><i class="av">${esc(ini)}</i><div><b>${esc(name)}</b>${chip_}<div class="sub small">${esc(note)}</div></div></div>`;
     return `${head("Nhân viên", "", mine_ ? '<button class="btn sm" data-do="invite">Mời nhân viên</button>' : "")}${ro(mine_)}
-      <div class="box">${person_("HN", WHO.own.name, "", "Chủ shop. Toàn quyền")}${person_("LP", WHO.acc.name, "", "Kế toán. Lập yêu cầu, duyệt trong hạn mức")}
+      <div class="box">${person_(WHO.own.ini, WHO.own.name, "", "Chủ shop. Toàn quyền")}${person_(WHO.acc.ini, WHO.acc.name, "", "Kế toán. Lập yêu cầu, duyệt trong hạn mức")}
       ${staff.map(m => person_(m.display_name.split(" ").slice(-2).map(x => x[0]).join("").toUpperCase(), m.display_name, ' <span class="chip o">Chờ chấp nhận</span>', `${STAFF[m.role][0]}. ${STAFF[m.role][1]}. ${m.contact_masked}`)).join("")}</div>
       <div class="rhd"><h3 class="grp">Ai duyệt khoản nào</h3>${mine_ ? '<button class="link" data-do="limedit">Sửa quy tắc</button>' : ""}</div>
       <table class="rul"><thead><tr><th>Yêu cầu</th><th>Người duyệt</th></tr></thead><tbody>
