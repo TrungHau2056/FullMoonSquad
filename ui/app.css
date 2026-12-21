@@ -507,3 +507,4 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 .hc .hck li{grid-template-columns:10px minmax(0,1fr)} .hc .hck span{color:var(--ink)} .hc .hck b{font-weight:600}
 .hrec p{margin:0} .hrec .chip{margin-right:4px}
 .hft{display:flex;flex-direction:column;gap:6px;margin-top:auto} .hft summary{cursor:pointer;font-size:13.5px;color:var(--sub)} .hft .link{align-self:flex-start}
+.rcl{margin:0 0 10px;color:var(--sub);line-height:1.6} .rcl b{color:var(--ink);font-weight:600} .rcl code{font-size:11.5px;background:#eef1f3;border-radius:4px;padding:1px 5px;color:var(--sub);margin-left:2px}
