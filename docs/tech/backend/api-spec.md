@@ -382,7 +382,7 @@ Hai mức cùng ngày bắt đầu thì trả `409 fee_period_overlap` kèm `con
 | `POST /channels` | `operate` | `{channel, data_source: oms / marketplace / file}` | `201`. Đã có thì `409 channel_exists` |
 | `POST /staff/invitations` | `edit_settings` | `{name, contact, role: accountant / approver2 / viewer}` | `201`. Liên hệ chỉ lưu bản che và mã thay thế. Bản demo không gửi tin mời |
 
-Bản demo chỉ tính đơn kết nối sàn và bán web (`online_only: true`). Riêng ORD-00219 của shop MCH-015 là đơn tại quầy nhưng vẫn hiện vì là một tình huống của đề (`case_orders` trong `GET /system`). Các đơn tại quầy khác và tiền mặt vẫn còn trong dữ liệu, bật lại bằng biến `ONLINE_ONLY=0`.
+Khi không đặt `ONLINE_ONLY`, bản demo tính cả đơn tại quầy và tiền mặt. Ngoài chế độ demo, mặc định chỉ tính web và sàn. Đặt `ONLINE_ONLY=1` để giới hạn ở đơn trực tuyến, vẫn giữ ORD-00219 theo `case_orders` trong `GET /system`. Đặt `ONLINE_ONLY=0` để xem đủ các kênh.
 
 ### 5.5 Kế toán chấm câu trả lời của AI
 

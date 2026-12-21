@@ -18,8 +18,8 @@
 
   const css = el("style");
   css.textContent = `
-.cb{position:fixed;right:24px;bottom:24px;z-index:6;display:flex;align-items:center;gap:8px;height:52px;padding:0 18px 0 14px;border:0;border-radius:26px;background:linear-gradient(90deg,#1b6aa0,var(--green-d));color:#fff;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px rgba(20,60,50,.28)}
-.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px} .cb[hidden]{display:none} body .fb{right:176px;bottom:28px}
+.cb{display:flex;align-items:center;gap:6px;height:42px;margin-left:auto;padding:0 14px;border:0;border-radius:26px;background:linear-gradient(90deg,#1b6aa0,var(--green-d));color:#fff;font:inherit;font-size:15px;font-weight:600;white-space:nowrap;box-shadow:0 6px 18px rgba(20,60,50,.28)}
+.cb:hover{filter:brightness(.92)} .cb svg{width:28px;height:28px} .cb[hidden]{display:none} body .fb:not(.low){display:none} .head .cb:not([hidden])+.who{margin-left:0}
 .cp{position:fixed;right:24px;bottom:24px;z-index:6;width:min(420px,calc(100vw - 48px));height:min(680px,calc(100vh - 48px));display:flex;flex-direction:column;background:#f5f7f8;border-radius:20px;box-shadow:0 20px 60px rgba(20,28,36,.32);overflow:hidden}
 .cp header{display:flex;align-items:center;gap:10px;padding:12px 10px 12px 16px;color:#fff;background:linear-gradient(90deg,#1b6aa0,var(--green-d))}
 .cp-id{flex:1;min-width:0} .cp-id h2{font-size:16px;line-height:1.35} .cp-id span{display:block;font-size:13px;opacity:.92}
@@ -44,11 +44,9 @@
 .cp-go{flex:none;display:grid;place-items:center;width:42px;height:42px;border:0;border-radius:50%;background:var(--green-d);color:#fff} .cp-go svg{width:20px;height:20px} .cp-go:hover{background:#00632c} .cp-go:disabled{background:#c3cbd1;cursor:default}
 .cp-task{display:grid;gap:4px;border:1px solid #b9dcc6;background:#f3faf5;border-radius:12px;padding:10px 12px;font-size:14px} .cp-task span{color:var(--sub);font-size:13px} .cp-task .btn{justify-self:start;margin-top:4px}
 .cp-rv{border:0;background:none;padding:8px 0;font:inherit;font-size:13px;color:var(--green-d);text-align:left;justify-self:start;text-decoration:underline;text-underline-offset:3px}
-.aibar{display:grid;gap:12px;border:1px solid #b9dcc6;background:linear-gradient(100deg,#eef6fb,#f3faf5)} .aibar>div:first-child{display:flex;align-items:center;gap:12px} .aibar .cp-av{width:40px;height:40px} .aibar .cp-av svg{width:26px;height:26px} .aibar h2{font-size:16px} .aibar p{font-size:13.5px;color:var(--sub)}
-.aibar form{display:flex;gap:8px} .aibar form .in{flex:1;min-width:0;background:#fff} .aibar .asks{display:flex;flex-wrap:wrap;gap:8px} .aibar .pill{background:#fff}
 .cp-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .cp-f{padding:7px 18px 10px;font-size:13px;color:var(--sub);display:flex;justify-content:space-between;gap:10px}
-@media (max-width:860px){.cb{right:14px;bottom:84px} .cp{inset:0 0 auto;width:auto;height:var(--vvh,100dvh);border-radius:0}}
+@media (max-width:860px){.cb{height:44px;padding:0 10px;font-size:14px}.cb svg{width:20px}.head .shop{min-width:0}.head .shop b{overflow-wrap:anywhere} .cp{inset:0 0 auto;width:auto;height:var(--vvh,100dvh);border-radius:0}}
 @media (prefers-reduced-motion:reduce){.cp-wait i,.cp-live .cp-a *::after{animation:none!important}}`;
   document.head.appendChild(css);
 
@@ -63,7 +61,7 @@
     <div class="cp-log"></div><p class="cp-say" role="status"></p>
     <form><textarea rows="1" maxlength="500" aria-label="Câu hỏi" placeholder="Hỏi về đơn hàng, tiền về, phí"></textarea><button class="cp-go" type="submit" aria-label="Gửi" disabled>${UP}</button></form>
     <div class="cp-f"><span data-c="ctx"></span><span data-c="left"></span></div>`;
-  document.body.append(btn, box);
+  document.body.append(box);
   const log = box.querySelector(".cp-log"), ta = box.querySelector("textarea"), send = box.querySelector(".cp-go"), part = k => box.querySelector(`[data-c=${k}]`);
 
   /* Bàn phím điện thoại thu nhỏ phần nhìn thấy: khung chat theo đúng phần đó, nếu không nút Đóng trôi khỏi màn hình. */
@@ -117,6 +115,8 @@
 
   function draw() {
     const u = user(), hide = !u || !S.auth || ["bat-dau", "dang-nhap"].includes(route()[0]) || !bridge.ok;
+    const account = document.querySelector("#head .who");
+    if (account && !btn.isConnected) account.before(btn);
     btn.hidden = hide || !box.hidden;
     if (hide) { box.hidden = true; return; }
     if (box.hidden) return;
@@ -239,19 +239,6 @@
     });
   }
   function close() { box.hidden = true; draw(); btn.focus(); }
-
-  /* Ô hỏi ngay trên Tổng quan: gõ hoặc bấm câu gợi ý là mở khung trò chuyện. */
-  const home0 = window.home;
-  window.home = () => {
-    if (!user() || !bridge.ok) return home0();
-    const bar = `<section class="card aibar" aria-label="Trợ lý AI"><div><div class="cp-av">${BOT}</div><div><h2>Trợ lý AI</h2><p>Hỏi về tiền thiếu, tiền sắp về, phí. Trợ lý chuẩn bị sẵn việc, bạn bấm tạo và duyệt.</p></div></div>
-      <form data-aibar><input class="in" name="q" maxlength="500" placeholder="Ví dụ: J&T còn nợ shop bao nhiêu?" aria-label="Câu hỏi cho trợ lý AI" autocomplete="off"><button class="btn p">Hỏi</button></form>
-      <div class="asks">${ASK_SHOP.map(q => `<button class="pill" type="button" data-aiq="${esc(q)}">${esc(q)}</button>`).join("")}</div></section>`;
-    return home0().replace('<div class="two">', bar + '<div class="two">');
-  };
-  const quick = q => { if (q.trim().length < 2) return; open(); if (thread().busy) { ta.value = q; lock(); return toast("Trợ lý đang trả lời câu trước. Câu hỏi đã để sẵn trong ô nhập."); } ask(q, null); };
-  document.addEventListener("click", e => { const b = e.target.closest("[data-aiq]"); if (b) quick(b.dataset.aiq); });
-  document.addEventListener("submit", e => { if ("aibar" in e.target.dataset) { e.preventDefault(); quick(e.target.elements.q.value); } });
 
   btn.addEventListener("click", open);
   box.addEventListener("click", e => {
