@@ -80,6 +80,7 @@
         .consent input {appearance:auto;accent-color:#08783f;width:20px;height:20px;margin:2px 0 0;flex-shrink:0;cursor:pointer}
         .consent strong {color:#08783f;font-weight:680}
         .note {font-size:11px;color:#68726d;text-align:left;margin:0 0 14px;line-height:1.5}
+        .feedback {position:fixed;right:16px;bottom:16px;z-index:2;display:flex;align-items:center;min-height:44px;padding:8px 16px;border:0;border-radius:22px;background:#23272c;color:#fff;font:inherit;font-size:14px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.18);cursor:pointer}
         .continue {border:0;width:100%;background:#08783f;color:white;font:inherit;font-size:16px;font-weight:720;min-height:49px;border-radius:10px;cursor:pointer;box-shadow:0 4px 10px rgba(8,120,63,.12)}
         .continue:hover {background:#056435}
         .continue:focus-visible {outline:3px solid #91d9ad;outline-offset:3px}
@@ -144,7 +145,7 @@
               <p class="error" role="alert" id="error"></p>
             </section>
             <footer class="footer">
-              <label class="consent"><input id="consent" type="checkbox" name="consent" required><span>Tôi đã đọc, hiểu và đồng ý với <strong>Điều khoản sử dụng</strong> và <strong>Chính sách bảo mật của VPBank</strong> đối với dịch vụ đối soát doanh thu, đồng thời đồng ý cho phép xử lý thông tin cần thiết để cung cấp dịch vụ.</span></label>
+              <label class="consent"><input id="consent" type="checkbox" name="consent" required><span>Tôi đã đọc, hiểu và đồng ý với <strong>Điều khoản sử dụng</strong> và <strong>Chính sách bảo mật của VPBank</strong> đối với dịch vụ đối soát doanh thu, đồng thời đồng ý cho phép xử lý thông tin cần thiết để cung cấp dịch vụ và chia sẻ tổng doanh thu đã xác minh với VPBank (không gồm đơn hàng và thông tin người mua).</span></label>
               <p class="note">Điều khoản minh họa cho bản demo, chưa phải văn bản chính thức của VPBank.</p>
             </footer>
             <div class="action"><button id="submit" type="submit" class="continue" disabled>Tiếp tục</button></div>
@@ -154,6 +155,12 @@
     const form = shadow.querySelector('form');
     const error = shadow.querySelector('#error');
     const submit = shadow.querySelector('#submit');
+    if (typeof opts.onFeedback === 'function') {
+      const fb = document.createElement('button');
+      fb.type = 'button'; fb.className = 'feedback'; fb.textContent = 'Góp ý';
+      fb.addEventListener('click', () => opts.onFeedback());
+      shadow.querySelector('.screen').append(fb);
+    }
     const consentInput = shadow.querySelector('#consent');
     let submitting = false;
     consentInput.addEventListener('change', () => {submit.disabled = submitting || !consentInput.checked;});

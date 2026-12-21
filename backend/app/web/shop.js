@@ -27,7 +27,7 @@
 .mapw td:first-child{width:38%} .prevt{width:100%;font-size:13.5px;border-collapse:collapse} .prevt th,.prevt td{padding:7px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:top} .prevt th{font-size:12.5px;color:var(--sub);font-weight:500;border-top:0} .prevt .num{text-align:right;white-space:nowrap} .prevt td:not(.num){overflow-wrap:anywhere}
 .cnts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px} .cnts div{background:#f5f7f8;border-radius:10px;padding:10px 12px;font-size:13px;color:var(--sub)} .cnts b{display:block;font-size:20px;color:var(--ink)} .cnts .bad b{color:var(--red)} .cnts .good b{color:var(--green-d)}
 .sub .chip{margin-left:0} .line.ver{padding-left:16px;border-top-style:dashed} .qrow{display:grid;gap:6px;padding:12px 0;border-top:1px solid var(--line)} .qrow:first-child{border-top:0} .qrow>div{display:flex;gap:18px} .sheet .qrow label{display:flex;gap:8px;align-items:center;font-weight:400} .qrow p{font-weight:500;font-size:14.5px}
-.rvl{margin-top:10px;font-size:13.5px} .meter{height:6px;border-radius:3px;background:#e9edf0;overflow:hidden;margin-top:6px} .meter i{display:block;height:100%;background:var(--green-d)}
+.rate{display:flex;align-items:center;gap:2px;margin-top:10px;font-size:13px;color:var(--sub)} .rate>span{margin-right:6px} .rate .rt-done{color:var(--green-d)} .rt{display:inline-grid;place-items:center;width:30px;height:30px;border:0;border-radius:8px;background:none;color:var(--sub);cursor:pointer;transition:background .15s,color .15s,transform .1s} .rt:hover:not([disabled]){background:#eef1f3;color:var(--ink)} .rt:active:not([disabled]){transform:scale(.92)} .rt.on{color:var(--green-d);background:var(--green-l)} .rt[disabled]:not(.on){display:none} .rt.on svg{fill:currentColor;fill-opacity:.18} .pills{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 14px} .pill input{position:absolute;opacity:0;pointer-events:none} .pill span{display:inline-block;padding:7px 14px;border:1px solid #d8dde2;border-radius:999px;font-size:14px;cursor:pointer;transition:all .15s} .pill span:hover{border-color:#aab3bb} .pill input:checked+span{background:var(--ink);border-color:var(--ink);color:#fff} .pill input:focus-visible+span{outline:2px solid var(--green-d);outline-offset:2px} .meter{height:6px;border-radius:3px;background:#e9edf0;overflow:hidden;margin-top:6px} .meter i{display:block;height:100%;background:var(--green-d)}
 .pcard .btn.sm[disabled]{opacity:.5} .pcard .more{font-size:13px}
 @media (max-width:860px){#toast{bottom:148px} .main{padding-bottom:164px} .bare .main{padding-bottom:110px} body .fb{display:none} body .fb.low{display:flex;right:14px;bottom:20px} .line.fee .num{flex-basis:100%} .sheet .line>.in{width:130px}}
 @media (max-width:520px){.sheet .fg2{grid-template-columns:minmax(0,1fr)} .cnts{gap:6px} .cnts div{padding:8px} .rul td:first-child{width:46%}}
@@ -81,8 +81,8 @@
       <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
       <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
       <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
-      <li>Chỉ khi chủ shop bật chia sẻ trong Hệ thống, VPBank mới nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
-      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop rút lại được bất cứ lúc nào tại Hệ thống, mục Điều khoản và chia sẻ dữ liệu. Rút lại không làm mất kết quả đối soát.</li>
+      <li>Khi đồng ý điều khoản, VPBank nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
+      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop liên hệ VPBank để rút lại. Rút lại không làm mất kết quả đối soát.</li>
       <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul></details>`;
   const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
   const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];
@@ -127,6 +127,7 @@
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
       await L.api(bridge.put(u, "/settings/setup"));
+      if (!S.fin[shop]) await L.api(bridge.post(u, "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); // đã đồng ý điều khoản lúc đăng ký
       S.ready = true; S.step = 0; S.ckshut[shop] = false;
       open_("#/hom-nay");
       return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;
@@ -413,7 +414,7 @@
 
   /* ---------- Hệ thống: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
   SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
-    ["Dữ liệu", [["terms", "Điều khoản và chia sẻ dữ liệu"]]], ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
+    ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
     const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit());
     const person_ = (ini, name, chip_, note) => `<div class="line"><i class="av">${esc(ini)}</i><div><b>${esc(name)}</b>${chip_}<div class="sub small">${esc(note)}</div></div></div>`;
@@ -434,13 +435,13 @@
   const qaTab = () => {
     const r = data().reviews; if (!r) return head("Chất lượng AI");
     const back = { amounts_ok: "số tiền", cause_ok: "nguyên nhân", evidence_ok: "chứng từ", action_ok: "việc đề xuất" };
-    return `${head("Chất lượng AI", "Kế toán chấm câu trả lời và bản nháp của AI bằng 4 câu hỏi")}
-      ${r.reviewed ? `<div class="cnts"><div><b class="num">${r.reviewed}</b>lần đánh giá</div><div class="good"><b class="num">${r.passed}</b>đạt cả 4 câu</div><div class="${r.reviewed - r.passed ? "bad" : ""}"><b class="num">${r.reviewed - r.passed}</b>chưa đạt</div></div>` : '<p class="note">Chưa có đánh giá nào. Vào vai kế toán, bấm “Đánh giá” dưới câu trả lời của trợ lý AI hoặc dưới bản nháp AI viết.</p>'}
+    return `${head("Chất lượng AI", "Góp ý 👍/👎 của chủ shop và kế toán cho câu trả lời và bản nháp của AI")}
+      ${r.reviewed ? `<div class="cnts"><div><b class="num">${r.reviewed}</b>lần đánh giá</div><div class="good"><b class="num">${r.passed}</b>đạt cả 4 câu</div><div class="${r.reviewed - r.passed ? "bad" : ""}"><b class="num">${r.reviewed - r.passed}</b>chưa đạt</div></div>` : '<p class="note">Chưa có góp ý nào. Bấm 👍 hoặc 👎 dưới câu trả lời của trợ lý AI hoặc dưới bản nháp AI viết.</p>'}
       <h3 class="grp">Bốn câu hỏi</h3><div class="box">${r.questions.map(q => `<div class="line"><div><b>${q.question}</b>${q.total ? `<div class="meter"><i style="width:${q.yes / q.total * 100}%"></i></div>` : ""}</div>${q.total ? `<span class="swt on">${q.yes}/${q.total}</span>` : ""}</div>`).join("")}</div>
       ${r.not_passed.length ? `<h3 class="grp">Chưa đạt</h3><div class="box">${r.not_passed.map(x => `<div class="line"><div><b>${x.subject_type === "chat" ? "Câu trả lời" : "Bản nháp"}${x.order_id ? ` về ${x.order_id}` : ""}</b><div class="sub small">Sai ${Object.keys(back).filter(k => !x[k]).map(k => back[k]).join(", ")}${x.note ? `. ${esc(x.note)}` : ""}</div></div></div>`).join("")}</div>` : ""}`;
   };
   window.settings = (kind, force) => {
-    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Hệ thống";
+    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Cài đặt cửa hàng";
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
     const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
@@ -454,12 +455,27 @@
   window.securityTab = () => soon(securityTab0()); window.notiTab = () => soon(notiTab0());
   Object.assign(CMD, { mfa: later("xác thực 2 bước"), devout: later("đăng xuất thiết bị"), devall: later("đăng xuất thiết bị"), pwd: later("đổi mật khẩu"), noti: later("gửi thông báo") });
 
-  /* ---------- đánh giá AI: bốn câu hỏi cho kế toán ---------- */
-  window.REVIEW = (kind, id, then) => form("Đánh giá AI", `<div>${data().reviews.questions.map(q => `<div class="qrow"><p>${q.question}</p><div><label><input type="radio" name="${q.key}" value="1"> Có</label><label><input type="radio" name="${q.key}" value="0"> Không</label></div></div>`).join("")}</div>
-      <label>Ghi chú (không bắt buộc)<textarea class="in" name="note" maxlength="500" placeholder="Sai ở đâu, đúng phải là gì"></textarea></label>`, "Lưu đánh giá",
-    q => (data().reviews.questions.some(x => !q.get(x.key)) ? "Trả lời đủ 4 câu hỏi." : ""),
-    async q => { await post("/ai/reviews", { subject_type: kind, subject_id: id, note: q.get("note").trim(), ...Object.fromEntries(data().reviews.questions.map(x => [x.key, q.get(x.key) === "1"])) }); if (then) then(); return "Đã lưu đánh giá."; });
-  document.addEventListener("click", e => { const b = e.target.closest("[data-review]"); if (b) REVIEW(b.dataset.review, b.dataset.id); });
+  /* ---------- 👍/👎 dưới câu trả lời và bản nháp của AI. 👎 mở hộp nhỏ hỏi sai ở đâu ---------- */
+  const THUMB = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"${d ? ' style="transform:scaleY(-1)"' : ""}><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3zm0 0 4-8a2.5 2.5 0 0 1 2.5 2.5V9h5.6a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 17.7 21H7"/></svg>`;
+  const WRONG = [["amounts_ok", "Sai số tiền hoặc ngày"], ["cause_ok", "Sai nguyên nhân"], ["evidence_ok", "Thiếu chứng từ"], ["action_ok", "Đề xuất chưa hợp lý"]];
+  S.rated = S.rated || {};
+  window.rateBar = (kind, id) => {
+    if (!id || !["acc", "own"].includes(S.role)) return "";
+    const v = S.rated[id];
+    return `<div class="rate" data-kind="${kind}" data-id="${id}">${v ? `<span class="rt-done">${v === "up" ? "Cảm ơn bạn đã xác nhận." : "Cảm ơn bạn. Góp ý đã được ghi lại."}</span>` : `<span>${kind === "chat" ? "Câu trả lời này có đúng không?" : "Bản nháp này có đúng không?"}</span>`}
+      <button type="button" class="rt${v === "up" ? " on" : ""}" data-rt="up" aria-label="Đúng" title="Đúng" ${v ? "disabled" : ""}>${THUMB()}</button><button type="button" class="rt${v === "down" ? " on" : ""}" data-rt="down" aria-label="Chưa đúng" title="Chưa đúng" ${v ? "disabled" : ""}>${THUMB(1)}</button></div>`;
+  };
+  const send = (kind, id, bad, note) => post("/ai/reviews", { subject_type: kind, subject_id: id, note, ...Object.fromEntries(WRONG.map(([k]) => [k, !bad.includes(k)])) });
+  window.RATE = (b, then) => {
+    const bar = b.closest(".rate"), { kind, id } = bar.dataset, done = v => { S.rated[id] = v; if (bar.isConnected) bar.outerHTML = rateBar(kind, id); if (then) then(); };
+    if (b.dataset.rt === "up") { b.classList.add("on"); send(kind, id, [], "").then(() => done("up"), e => { b.classList.remove("on"); toast(L.money(e.message)); }); return; }
+    form("Điều gì chưa đúng?", `<p class="sub small">Chọn một hoặc nhiều ý. Góp ý giúp AI trả lời đúng hơn cho shop của bạn.</p>
+      <div class="pills">${WRONG.map(([k, t]) => `<label class="pill"><input type="checkbox" name="w" value="${k}"><span>${t}</span></label>`).join("")}</div>
+      <label>Cho chúng tôi biết thêm (không bắt buộc)<textarea class="in" name="note" maxlength="500" placeholder="Ví dụ: phí COD đúng ra là 1.5%, không phải 2%"></textarea></label>`, "Gửi góp ý",
+      q => (q.getAll("w").length ? "" : "Chọn ít nhất một ý."),
+      async q => { await send(kind, id, q.getAll("w"), q.get("note").trim()); done("down"); return "Cảm ơn bạn. Góp ý đã được ghi lại."; });
+  };
+  document.addEventListener("click", e => { const b = e.target.closest("[data-rt]"); if (b && !b.disabled) RATE(b); });
 
   /* ---------- nối vào app.js ---------- */
   for (const shop of Object.keys(L.store)) fill(shop, L.store[shop]);

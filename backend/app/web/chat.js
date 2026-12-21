@@ -95,7 +95,7 @@
     if (m.live) return m.n ? `<div class="cp-a">${answer(m.a.slice(0, m.n))}</div>` : `<div class="cp-wait"><i></i><i></i><i></i><span>${esc(m.step)}</span></div>`;
     if (m.limit) return `<div class="cp-off"><b>Hết lượt hỏi hôm nay</b><span>Mở lại lúc ${day(m.limit)}.</span><button class="btn sm" type="button" data-sales>Liên hệ kinh doanh</button></div>`;
     if (m.off) return `<div class="cp-off"><b>AI tạm ngừng</b><span>${esc(m.off)}</span><button class="btn sm" type="button" data-retry="${i}">Thử lại</button></div>`;
-    return `<div class="cp-a">${answer(m.a)}${(m.tasks || []).map((t, j) => task(t, i, j)).join("")}${S.role === "acc" && m.turn ? (m.rated ? '<span class="cp-n">Đã đánh giá câu trả lời này.</span>' : `<button class="cp-rv" type="button" data-rate="${i}">Đánh giá câu trả lời</button>`) : ""}${m.src.length ? `<span class="cp-n">Nguồn: ${esc(m.src.join(", ").toLowerCase())}</span>` : ""}</div>`;
+    return `<div class="cp-a">${answer(m.a)}${(m.tasks || []).map((t, j) => task(t, i, j)).join("")}${m.turn ? window.rateBar("chat", m.turn) : ""}${m.src.length ? `<span class="cp-n">Nguồn: ${esc(m.src.join(", ").toLowerCase())}</span>` : ""}</div>`;
   }
 
   /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Tạo việc" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
@@ -249,7 +249,7 @@
     else if (b.dataset.c === "new") { if (!thread().busy) { Object.assign(thread(), { id: null, items: [] }); draw(); ta.focus(); } }
     else if ("sales" in b.dataset) sales();
     else if (b.dataset.task) create(b.dataset.task, b);
-    else if (b.dataset.rate) { const m = thread().items[b.dataset.rate]; window.REVIEW("chat", m.turn, () => { m.rated = true; draw(); }); }
+    else if (b.dataset.rt) window.RATE(b, draw);
     else if (b.dataset.askQ) ask(b.dataset.askQ, pageOrder());
     else if (b.dataset.retry) { const t = thread(), m = t.items[+b.dataset.retry]; t.items.splice(+b.dataset.retry - 1, 2); ask(m.q0, m.o0); }
     else if (b.tagName === "A" && innerWidth <= 860) close();
