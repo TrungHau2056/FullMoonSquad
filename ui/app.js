@@ -192,6 +192,21 @@ function srcStat(k) {
     : `<span class="chip ${h && h.kind === "file" ? "s" : "g"}">${h && h.kind === "file" ? "File" : "API"}</span><span class="swt on">${h && h.kind === "file" ? RANGE() : h && h.kind === "neo" ? "VPBank NEO" : h && h.name ? h.name : "Dữ liệu mẫu"}</span><button class="link" data-do="unlink" data-s="${k}">Gỡ</button>`;
   return `<div class="line src"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]} · ${ex}</div></div><div class="srcact">${st}</div></div>`;
 }
+/* upload window: the per-source upload list, opened from one button on the setup screen */
+function uplPick() {
+  const L = used();
+  sheet.classList.add("wide");
+  sheet.innerHTML = `<header><h2>Tải file lên</h2><button class="link" data-x aria-label="Đóng">Đóng</button></header>
+    <div class="body"><div class="gdrv">${GDRIVE}<div><b>Google Drive</b><small>${S.gdrive ? "Đã kết nối · chọn file trực tiếp từ Drive" : "Chọn file trực tiếp từ Drive, không cần tải về máy"}</small></div>${S.gdrive ? '<button class="link" data-gd="0">Ngắt</button>' : '<button class="btn sm" data-gd="1">Kết nối</button>'}</div><div class="box">${L.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${L.filter(k => S.on[k]).length}/${L.length} nguồn · CSV, Excel, tối đa 20 MB</p>
+    <div class="acts"><button class="btn p" data-done>Xong</button></div></div>`;
+  const close = () => { sheet.close(); render(true); };
+  $("[data-x]", sheet).onclick = close; $("[data-done]", sheet).onclick = close;
+  sheet.querySelectorAll("[data-do]").forEach(b => b.onclick = e => { e.stopPropagation(); const k = b.dataset.s;
+    if (b.dataset.do === "upl") wizard(k); else { S.on[k] = false; delete S.how[k]; uplPick(); } });
+  const gd = $("[data-gd]", sheet); gd.onclick = () => { S.gdrive = gd.dataset.gd === "1"; if (S.gdrive) toast("Đã kết nối Google Drive."); uplPick(); };
+  if (!sheet.open) sheet.showModal();
+}
+const GDRIVE = '<svg class="gdi" viewBox="0 0 87.3 78" width="28" height="25" aria-hidden="true"><path d="m6.6 66.85 3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8h-27.5c0 1.55.4 3.1 1.2 4.5z" fill="#0066da"/><path d="m43.65 25-13.75-23.8c-1.35.8-2.5 1.9-3.3 3.3l-25.4 44a9.06 9.06 0 0 0 -1.2 4.5h27.5z" fill="#00ac47"/><path d="m73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5h-27.502l5.852 11.5z" fill="#ea4335"/><path d="m43.65 25 13.75-23.8c-1.35-.8-2.9-1.2-4.5-1.2h-18.5c-1.6 0-3.15.45-4.5 1.2z" fill="#00832d"/><path d="m59.8 53h-32.3l-13.75 23.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2z" fill="#2684fc"/><path d="m73.4 26.5-12.7-22c-.8-1.4-1.95-2.5-3.3-3.3l-13.75 23.8 16.15 28h27.45c0-1.55-.4-3.1-1.2-4.5z" fill="#ffba00"/></svg>';
 /* API window: integration list grouped by source, like an app's "Integrations" page; read-only, bank API only through VPBank NEO */
 const LOGO_BG = ["#e8f1ec", "#e9eefb", "#fbefe3", "#f1ebfa", "#e6f3f6", "#f7e9ee"];
 const plogo = name => { const h = [...name].reduce((a, c) => a + c.charCodeAt(0), 0); return `<span class="plogo" style="background:${LOGO_BG[h % LOGO_BG.length]}">${esc(name.replace(/[^A-Za-zÀ-ỹ0-9&]/g, "").slice(0, 2).toUpperCase())}</span>`; };
@@ -234,7 +249,7 @@ function setupView() {
   const nApi = all.filter(k => S.on[k] && how(k) && how(k).kind !== "file").length;
   const body = n === 0 ? `<h1>Nhập dữ liệu</h1>
       <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${nApi ? `Đã kết nối API ${nApi}/${all.length} nguồn` : "Kết nối API"}</b><small>Tự đồng bộ hằng ngày</small></div><button class="btn p" data-do="apiwin">${nApi ? "Quản lý" : "Kết nối"}</button></div>
-      <h2 class="runh">Hoặc tải file lên</h2><div class="box">${all.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${on.length}/${all.length} nguồn · CSV, Excel, tối đa 20 MB</p>
+      <div class="apicta upcta"><span class="apii">${ic("up", 22, 2)}</span><div><b>Hoặc tải file lên</b><small>Đã có dữ liệu ${on.length}/${all.length} nguồn · CSV, Excel, tối đa 20 MB</small></div><button class="btn" data-do="uplpick">Tải file lên</button></div>
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button>${on.length < all.length ? `<button class="btn ${on.length ? "" : "p"}" data-do="allon">Dùng dữ liệu mẫu</button>` : ""}${on.length ? `<button class="btn p" data-do="next">Tiếp tục</button>` : ""}</div>
       `
     : n === 1 ? `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
@@ -884,6 +899,7 @@ const CMD = {
       if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức kế toán tự duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } close(); render(true); };
     if (!sheet.open) sheet.showModal();
   },
+  uplpick() { S.how = S.how || {}; uplPick(); },
   apiwin() { S.how = S.how || {}; apiWin(); },
   uplwin() { S.how = S.how || {}; wizard(used().find(k => !S.on[k]) || used()[0], true); },
   /* add data to a linked source: sync now through the API, or upload a file for a missing period */

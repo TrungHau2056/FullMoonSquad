@@ -454,3 +454,5 @@ body .fb{right:88px}
 
 .review-links{display:flex;flex-wrap:wrap;gap:0 22px;margin-top:6px}
 .review-links+.breakdown{margin-top:0}
+.apicta.upcta{border-color:var(--line);background:#fff} .apicta.upcta .apii{background:#f3f5f7;color:var(--sub)}
+.gdrv{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px} .gdrv>div{flex:1;min-width:0} .gdrv b{display:block} .gdrv small{display:block;color:var(--sub);font-size:13px} .gdi{flex:none}
