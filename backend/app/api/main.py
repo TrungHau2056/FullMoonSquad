@@ -1081,7 +1081,10 @@ add_problem_schema(app)
 
 WEB_DIR = Path(__file__).resolve().parents[1] / "web"
 UI_DIR = config.ROOT / "ui"   # UI của chị Quỳnh, giữ nguyên file
-UI_FILES = {"app.js": "text/javascript", "app.css": "text/css", "data.js": "text/javascript"}
+UI_FILES = {
+    "app.js": "text/javascript", "app.css": "text/css", "data.js": "text/javascript",
+    "merchant-onboarding.js": "text/javascript",
+}
 
 
 @app.get("/", include_in_schema=False)

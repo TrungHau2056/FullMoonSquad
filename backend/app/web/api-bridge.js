@@ -215,8 +215,7 @@
     document.body.insertAdjacentHTML("afterbegin", `<div id="offline" role="alert" style="position:sticky;top:0;z-index:9;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:center;padding:10px 14px;background:#fdecea;color:#8a1c12;font-size:14.5px"><span>${text}</span><button class="btn sm" type="button" onclick="location.reload()">Tải lại</button></div>`);
   }
 
-  document.addEventListener("DOMContentLoaded", async () => {
-    for (const x of ["app.js", "live.js", "shop.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
+  async function start() {
     const main = document.getElementById("main");
     main.innerHTML = '<p style="padding:32px;color:#5b6475">Đang lấy kết quả đối soát từ hệ thống…</p>';
     for (let i = 0; i < 3 && !bridge.ok; i++) { // mạng chập chờn hoặc máy chủ vừa thức dậy: thử lại hai lần rồi mới báo
@@ -224,5 +223,10 @@
       try { await syncOrders(); } catch (e) { console.warn("API bridge: lần đọc số liệu bị lỗi", e); }
     }
     loadApp();
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    for (const x of ["app.js", "live.js", "shop.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
+    FMSOnboarding.mount({onComplete: start});
   });
 })();

@@ -22,8 +22,7 @@
   document.head.insertAdjacentHTML("beforeend", `<style>
 .sheet label,.sheet .in,.fg2>*{min-width:0} .sheet label>.in{width:100%}
 .err.busy{color:var(--sub)}
-.termb{border:1px solid var(--line);border-radius:12px;padding:4px 16px;margin:14px 0} .terms{font-size:14px;line-height:1.6;color:#3d454d} .terms summary{cursor:pointer;font-weight:600;color:var(--green-d);padding:10px 0} .terms li{margin:6px 0 6px 18px;list-style:disc}
-.agree{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.5;cursor:pointer;margin-top:16px} .agree input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:var(--green-d)}
+.terms{font-size:14px;line-height:1.6;color:#3d454d} .terms summary{cursor:pointer;font-weight:600;color:var(--green-d);padding:10px 0} .terms li{margin:6px 0 6px 18px;list-style:disc}
 .rul{width:100%;border-collapse:collapse;font-size:14.5px;margin-top:4px} .rul th,.rul td{text-align:left;padding:11px 8px 11px 0;border-top:1px solid var(--line);vertical-align:top} .rul th{font-weight:500;color:var(--sub);font-size:13px;border-top:0}
 .mapw td:first-child{width:38%} .prevt{width:100%;font-size:13.5px;border-collapse:collapse} .prevt th,.prevt td{padding:7px 6px;border-top:1px solid var(--line);text-align:left;vertical-align:top} .prevt th{font-size:12.5px;color:var(--sub);font-weight:500;border-top:0} .prevt .num{text-align:right;white-space:nowrap} .prevt td:not(.num){overflow-wrap:anywhere}
 .cnts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px} .cnts div{background:#f5f7f8;border-radius:10px;padding:10px 12px;font-size:13px;color:var(--sub)} .cnts b{display:block;font-size:20px;color:var(--ink)} .cnts .bad b{color:var(--red)} .cnts .good b{color:var(--green-d)}
@@ -77,7 +76,7 @@
   }
   const post = (path, body) => L.api(bridge.post(me(), path, body));
 
-  /* ---------- thiết lập lần đầu: điều khoản, nhập dữ liệu, đối soát ---------- */
+  /* ---------- thiết lập lần đầu: hồ sơ, nhập dữ liệu, đối soát ---------- */
   const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary><ul>
       <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
       <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
@@ -86,7 +85,7 @@
       <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop rút lại được bất cứ lúc nào tại Hệ thống, mục Điều khoản và chia sẻ dữ liệu. Rút lại không làm mất kết quả đối soát.</li>
       <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul></details>`;
   const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
-  const STEPS = ["Giới thiệu", "Nguồn dữ liệu", "Đối soát lần đầu"];
+  const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];
   const FILES = `CSV hoặc Excel (.xlsx), tối đa ${MAX_MB} MB`;
 
   window.srcStat = k => {
@@ -96,15 +95,8 @@
     return `<div class="line src"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div></div><div class="srcact">${st}</div></div>`;
   };
   window.setupView = () => {
-    const n = Math.min(S.step, 2), all = used(), on = all.filter(k => S.on[k]), api = all.filter(k => S.on[k] && how(k) && how(k).kind === "api").length, fin = S.fin[S.shop];
-    const body = n === 0 ? `<h1>Kiểm tra tiền bán hàng đã về đủ chưa</h1>
-        <p class="sub">Đối chiếu đơn của ${esc(D.shops[S.shop].name)} với tiền đã nhận. Xem khoản nào cần đòi, hoàn cho khách hoặc chờ thêm.</p>
-        <div class="onboard-note"><b>Shop kiểm soát mọi giao dịch</b><p>Trợ lý chỉ phân tích và soạn đề xuất. Người của shop duyệt và tự thực hiện.</p></div>
-        <p class="small">${fin ? `Shop đã cho phép chia sẻ doanh thu với VPBank ngày ${fin.at}. Có thể rút lại trong Hệ thống.` : "Bạn có thể đối soát mà không chia sẻ doanh thu với VPBank. Nếu cần xét hạn mức, chủ shop có thể bật chia sẻ riêng trong Hệ thống."}</p>
-        ${TERMS}
-        <label class="agree"><input type="checkbox" id="agree"><span>Tôi đồng ý với điều khoản sử dụng để đối soát cho shop.</span></label>
-        <div class="acts"><button class="btn p" data-do="agree" disabled>Chọn nguồn dữ liệu</button></div>`
-      : n === 1 ? `<h1>Kết nối dữ liệu bán hàng</h1>
+    const n = Math.min(S.step + 1, 2), all = used(), on = all.filter(k => S.on[k]), api = all.filter(k => S.on[k] && how(k) && how(k).kind === "api").length;
+    const body = n === 1 ? `<h1>Kết nối dữ liệu bán hàng</h1>
         <p class="sub">Chỉ dùng tệp thử đã ẩn thông tin người mua. Bạn cũng có thể xem thử ngay với dữ liệu mẫu.</p>
         ${!on.length?'<div class="acts"><button class="btn p" data-do="next">Xem thử với dữ liệu mẫu</button></div>':""}
         <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${api ? `Đã kết nối ${api}/${all.length} nguồn` : "Kết nối phần mềm"}</b><small>Mỗi nguồn nối được nhiều đối tác, ví dụ cả GHN và J&T</small></div><button class="btn" data-do="apiwin">${api ? "Quản lý" : "Kết nối"}</button></div>
@@ -116,9 +108,7 @@
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
   };
-  document.addEventListener("change", e => { if (e.target.id === "agree") { const b = document.querySelector("[data-do=agree]"); if (b) b.disabled = !e.target.checked; } });
   const consent = say => async () => { await L.api(bridge.post(L.uid("own"), "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); return say; };
-  CMD.agree = () => { if (!L.busy() && document.getElementById("agree")?.checked) CMD.next(); };
   CMD.unshare = () => {
     const fin = S.fin[S.shop]; if (!fin || L.busy()) return;
     form("Rút lại đồng ý", "<p>VPBank sẽ không xem được doanh thu của shop nữa. Kết quả đối soát và lịch sử duyệt giữ nguyên.</p>", "Rút lại đồng ý", null,
@@ -137,7 +127,7 @@
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
       await L.api(bridge.put(u, "/settings/setup"));
-      S.role = "own"; S.ready = true; S.step = 0; S.ckshut[shop] = false;
+      S.ready = true; S.step = 0; S.ckshut[shop] = false;
       open_("#/hom-nay");
       return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;
     }));
@@ -161,7 +151,6 @@
 
   /* ---------- cửa sổ kết nối API: nhiều đối tác cho mỗi nguồn, giữ nguyên vị trí đang xem ---------- */
   window.apiWin = focus => {
-    if (route()[0] === "bat-dau" && S.step !== 1) return; // app.js tự mở cửa sổ này ở bước đầu, bản mới bước đầu là điều khoản
     const list = used(), bank = D.shops[S.shop].bank;
     const opts = k => (k === "bank" ? (isVP() ? ["VPBank NEO"] : []) : k === "market" ? Object.keys(D.shops[S.shop].ch).filter(c => ["SHOPEE", "TIKTOK"].includes(c)).map(c => CH[c]) : pick(k));
     const now_ = k => (S.on[k] && how(k) && how(k).kind === "api" ? how(k).names : []);
@@ -473,10 +462,6 @@
   document.addEventListener("click", e => { const b = e.target.closest("[data-review]"); if (b) REVIEW(b.dataset.review, b.dataset.id); });
 
   /* ---------- nối vào app.js ---------- */
-  S.apiSeen = true; // cửa sổ API không tự mở: bước đầu của thiết lập là điều khoản
-  const reset1 = window.reset;
-  window.reset = () => { reset1(); S.apiSeen = true; };
-  if (sheet.open && sheet.classList.contains("api")) sheet.close();
   for (const shop of Object.keys(L.store)) fill(shop, L.store[shop]);
   render(true);
 })();
