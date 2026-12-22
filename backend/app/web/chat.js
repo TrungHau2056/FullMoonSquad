@@ -109,10 +109,10 @@
     return `<div class="cp-a">${answer(m.a)}${(m.tasks || []).map((t, j) => task(t, i, j)).join("")}${m.turn ? window.rateBar("chat", m.turn) : ""}${m.src.length ? `<span class="cp-n">Nguồn: ${esc(m.src.join(", ").toLowerCase())}</span>` : ""}</div>`;
   }
 
-  /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Tạo việc" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
+  /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Gửi đi duyệt" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
   const task = (t, i, j) => `<div class="cp-task"><b>${esc(t.label)}</b><span>${t.order_id}, ${t.amount_vnd.toLocaleString("en-US")} VND${t.partner ? `, ${esc(t.partner)}` : ""}. ${t.step ? `Việc ${esc(t.step)}.` : `Cần ${t.approvals_needed} người duyệt.`}</span>${t.step
     ? `<button class="btn sm" type="button" data-open="${i}.${j}">Mở việc</button>` : t.done
-    ? `<span>Đã tạo việc, đang chờ duyệt.</span><button class="btn sm" type="button" data-open="${i}.${j}">Mở để duyệt</button>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
+    ? `<span>Đã gửi, đang chờ duyệt.</span><button class="btn sm" type="button" data-open="${i}.${j}">Mở để duyệt</button>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Gửi đi duyệt</button>`}</div>`;
   /* Mở đúng thẻ việc. Đóng khung chat vì khung che cột việc; cuộc trò chuyện vẫn giữ nguyên. */
   function openTask(key) {
     const [i, j] = key.split("."), t = thread().items[i].tasks[j];
@@ -130,7 +130,7 @@
     if (!r || (!r.ok && !had)) { b.disabled = false; return toast((r && r.data.detail) || "Chưa tạo được việc. Thử lại sau."); }
     t.done = true;
     draw();
-    await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã tạo việc. Duyệt ở Đơn hàng, tab Chờ duyệt.");
+    await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã gửi đi duyệt. Duyệt ở Đơn hàng, tab Chờ duyệt.");
   }
 
   function draw() {

@@ -200,7 +200,7 @@ class ChatService:
 
     @staticmethod
     def _attach_tasks(turn: dict, ctx: ToolContext) -> None:
-        """Nút dưới câu trả lời do server quyết định, không chờ AI nhớ gọi prepare_task. Việc chưa lập: nút Tạo việc.
+        """Nút dưới câu trả lời do server quyết định, không chờ AI nhớ gọi prepare_task. Việc chưa lập: nút Gửi đi duyệt.
         Việc đã lập mà chưa xong: có `step`, nút Mở việc. Áp dụng cho đơn đang xem và các đơn được nêu khi nói về việc cần làm."""
         named = list(dict.fromkeys(ORDER_RE.findall(turn["answer"] or "")))
         hint = WORK_RE.search(turn["question"]) or WORK_RE.search(turn["answer"] or "")

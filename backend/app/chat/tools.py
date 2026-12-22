@@ -316,7 +316,7 @@ def list_actions(ctx: ToolContext, a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ tổng quan, kênh, biểu phí
-@tool("actions", "Chuẩn bị một việc xử lý cho một đơn để người dùng bấm nút Tạo việc. Gọi khi người dùng nhờ tạo việc, lập đề xuất, "
+@tool("actions", "Chuẩn bị một việc xử lý cho một đơn để người dùng bấm nút Gửi đi duyệt. Gọi khi người dùng nhờ tạo việc, lập đề xuất, "
                  "đòi tiền, hoàn tiền hoặc sửa sổ cho một đơn. Hàm này chưa tạo gì: việc chỉ được lưu khi người dùng bấm nút.",
       required=("order_id",), order_id=ORDER_ID)
 def prepare_task(ctx: ToolContext, a: dict) -> dict:
@@ -339,7 +339,7 @@ def prepare_task(ctx: ToolContext, a: dict) -> dict:
     r = todo[0]
     return dict(ready=True, order_id=oid, action_type=r["action_type"], label=_label(r["label"], f), amount_vnd=r["amount_vnd"],
                 partner=PARTNERS.get(f["provider"], f["provider"]), approvals_needed=r["required_approvals"], who_approves=_approvers(r["required_approvals"], ctx.approvals.order(ctx.merchant_id)),
-                note="Chưa tạo. Người dùng bấm nút Tạo việc dưới câu trả lời thì việc mới được lưu và chờ duyệt.")
+                note="Chưa tạo. Người dùng bấm nút Gửi đi duyệt dưới câu trả lời thì việc mới được lưu và chờ duyệt.")
 
 
 @tool("summary", "Số liệu chung của cả shop: số đơn, tỷ lệ khớp, tiền đã về, đang về, còn thiếu, thu thừa của khách.")
