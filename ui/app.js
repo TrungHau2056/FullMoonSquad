@@ -141,7 +141,7 @@ function displayUser() {
 }
 
 /* ---------- frame ---------- */
-const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng", "Đơn"], ["viec", "todo", "Việc cần làm", "Việc"], ["kenh", "shop", "Kênh bán", "Kênh"], ["dong-tien", "cash", "Dòng tiền"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
+const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng"], ["viec", "todo", "Việc cần làm"], ["kenh", "shop", "Kênh bán"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
 const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b, c]; };
 const queue = () => shopActs().filter(mine).sort(arank);
 const todoN = () => shopActs().filter(a => a.st === "ok" && S.role === asgOf(a)).length;
@@ -176,7 +176,7 @@ function frame() {
 function render(keep) {
   if (S.auth && !S.profile && route()[0] !== "dang-nhap") return showProfile();
   frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", ["bat-dau", "dang-nhap"].includes(route()[0]) || S.role === "rm");
-  const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "dong-tien": cashflow, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
+  const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
   $("#main").innerHTML = a === "dang-nhap" || !S.auth ? loginView() : a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
   if (!keep) scrollTo(0, 0);
   /* opened from a task: bring that action card into view */
@@ -287,6 +287,7 @@ const actionable = o => o.state === "issue" && !noData(o) && !ended(o);
 const missingMoney = o => actionable(o) && openAmt(o) > 0;
 const activeRefund = a => a.kind === "refund" && !END.includes(a.st);
 const cashOrder = o => o.p === "Tiền mặt";
+const atCounter = o => cashOrder(o) || (!o.p && o.src === "oms"); // never reaches the bank account
 const sumOf = (rows, value) => rows.reduce((sum, row) => sum + value(row), 0);
 const onlineScope = () => window.API_BRIDGE?.system?.online_only;
 function scopeText() {
@@ -324,13 +325,14 @@ function home() {
     return row ? row.contractual_net_vnd : o.net;
   };
   const confirmed = noncash.filter(o=>netByOrder(o)!=null);
-  const received = sumOf(noncash,o=>o.got || 0);
+  const received = sumOf(checked.filter(o=>!atCounter(o)),o=>o.got || 0), extra = nonSales(D.shops[S.shop]);
   const waiting = sumOf(wait,o=>o.net || 0);
   return `<div class="hi"><div><h1>Tổng quan</h1><p class="sub">${scopeText()} · Đến hết ${D.cutoff}</p></div><button class="btn sm" data-do="upd">${ic("sync",16,2)}Cập nhật dữ liệu</button></div>
     ${miss?`<div class="note w">${miss} đơn thiếu dữ liệu, chưa tính vào kết quả. <a class="link" href="#/ket-noi">Kiểm tra nguồn</a></div>`:""}
     <section class="card balance">
       <header><h2>${cnt(checked)} đơn đã đối soát</h2><button class="link" data-tab="all">Xem tất cả đơn →</button></header>
       <div class="tiles money-tiles">
+        <div class="tile"><span>Đã về tài khoản</span><b class="num">${vnd(received)}</b><small>Sau phí, không gồm tiền mặt</small></div>
         ${refunds.length?`<button class="tile refund" data-tab="refund"><span>Hoàn tiền khách</span><b class="num">${vnd(totalRefund)}</b><small>${refunds.length} yêu cầu chưa hoàn tất · Giữ thừa sau phí ${vnd(over)}</small></button>`:""}
         <button class="tile b" data-tab="${short ? "short" : "issue"}"><span>${summary}</span><b class="num">${amount}</b><small>${short?`${cnt(L.filter(missingMoney))} đơn thiếu${owedByCustomers?" · Khách còn nợ "+vnd(owedByCustomers):""}`:hasReview?"Tiền đã về, cần kiểm tra mã đơn":"Xem chi tiết từng đơn"}</small></button>
         <button class="tile c" data-tab="wait"><span>Đang về trong hạn</span><b class="num">${vnd(waiting)}</b><small>${cnt(wait)} đơn · Chưa cần đòi tiền</small></button>
@@ -342,15 +344,16 @@ function home() {
         ${kv([["Phải nhận sau phí · "+confirmed.length+" đơn xác định được",vnd(sumOf(confirmed,netByOrder))],["Đã nhận theo dữ liệu nguồn",vnd(received)],["Đơn trả tiền mặt · theo dõi qua kiểm quỹ",cnt(checked.filter(cashOrder))+" đơn"],["Đã khớp hoặc xử lý xong",ok+" đơn"]])}
         <p class="sub small">Hai tổng trên không gồm tiền mặt. Số đã nhận có thể gồm khoản thu trùng. Các khoản đang về, tiền của khách và tiền thiếu được kiểm tra riêng từng đơn.</p>
       </details>`:""}
+      ${extra.length ? `<details class="breakdown"><summary>Giao dịch khác trên tài khoản</summary>${kv(extra)}<p class="sub small">Không phải tiền bán hàng, không tính vào các số ở trên.</p></details>` : ""}
     </section>
     ${progress()}
     ${chTable()}${checklist()}`;
 }
-/* per channel: match rate, fee, payout time, receivables; a row opens the orders of that channel */
+/* per channel: money received, on the way and missing, match rate, payout time (fees are on Kênh bán); a row opens the orders of that channel */
 function chTable() {
   const s = D.shops[S.shop], all = whole().filter(o => !noData(o));
-  const rows = Object.entries(s.ch).map(([c, m]) => { const r = all.filter(o => o.ch === c), n = cnt(r), ok = cnt(r.filter(fine)), debt = r.filter(o => o.state === "issue" && !ended(o) && openAmt(o) > 0).reduce((t, o) => t + openAmt(o), 0); return `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${n}</td><td class="num">${n ? pct(ok / n) : "Chưa có"}</td><td class="num">${pct(m.fee)}</td><td class="num">${String(m.days).replace(".", ",")} ngày</td><td class="num${debt ? " neg" : ""}">${f(debt)}</td></tr>`; }).join("");
-  return `<section class="card"><header><h2>Theo kênh bán</h2><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đơn</th><th class="num">Tỷ lệ khớp</th><th class="num">Phí</th><th class="num">Tiền về sau</th><th class="num">Tiền còn thiếu</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  const rows = Object.entries(s.ch).map(([c, m]) => { const r = all.filter(o => o.ch === c), n = cnt(r), ok = cnt(r.filter(fine)), debt = r.filter(o => o.state === "issue" && !ended(o) && openAmt(o) > 0).reduce((t, o) => t + openAmt(o), 0); return `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${f(sumOf(r.filter(o => !atCounter(o)), o => o.got || 0))}</td><td class="num">${f(sumOf(r.filter(o => o.state === "wait"), o => o.net || 0))}</td><td class="num${debt ? " neg" : ""}">${f(debt)}</td><td class="num">${n ? pct(ok / n) : "Chưa có"}</td><td class="num">${String(m.days).replace(".", ",")} ngày</td></tr>`; }).join("");
+  return `<section class="card"><header><h2>Theo kênh bán</h2><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Tiền còn thiếu</th><th class="num">Tỷ lệ khớp</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
 /* ---------- work list: approved tasks to carry out and partners to follow up; approving happens on the order (Đơn hàng › Chờ duyệt) ---------- */
@@ -608,7 +611,7 @@ function channels() {
   </div>`;
   const RULES = esc(`<b>Cách tính</b><ul><li>Doanh thu: tổng giá trị đơn hàng.</li><li>Tiền còn thiếu: chênh lệch cần kiểm tra theo đối tác, khách nợ hoặc quỹ tiền mặt. Đơn còn trong hạn được tách riêng.</li><li>Phí: phí thanh toán, hoa hồng sàn, phí thu hộ, trên tổng tiền trước phí.</li><li>COD: 7 ngày làm việc từ ngày đặt, ân hạn 1 ngày.</li><li>Tiền còn trong ví sàn: không tính là thiếu.</li></ul>`);
   const body = tab === "phi" ? feeBlock(own)
-    : `${viz}<p class="dpad sub small">Tiền đã về, đang về và quá hạn theo từng kênh: <a class="link" href="#/dong-tien">Dòng tiền</a></p>
+    : `${viz}
       ${recCards(BY, adv, all)}`;
   return `<div class="hi"><div><h1>Kênh bán</h1><p class="sub">Đến hết ${D.cutoff} · VND</p></div><div class="acts0"><button class="btn sm p" data-do="chadd">${ic("plus", 16, 2.2)}Thêm kênh bán</button></div></div>
     <section class="card dash"><div class="dtop"><div class="tabs" role="tablist">${[["kenh", "Hiệu quả"], ["phi", "Biểu phí"]].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-kt="${k}">${l}</button>`).join("")}</div>
@@ -662,29 +665,8 @@ function checks(x) {
 }
 /* money in the bank that is not sales: shown apart so it never counts as revenue */
 const NONSALE = {interest: "Lãi tiền gửi", owner_or_related_topup: "Chủ hoặc người liên quan nạp thêm", bank_fee: "Phí ngân hàng"};
-function nonSales(s) {
-  const L = Object.entries(s.other || {}).filter(([k, v]) => NONSALE[k] && v); // direct transfers, chargebacks and negative payouts belong to orders, already in "Đã về"
-  return L.length ? `<section class="card"><h2>Giao dịch khác trên tài khoản</h2><p class="sub small">Không phải tiền bán hàng, không tính vào các số ở trên.</p>${kv(L.map(([k, v]) => [`${NONSALE[k]}${k === "owner_or_related_topup" ? ' <span class="chip o">Cần phân loại</span>' : ""}`, sg(v)]))}</section>` : "";
-}
-/* ---------- cash flow: received, on the way, overdue. Cash at the counter never reaches the bank, so it is kept apart. ---------- */
-const atCounter = o => cashOrder(o) || (!o.p && o.src === "oms");
-function cashflow() {
-  const s = D.shops[S.shop], all = whole().filter(o => !noData(o)), bank = all.filter(o => !atCounter(o)), miss = cnt(whole().filter(noData));
-  const got = r => sumOf(r, o => o.got || 0), waits = r => r.filter(o => o.state === "wait"), due = r => sumOf(waits(r), o => o.net || 0), owe = r => sumOf(r.filter(missingMoney), openAmt);
-  const back = sumOf(shopActs().filter(activeRefund), a => a.amt), till = all.filter(atCounter), who = new Map();
-  for (const o of bank.filter(missingMoney)) { const k = o.cust ? "Khách còn nợ" : o.p || "Đơn chưa có chi tiết"; who.set(k, (who.get(k) || 0) + openAmt(o)); }
-  const kpi = [["Đã về tài khoản", got(bank), "", "Sau phí, tính cả khoản thu trùng"], ["Đang về", due(bank), "", `${cnt(waits(bank))} đơn, còn trong hạn`], ["Quá hạn chưa về", owe(bank), "neg", `${cnt(bank.filter(missingMoney))} đơn`], ["Phải hoàn khách", back, "neg", back ? "Chưa hoàn xong" : "Không có"]];
-  const rows = Object.entries(s.ch).map(([c, m]) => [c, m, bank.filter(o => o.ch === c)]).sort((a, b) => got(b[2]) - got(a[2]));
-  const soon = waits(bank).filter(o => o.id && o.due).sort((a, b) => iso(a.due).localeCompare(iso(b.due))), rest = cnt(waits(bank)) - soon.length;
-  return `<div class="hi"><div><h1>Dòng tiền</h1><p class="sub">Đến hết ${D.cutoff} · VND</p></div></div>
-    ${miss ? `<div class="note w">${miss} đơn thiếu dữ liệu, chưa tính vào kết quả. <a class="link" href="#/ket-noi">Kiểm tra nguồn</a></div>` : ""}
-    <section class="card dash"><div class="kpis">${kpi.map(([k, v, c, d]) => `<div><span>${k}</span><b class="num ${v ? c : ""}">${f(v)}</b><small>${d}</small></div>`).join("")}</div></section>
-    <section class="card"><h2>Theo kênh</h2><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Quá hạn chưa về</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows.map(([c, m, r]) => `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${f(got(r))}</td><td class="num">${f(due(r))}</td><td class="num${owe(r) ? " neg" : ""}">${f(owe(r))}</td><td class="num">${dd(m.days)} ngày</td></tr>`).join("")}</tbody></table></div>
-      ${till.length ? `<p class="sub small">Không gồm ${cnt(till)} đơn trả tiền mặt, theo dõi qua kiểm quỹ${owe(till) ? `. Quỹ đang thiếu ${vnd(owe(till))}` : ""}.</p>` : ""}</section>
-    ${who.size ? `<section class="card"><header><h2>Ai đang giữ tiền quá hạn</h2><button class="link" data-tab="short">Xem đơn thiếu tiền →</button></header>${kv([...who].sort((a, b) => b[1] - a[1]).map(([k, n]) => [esc(k), vnd(n)]))}</section>` : ""}
-    ${soon.length ? `<section class="card"><header><h2>Tiền sắp về</h2><button class="link" data-tab="wait">Xem tất cả →</button></header>${kv(soon.slice(0, 5).map(o => [`<a class="link" href="#/don/${o.id}">${o.id}</a> · ${esc(o.p)} · dự kiến ${o.due.slice(0, 5)}`, vnd(o.net || 0)]))}${rest + Math.max(0, soon.length - 5) ? `<p class="sub small">Còn ${rest + Math.max(0, soon.length - 5)} đơn khác đang về.</p>` : ""}</section>` : ""}
-    ${nonSales(s)}`;
-}
+const nonSales = s => Object.entries(s.other || {}).filter(([k, v]) => NONSALE[k] && v) // direct transfers, chargebacks and negative payouts belong to orders, already in "Đã về"
+  .map(([k, v]) => [`${NONSALE[k]}${k === "owner_or_related_topup" ? ' <span class="chip o">Cần phân loại</span>' : ""}`, sg(v)]);
 /* orders of one partner in a date range, for the impact of a fee change */
 const aff = (p, a, b) => (D.days[S.shop] || []).filter(d => d[2] === p && d[0] >= a && (!b || d[0] <= b)).length;
 function feeBlock(own) {
