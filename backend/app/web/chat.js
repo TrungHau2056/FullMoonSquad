@@ -111,8 +111,16 @@
 
   /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Tạo việc" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
   const task = (t, i, j) => `<div class="cp-task"><b>${esc(t.label)}</b><span>${t.order_id}, ${t.amount_vnd.toLocaleString("en-US")} VND${t.partner ? `, ${esc(t.partner)}` : ""}. ${t.step ? `Việc ${esc(t.step)}.` : `Cần ${t.approvals_needed} người duyệt.`}</span>${t.step
-    ? `<a class="btn sm" href="#/don/${t.order_id}">Mở việc</a>` : t.done
-    ? `<a href="#/don/${t.order_id}">Đã tạo việc, mở để duyệt</a>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
+    ? `<button class="btn sm" type="button" data-open="${i}.${j}">Mở việc</button>` : t.done
+    ? `<span>Đã tạo việc, đang chờ duyệt.</span><button class="btn sm" type="button" data-open="${i}.${j}">Mở để duyệt</button>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
+  /* Mở đúng thẻ việc. Đóng khung chat vì khung che cột việc; cuộc trò chuyện vẫn giữ nguyên. */
+  function openTask(key) {
+    const [i, j] = key.split("."), t = thread().items[i].tasks[j];
+    const a = Object.values(S.acts).find(x => x.oid === t.order_id && (t.action_id ? x.aid === t.action_id : x.type === t.action_type));
+    const to = `#/don/${t.order_id}${a ? `/${a.id}` : ""}`;
+    close();
+    if (location.hash === to) render(); else location.hash = to; // đang ở đúng trang thì đổi hash không vẽ lại
+  }
   async function create(key, b) {
     const [i, j] = key.split("."), t = thread().items[i].tasks[j], u = user();
     b.disabled = true;
@@ -261,6 +269,7 @@
     else if (b.dataset.c === "new") { if (!thread().busy) { Object.assign(thread(), { id: null, items: [] }); draw(); ta.focus(); } }
     else if ("sales" in b.dataset) sales();
     else if (b.dataset.task) create(b.dataset.task, b);
+    else if (b.dataset.open) openTask(b.dataset.open);
     else if (b.dataset.rt) window.RATE(b, draw);
     else if (b.dataset.askQ) ask(b.dataset.askQ, pageOrder());
     else if (b.dataset.retry) { const t = thread(), m = t.items[+b.dataset.retry]; t.items.splice(+b.dataset.retry - 1, 2); ask(m.q0, m.o0); }

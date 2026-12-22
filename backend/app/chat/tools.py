@@ -154,7 +154,7 @@ def _money_done(f: dict) -> bool:
 
 
 def brief(ctx: ToolContext, f: dict, causes: dict) -> dict:
-    tasks = [dict(label=_label(a["label"], f), amount_vnd=a["amount_vnd"], step=NEXT_STEP[a["status"]]) for a in ctx.open_tasks(f["order_id"])]
+    tasks = [dict(action_id=a["action_id"], label=_label(a["label"], f), amount_vnd=a["amount_vnd"], step=NEXT_STEP[a["status"]]) for a in ctx.open_tasks(f["order_id"])]
     c = causes.get(f["root_cause_code"]) or {}
     return dict(order_id=f["order_id"], status=finding_status(f), status_label=STATUS[finding_status(f)],
                 partner=PARTNERS.get(f["provider"], f["provider"]), channel=CHANNELS.get(f["channel"], f["channel"]),

@@ -353,7 +353,7 @@ def test_existing_task_gets_an_open_button_not_a_create_button(ask, claimed):
     q = "Việc gì cần làm trước?"
     r = ask(Script(("search_orders", {"status": "can_xu_ly"}), f"Làm {ORDER} trước."), q)
     t = next(t for t in r["tasks"] if t["order_id"] == ORDER)
-    assert "action_type" not in t and t["step"] == "đã duyệt, chờ người làm"
+    assert "action_type" not in t and t["step"] == "đã duyệt, chờ người làm" and t["action_id"]
 
 
 def test_collected_order_is_no_longer_called_unpaid(ask, claimed):
