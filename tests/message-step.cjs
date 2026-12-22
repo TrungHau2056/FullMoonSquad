@@ -20,6 +20,9 @@ const port = Number(process.env.OWNER_PORT || 8000);
     await p.goto(`http://127.0.0.1:${port}/#/bat-dau`);
     await p.fill("#companyName", "Shop thử"); await p.fill("#fullName", "Chủ shop demo"); await p.fill("#phone", "0912345678");
     await p.check("#consent"); await p.click("#submit"); await start();
+    // other tests share this server: start both shops from clean data
+    await p.evaluate(async () => { for (const s of ["MCH-018", "MCH-011"]) await LIVE.api(API_BRIDGE.post(LIVE.uid("acc", s), "/demo/reset")); });
+    await p.reload(); await start();
 
     // a claim: no message while creating, AI only on request
     await p.evaluate(() => setShop("MCH-018")); await open("ORD-00047");
