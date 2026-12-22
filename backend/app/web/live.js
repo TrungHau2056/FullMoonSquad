@@ -70,7 +70,12 @@
     const last = x.info_requests.at(-1), out = x.outcome || {};
     const signed = [x.approval_1, x.approval_2].filter(Boolean).map(s => ROLE[s.role]);
     Object.assign(a, { aid: x.action_id, ai: x.source === "ai", amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: signed });
-    if (x.draft && x.draft.text && ["claim", "refund"].includes(a.kind)) a.msg = money(x.draft.text);
+    // Lời giải thích của AI là cho người trong shop: không bao giờ đưa vào ô tin gửi đi.
+    const inner = x.source === "ai" && x.draft && x.draft.kind !== "claim_draft" && !x.draft.edited_by;
+    a.expl = inner ? money(x.draft.text) : "";
+    if (inner) a.msg = "";
+    else if (x.draft && x.draft.text && ["claim", "refund"].includes(a.kind)) a.msg = money(x.draft.text);
+    a.inv = x.draft && x.draft.investigation;
     if (last) { a.ques = last.comment; a.ans = x.approval_1 ? x.approval_1.comment : ""; }
     if (x.outcome) Object.assign(a, { sent: out.amount_vnd || x.amount_vnd, ref: out.external_ref, rem: day(out.remind_on) });
     if (x.rejection) Object.assign(a, { rejBy: ROLE[x.rejection.role], why2: x.rejection.comment });
@@ -280,7 +285,9 @@
     let h;
     if (a.third) { S.role = "rm"; try { h = prop0(a).replaceAll("Chờ chủ shop duyệt", "Chờ người duyệt thay duyệt lần 2"); } finally { S.role = r; } }
     else h = prop0(a);
-    if (a.aid && a.ai) h = h.replace(/<\/article>$/, `${rateBar("draft", a.aid)}</article>`);
+    if (a.expl) h = h.replace(/<\/details><\/article>$/, () => `<p class="note"><b>AI giải thích (nội bộ, không gửi đi):</b> ${esc(a.expl).replace(/\n+/g, "<br>")}</p></details></article>`);
+    if (a.inv) h = h.replace(/<\/details><\/article>$/, () => `<p class="note"><b>AI điều tra gợi ý, cần người xác nhận:</b> ${esc(a.inv.summary)} <b>Cần kiểm tiếp:</b> ${esc(a.inv.next_record_to_check)}</p></details></article>`);
+    if (a.aid && a.ai) h = h.replace(/<\/details><\/article>$/, `${rateBar("draft", a.aid)}</details></article>`);
     if (a.st === "p1" && S.role === "acc" && !a.aid && !a.msg && ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST"].includes(a.type) && !S.aiDown)
       h = h.replace('<div class="acts">', `<div class="acts"><button class="btn sm" data-live="draft" data-k="${k}">${ic("spark", 16, 2)}Soạn tin gợi ý</button>`);
     return h;
@@ -296,7 +303,7 @@
     const h = detail0(id), o = byId(id), A = o && o.state === "ok" && o.shop === S.shop && !noData(o) ? actsOf(o) : [];
     if (!A.length) return h;
     const open = A.some(a => !["rej", "cancel", "closed"].includes(a.st));
-    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}<section class="card"><h2>Việc cần làm</h2>${A.map(prop).join("")}</section>`;
+    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}${taskPanel(A)}`;
   };
   const logTab0 = logTab;
   window.logTab = () => logTab0() + ((store[S.shop] || {}).logMore ? '<p class="sub small">Chỉ hiện 200 sự kiện mới nhất của cửa hàng.</p>' : "");

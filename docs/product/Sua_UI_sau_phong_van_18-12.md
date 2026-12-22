@@ -183,6 +183,11 @@ Theo cách Sapo làm checklist cho shop mới. Onboarding 3 bước giữ nguyê
 
 Thêm nút "Xác nhận biểu phí" ở thẻ Biểu phí đối tác; xác nhận xong ghi ngày và ghi vào Nhật ký.
 
+**Cập nhật 22/12 (rà theo đề §6.4):**
+- Ẩn "Bảo mật đăng nhập" và "Thông báo". Đề không yêu cầu, và bản demo không gửi email hay Zalo thật, nên giữ các công tắc này dễ khiến người xem tưởng app đã gửi được. Code vẫn còn; muốn hiện lại thì thêm tab vào `ACC_NAV` trong `ui/app.js`.
+- Checklist còn 4 bước: Đối soát lần đầu, Kết nối nguồn, Kiểm tra biểu phí, Chia sẻ doanh thu (tùy chọn).
+- Sửa lỗi: tab "Chia sẻ dữ liệu" đã bị rơi khỏi menu Hệ thống, nên bấm "Xem chi tiết" trong checklist lại mở trang Thông tin cửa hàng. Kết quả là merchant không có chỗ nào ghi nhận consent, trong khi đề §6.4 bắt buộc. Đã thêm lại tab này vào Hệ thống › Cửa hàng.
+
 ## 14. Sửa theo feedback mentor V2 (20/12)
 
 Nguồn: "[H4B] Full Moon Squad _ Feedback V2 – Wireframe, API và xử lý đối soát". Chỉ làm phần UI và tài liệu; phần backend (Swagger, SQLite views, so sánh model, load test) để Hậu, Dũng.

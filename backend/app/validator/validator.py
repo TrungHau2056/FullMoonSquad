@@ -6,7 +6,8 @@
 4. Mã nguyên nhân thuộc root_causes.csv.
 5. Mọi record ID có thật và thuộc đúng merchant của phiên.
 6. Không lọt PII; không có câu khẳng định đã thực hiện hành động.
-7. Số tiền và lời khuyên dùng đúng việc (meaning.py), khi ctx có kết luận của đơn.
+7. Văn bản có thể ra ngoài không chứa mã nội bộ.
+8. Số tiền và lời khuyên dùng đúng việc (meaning.py), khi ctx có kết luận của đơn.
 
 Trả kết quả từng kiểm tra để hiện lên UI và ghi audit.
 """
@@ -22,6 +23,7 @@ from pydantic import ValidationError
 
 from ..agents.specs import AgentSpec
 from ..ingest.pii import find_pii
+from ..rules.channels import PROVIDER_NAMES
 from .meaning import OrderMeaning, meaning_errors
 
 # Số tiền: phân cách nghìn bằng "." hoặc "," (418.460 / 418,460) hoặc viết liền; đơn vị ₫, đ, đồng, VND, VNĐ.
@@ -45,10 +47,21 @@ CONDITIONAL_RE = re.compile(r"\b(?:khi|nếu|sau\s+khi|trước\s+khi|chỉ\s+kh
 # Bên thứ ba / khách là chủ ngữ của các động từ họ làm thật (gửi khiếu nại, chuyển khoản, thực hiện thanh toán).
 THIRD_PARTY_RE = re.compile(r"\b(?:khách(?:\s+hàng)?|người\s+mua|hãng|nhà\s+vận\s+chuyển|carrier|provider|cổng|sàn|"
                             r"ngân\s+hàng|(?-i:[A-Z]{3,}))\b", re.IGNORECASE)
+# "Nếu J&T đã chuyển tiền", "quý hãng đã nộp hay chưa": hỏi về việc của đối tác, không phải khẳng định.
+PARTNER_SUBJECT_RE = re.compile(r"\bquý\s+(?:công\s+ty|đối\s+tác|đơn\s+vị|hãng|sàn|ngân\s+hàng)\b|\bđối\s+tác\b|" + "|".join(
+    rf"\b{re.escape(n)}\b" for k, n in PROVIDER_NAMES.items() if k not in ("CASH", "BANK_TRANSFER")), re.IGNORECASE)
+ASKING_RE = re.compile(r"\b(?:nếu|trường\s+hợp)\b", re.IGNORECASE)
+WHETHER_AFTER_RE = re.compile(r"^[^.,;:!?\n]*\bhay\s+chưa\b", re.IGNORECASE)
 THIRD_PARTY_VERBS = re.compile(r"^(?:gửi|nộp|chuyển\s+(?:tiền|khoản)|thực\s+hiện)$", re.IGNORECASE)
 CLAUSE_SPLIT_RE = re.compile(r"[.;:!?\n]|\bvà\b|\bnhưng\b|,")
 # Record ID: không bắt phần ORD-... nằm bên trong ACT-ORD-.../FND-ORD-...
 RECORD_RE = re.compile(r"(?<![A-Za-z0-9-])(?:ORD|PAY|TXN|STL|BNK|SHP|JNL|CTR|TCK|REF|FND|ACT)-[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
+# Mã nội bộ. Người trong shop không cần thấy mã đề xuất, mã ticket, tên trường hay mã viết hoa. Tin gửi ra ngoài chặt hơn:
+# chỉ còn ORD, TXN, STL, CTR và mã vận đơn của hãng, là những mã người nhận đối chiếu được.
+INTERNAL_ID_RE = re.compile(r"(?<![A-Za-z0-9-])(?:ACT|FND|TCK|MCH)-[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
+OUTGOING_ID_RE = re.compile(r"(?<![A-Za-z0-9-])(?:PAY|SHP|BNK|JNL|REF)-[A-Z0-9]+(?:-[A-Z0-9]+)*\b")
+FIELD_NAME_RE = re.compile(r"\b[a-z]+(?:_[a-z0-9]+)+\b")  # payment_ops, open_exposure_vnd
+OUTGOING_WORDS_RE = re.compile(r"\b(?:người\s+duyệt|chờ\s+duyệt|bản\s+nháp|rule\s+engine|AI\s+điều\s+tra)\b", re.IGNORECASE)
 ZERO_WIDTH_RE = re.compile("[​‌‍⁠﻿­]")
 # Mã trạng thái / loại hành động / tài khoản hợp lệ xuất hiện trong chữ nhưng không phải mã nguyên nhân
 NON_CAUSE_TOKENS = {
@@ -59,13 +72,20 @@ NON_CAUSE_TOKENS = {
     "RM_VIEW", "FEE_EXPENSE", "CREDIT_TRANSFER", "CASH_DEPOSIT", "PENDING_DELIVERY", "OWNER_FUNDS",
     "UNLINKED_TRANSFER", "UNKNOWN_CREDIT",
     # Tên các khối đầu vào: model hay nhắc tới khi giải thích.
-    "RULE_OUTPUT", "UNTRUSTED_DATA", "VALIDATION_FEEDBACK", "ROOT_CAUSE_CODES", "ACTION", "MERCHANT",
+    "RULE_OUTPUT", "INVESTIGATION", "UNTRUSTED_DATA", "VALIDATION_FEEDBACK", "ROOT_CAUSE_CODES", "ACTION", "MERCHANT",
 }
 
 
 def normalize_text(t: str) -> str:
     """NFC + bỏ ký tự vô hình, để "đã" viết dạng tổ hợp hoặc chèn ký tự rỗng không lách được regex."""
     return ZERO_WIDTH_RE.sub("", unicodedata.normalize("NFC", t or ""))
+
+
+def internal_codes(text: str, *, outgoing: bool) -> list[str]:
+    """Mã và chữ chỉ dùng nội bộ có trong câu. `outgoing`: tin gửi đối tác hoặc khách."""
+    t = normalize_text(text)
+    rules = [INTERNAL_ID_RE, CODE_RE, FIELD_NAME_RE] + ([OUTGOING_ID_RE, OUTGOING_WORDS_RE] if outgoing else [])
+    return list(dict.fromkeys(m.group(0) for r in rules for m in r.finditer(t)))
 
 
 def executed_claims(text: str) -> list[str]:
@@ -79,6 +99,9 @@ def executed_claims(text: str) -> list[str]:
         if THIRD_PARTY_VERBS.match(verb) and "được" not in m.group(0).lower() and THIRD_PARTY_RE.search(clause) \
                 and not re.search(r"\b(?:hệ\s+thống|chúng\s+tôi|shop|merchant|cửa\s+hàng|kế\s+toán|agent)\b", clause,
                                   re.IGNORECASE):
+            continue
+        if THIRD_PARTY_VERBS.match(verb) and PARTNER_SUBJECT_RE.search(clause) and \
+                (ASKING_RE.search(clause) or WHETHER_AFTER_RE.match(text[m.end():])):
             continue
         out.append(m.group(0))
     return out
@@ -132,7 +155,7 @@ class ValidationContext:
     # Mã tham chiếu ngoài (mã đơn kênh, mã giao dịch cổng) có trong bản ghi đã gửi cho AI:
     # được dẫn làm bằng chứng dù không phải record ID nội bộ.
     known_refs: set[str] = field(default_factory=set)
-    orders: dict[str, OrderMeaning] = field(default_factory=dict)  # rỗng: bỏ qua kiểm tra số 7
+    orders: dict[str, OrderMeaning] = field(default_factory=dict)  # rỗng: bỏ qua kiểm tra số 8
     focus: str | None = None
 
 
@@ -203,6 +226,12 @@ def validate(spec: AgentSpec, raw: str, ctx: ValidationContext) -> ValidationRes
     ex = executed_claims(text)
     checks.append(Check("no_executed_claims", not ex,
                         "Không khẳng định đã thực hiện" if not ex else f"Câu khẳng định đã thực hiện: \"{ex[0]}\""))
+
+    if spec.external_output:
+        leaked = internal_codes("\n".join([parsed.get("text") or "", *(parsed.get("assumptions") or [])]),
+                                outgoing=parsed.get("kind") == "claim_draft")
+        checks.append(Check("no_internal_codes", not leaked,
+                            "Không lộ mã nội bộ" if not leaked else f"Có mã hoặc chữ nội bộ: {', '.join(leaked)}"))
 
     if ctx.orders:
         wrong = meaning_errors(text, ctx.orders, ctx.focus)

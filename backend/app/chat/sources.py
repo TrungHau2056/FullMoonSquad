@@ -31,7 +31,7 @@ SOURCES: dict[str, Source] = {s.key: s for s in (
     Source("documents", "Chứng từ", "Mã, ngày và số tiền của thanh toán, vận đơn, tiền đối tác trả, sao kê, bút toán"),
     Source("actions", "Việc xử lý", "Đề xuất đã lập, đang chờ ai duyệt, kết quả"),
     Source("summary", "Tổng quan shop", "Số đơn, tỷ lệ khớp, tổng tiền đang về và còn thiếu", second_approver=False),
-    Source("channels", "Kênh bán", "Doanh thu, phí, thời gian tiền về theo kênh và đối tác", second_approver=False),
+    Source("channels", "Kênh bán", "Doanh thu, phí, thời gian tiền về theo kênh và đối tác, đề xuất kênh và phương án VPBank", second_approver=False),
     Source("fees", "Biểu phí", "Phí và số ngày trả tiền theo hợp đồng từng đối tác", second_approver=False),
 )}
 

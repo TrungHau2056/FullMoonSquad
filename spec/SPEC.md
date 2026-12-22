@@ -46,7 +46,7 @@ Các kỳ vọng dưới đây lấy từ BRD v1.1 §11–12. README và video c
 
 Kiểm thử thêm cut-off đúng giờ, cuối tuần/ngày lễ, rail thẻ, hợp đồng đổi biểu phí, chưa capture, refund đã thực hiện nhưng sổ chưa đảo, dòng payout thiếu mã đơn, giao dịch trùng, ngưỡng duyệt và truy cập chéo merchant.
 
-**Bằng chứng hiện có:** `Revenue Assurance - Forecast Validation Summary.json` ghi 50/50 khớp cả tiền và ngày payout, 219 đơn trong hạn với tổng net khoảng 125,672 triệu VND. Đây là số liệu đầu ra forecast đã lưu. Cần chạy lại qua MVP ở commit nộp. Tổng exposure toàn bộ danh mục vẫn chờ audit từng đơn theo BRD.
+**Bằng chứng hiện có:** `Revenue Assurance - Forecast Validation Summary.json` ghi 50/50 khớp cả tiền và ngày payout, 219 đơn trong hạn với tổng net khoảng 125,672 triệu VND. Đây là số liệu đầu ra forecast đã lưu. Cần chạy lại qua MVP ở commit nộp. Chạy `scripts/doi_soat_dataset.py` ngày 22/12/2026 trên 2.400 đơn cho 367 ngoại lệ, merchant thiếu 55.150.719 VND, đang giữ thừa 17.436.254 VND. Số này do bộ tính của MVP ra, vẫn chờ D đối chiếu từng đơn trước khi đưa vào BRD.
 
 ## 5. Checklist hồ sơ nộp (§8–9)
 

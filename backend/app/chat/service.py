@@ -33,7 +33,7 @@ from .checks import Facts, check
 from .tools import TOOLS, ToolContext, brief, tools_for
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
-PROMPT_VERSION = "chat-v4"
+PROMPT_VERSION = "chat-v5"
 MAX_ROUNDS = 6  # số lần gọi AI tối đa cho một câu hỏi, tính cả lần viết lại
 MAX_SECONDS = 90
 HISTORY_TURNS = 6
@@ -126,6 +126,8 @@ class ChatService:
                 raise ChatError(503, "ai_unavailable", "AI tạm ngừng. Số liệu đối soát không bị ảnh hưởng, lượt hỏi này "
                                 "không bị trừ.", turn_id=turn["turn_id"], usage=usage(self.conn, principal.user_id)) from e
             raise
+        if turn["status"] == "ANSWERED":
+            self._attach_tasks(turn, ctx)
         turn["facts"] = facts.dump()
         self._finish(turn, start)
         return dict(turn_id=turn["turn_id"], conversation_id=turn["conversation_id"], status=turn["status"],
@@ -193,6 +195,21 @@ class ChatService:
                 + "\n".join(f"- {e['detail']}" for e in errors)
                 + "\nViết lại câu trả lời hoàn chỉnh cho câu hỏi ban đầu, tra cứu lại nếu cần.")))
         turn.update(status="SYSTEM_ONLY", answer=self._system_only(turn, ctx))
+
+    @staticmethod
+    def _attach_tasks(turn: dict, ctx: ToolContext) -> None:
+        """AI hay gợi ý "tạo việc" mà quên gọi prepare_task, nên không có nút. Server tự chuẩn bị việc cho đơn đang xem
+        và cho đơn câu trả lời nói tới khi có nhắc đến việc cần làm; prepare_task tự bỏ qua đơn đã khớp, đang về hoặc đã có việc."""
+        named = list(dict.fromkeys(ORDER_RE.findall(turn["answer"] or "")))
+        hint = re.search(r"tạo việc|lập việc|đòi tiền|hoàn tiền|sửa sổ|đề xuất|khiếu nại", turn["answer"] or "", re.I)
+        wanted = ([turn["order_id"]] if turn["order_id"] else []) + (named[:3] if hint else [])
+        have = {x["order_id"] for x in turn.setdefault("tasks", [])}
+        for oid in dict.fromkeys(wanted):
+            if oid in have or not ctx.finding(oid):
+                continue
+            out = TOOLS["prepare_task"].run(ctx, {"order_id": oid})
+            if out.get("ready"):
+                turn["tasks"].append({k: out[k] for k in ("order_id", "action_type", "label", "amount_vnd", "partner", "approvals_needed")})
 
     def _lookup(self, call: dict, tools: dict, ctx: ToolContext, facts: Facts, turn: dict) -> dict:
         t = tools.get(call["name"]) or next((x for n, x in tools.items() if n.lower() == call["name"].lower()), None)

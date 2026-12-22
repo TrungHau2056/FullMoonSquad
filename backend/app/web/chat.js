@@ -31,7 +31,7 @@
 .cp-q{align-self:flex-end;max-width:80%;background:var(--green-d);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 15px;overflow-wrap:anywhere}
 .cp-r{display:flex;align-items:flex-start;gap:8px;max-width:94%} .cp-r>div:last-child{min-width:0}
 .cp-a,.cp-wait,.cp-off{background:#fff;border-radius:4px 18px 18px 18px;padding:11px 15px;box-shadow:0 1px 3px rgba(25,35,45,.1)}
-.cp-a{display:grid;gap:8px;overflow-wrap:anywhere} .cp-a ul{display:grid;gap:6px;padding-left:18px;list-style:disc} .cp-a a{color:var(--green-d);font-weight:600}
+.cp-a{display:grid;gap:8px;overflow-wrap:anywhere} .cp-a ul{display:grid;gap:6px;padding-left:18px;list-style:disc} .cp-a a{color:var(--green-d);font-weight:600} .cp-a strong{font-weight:700;color:#11202b}
 .cp-n{font-size:13px;color:var(--sub);border-top:1px solid var(--line);padding-top:7px}
 .cp-off{display:grid;gap:8px;justify-items:start;background:#e8ecef;color:#4d555d}
 .cp-wait{display:flex;align-items:center;gap:5px;min-height:44px} .cp-wait i{width:8px;height:8px;border-radius:50%;background:var(--green-d);animation:cpd 1.2s ease-in-out infinite} .cp-wait i:nth-child(2){animation-delay:.16s} .cp-wait i:nth-child(3){animation-delay:.32s} .cp-wait span{margin-left:7px;font-size:14px;color:var(--sub)}
@@ -76,7 +76,7 @@
   const mine = o => bridge.findings[o]?.merchant_id === S.shop;
 
   function answer(text) {
-    const line = s => esc(s).replace(/ORD-\d{5}/g, o => (mine(o) ? `<a href="#/don/${o}">${o}</a>` : o));
+    const line = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/ORD-\d{5}/g, o => (mine(o) ? `<a href="#/don/${o}">${o}</a>` : o));
     let out = "", list = false;
     for (const raw of text.split("\n").map(s => s.trim()).filter(s => s && s !== "-")) {
       const item = /^[-•*] /.test(raw);

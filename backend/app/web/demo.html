@@ -148,6 +148,7 @@ async function runAI(c, f, btn) {
   const cause = action?.draft?.suggested_cause;
   out.innerHTML = `<h3>AI viết <span class="note">(${esc(run?.model || "")}, kiểm tra: <span class="${run?.status}">${esc(run?.status)}</span>)</span></h3>
     ${cause ? `<p>Investigator gợi ý nguyên nhân: <b>${esc(cause.code || cause)}</b>. Người duyệt xác nhận.</p>` : ""}
+    ${action?.draft?.investigation ? `<p>${esc(action.draft.investigation.summary)}<br>Cần kiểm tiếp: ${esc(action.draft.investigation.next_record_to_check)}</p>` : ""}
     ${text ? `<blockquote>${esc(text)}</blockquote>` : `<p class="err">AI bị chặn vì không qua kiểm tra. Màn hình chỉ giữ kết quả rule ở trên.</p>`}
     ${action ? `<p>Đã lưu <b>${action.action_id}</b>, <span class="tag ${action.status}">${STATUS_VI[action.status]}</span>, người lập ${esc(action.maker)}, cần ${action.required_approvals} người duyệt.</p>
       <div id="approve"></div>` : ""}`;

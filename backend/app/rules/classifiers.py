@@ -205,11 +205,21 @@ class Chargeback(Classifier):
         if not c.chargebacks:
             return None
         debit = -sum(b["amount_vnd"] for b in c.chargebacks)
-        return Verdict(self.code, c.entitled - c.received, steps=[
-            f"Ngân hàng ghi nợ tranh chấp {vnd(debit)} ({', '.join(b['bank_line_id'] for b in c.chargebacks)}) "
-            f"sau khi tiền đã về.",
-            f"Tiền shop thực nhận cho đơn này là {vnd(c.received)}, theo hợp đồng phải là {vnd(c.entitled)}."],
-            extra={"chargeback_vnd": debit})
+        steps = [f"Ngân hàng ghi nợ tranh chấp {vnd(debit)} ({', '.join(b['bank_line_id'] for b in c.chargebacks)}) "
+                 f"sau khi tiền đã về."]
+        extra = {"chargeback_vnd": debit}
+        # Danh mục nguyên nhân của BTC: khoản bị trừ gồm tiền tranh chấp cộng phí xử lý. Sao kê chỉ có một số gộp.
+        if debit > c.customer_payable > 0:
+            extra |= {"disputed_vnd": c.customer_payable, "dispute_fee_vnd": debit - c.customer_payable}
+            steps.append(f"Trong đó {vnd(c.customer_payable)} là tiền khách đã trả; {vnd(debit - c.customer_payable)} trừ thêm "
+                         "nhiều khả năng là phí xử lý tranh chấp, cần đối tác xác nhận.")
+        before = c.received + debit
+        steps.append(f"Đơn này đã về {vnd(before)}, sau khi bị trừ thì shop âm {vnd(-c.received)}." if c.received < 0 else
+                     f"Tiền shop thực nhận cho đơn này là {vnd(c.received)}, theo hợp đồng phải là {vnd(c.entitled)}.")
+        if not any(j["amount_vnd"] == debit for j in c.book.gl_for.get(c.oid, [])):
+            extra["ledger_amount"] = debit
+            steps.append("Sổ chưa ghi khoản bị trừ này.")
+        return Verdict(self.code, c.entitled - c.received, steps=steps, extra=extra)
 
 
 @register(order=25)
@@ -269,7 +279,8 @@ class TransferUnmatched(Classifier):
         payers = {s(p.get("payer_name")) for p in pays if s(p.get("payer_name"))}
         same_payer = [b["bank_line_id"] for b in cands if s(b.get("counterparty")) in payers]
         c.refs.extend(b["bank_line_id"] for b in cands)
-        steps = [f"Không có báo có mang mã {pays[0]['provider_txn_id']}; có {len(cands)} báo có chưa gắn "
+        ref = s(pays[0].get("provider_txn_id"))
+        steps = [f"{f'Không có báo có mang mã {ref}' if ref else 'Giao dịch chuyển khoản không có mã tham chiếu'}; có {len(cands)} báo có chưa gắn "
                  f"cùng số tiền trong ±{TRANSFER_MATCH_WINDOW_DAYS} ngày."]
         if same_payer:
             steps.append(f"Tên người chuyển trên {', '.join(same_payer)} trùng người trả của giao dịch.")

@@ -15,6 +15,7 @@ from ..audit.log import VN_TZ
 from ..ingest.pii import redact
 from ..rules.context import REFUND_DONE, vnd
 from ..rules.routing import MANUAL_TYPES, action_label, recommended_actions, required_approvals
+from ..validator.validator import internal_codes
 from . import fsm
 from .fsm import Actor, DomainError
 
@@ -53,6 +54,9 @@ def finding_status(f: dict) -> str:
 
 def _stamp(actor: Actor, comment: str = "") -> dict:
     return dict(user_id=actor.user_id, name=actor.name, role=actor.role, at=now(), comment=redact(comment or ""))
+
+
+OUTGOING_TYPES = {"CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST", "REFUND", "COLLECT_BALANCE"}  # có tin gửi đối tác hoặc khách
 
 
 class ApprovalService:
@@ -114,7 +118,7 @@ class ApprovalService:
         return dict(
             action_id=self._new_id(f["merchant_id"], f["order_id"], rec.get("action_id")), finding_id=f["finding_id"],
             merchant_id=f["merchant_id"], order_id=f["order_id"], action_type=rec["action_type"],
-            label=action_label(rec["action_type"], f.get("root_cause_code")), amount_vnd=int(rec["amount_vnd"]), currency="VND",
+            label=rec.get("label") or action_label(rec["action_type"], f.get("root_cause_code")), amount_vnd=int(rec["amount_vnd"]), currency="VND",
             owner=rec.get("owner") or f.get("owner") or "", recipient=rec.get("recipient"),
             required_approvals=self._approvals_needed(f["merchant_id"], rec["action_type"], int(rec["amount_vnd"])),
             priority=f["priority"], status=fsm.PROPOSED, source=source, maker=maker, maker_info=maker_info,
@@ -187,6 +191,7 @@ class ApprovalService:
             if atype not in MANUAL_TYPES:
                 raise DomainError("bad_request", f"Không lập tay được loại hành động {atype}.", 422)
             rec = next((r for r in recs if r["action_type"] == atype), None) or dict(action_type=atype, owner=f.get("owner"))
+            self._check_outgoing(atype, manual.get("text"))
             rec = {k: v for k, v in rec.items() if k != "amount_vnd"} | dict(amount_vnd=int(manual["amount_vnd"]))
             run, source, maker, info = None, "manual", actor.user_id, _stamp(actor)
             content = dict(draft=dict(text=redact(manual.get("text") or ""), evidence_refs=list(f["evidence_refs"]),
@@ -195,6 +200,7 @@ class ApprovalService:
             rec = next((r for r in recs if r["action_type"] == action_type), None)
             if rec is None:
                 raise DomainError("no_recommendation", "Rule không đề xuất loại hành động này cho đơn.", 409)
+            self._check_outgoing(action_type, rule_text)
             run, source, maker = None, "system", SYSTEM_MAKER
             info = dict(user_id=SYSTEM_MAKER, name="Rule engine", role="system", at=now(), requested_by=actor.user_id)
             content = dict(draft=dict(text=redact(rule_text), evidence_refs=list(f["evidence_refs"]), written_by="rule"))
@@ -214,17 +220,21 @@ class ApprovalService:
             if status == "NEEDS_REVIEW" or f.get("needs_ai"):  # chứng từ mâu thuẫn: Investigator gợi ý nguyên nhân trước
                 inv = yield from self.runner.steps("investigator", merchant_id, f["order_id"], actor.user_id, simulate=simulate)
             run = yield from self.runner.steps("advisor", merchant_id, f["order_id"], actor.user_id, action=candidate,
-                                               simulate=simulate)
+                                               investigation=inv, simulate=simulate)
             if run["status"] != "VALID":
                 return dict(action=None, ai_run=run, investigation=inv, finding_status=status,
                             message="Chưa có bản nháp AI. Kết quả rule giữ nguyên; thử lại hoặc tự viết hành động.")
             out = run["output"]
             rec, source, maker = candidate, "ai", "agent:advisor"
             info = dict(user_id="agent:advisor", name="Agent Advisor", role="agent", at=now(), requested_by=actor.user_id)
+            found = (inv or {}).get("output")
             content = dict(ai_run_id=run["run_id"], draft=dict(
                 text=out["text"], kind=out["kind"], evidence_refs=out["evidence_refs"],
                 assumptions=out.get("assumptions", []), written_by="ai",
-                suggested_cause=((inv or {}).get("output") or {}).get("root_cause_code")))
+                suggested_cause=(found or {}).get("root_cause_code"),
+                # Người duyệt đọc phần này; Advisor chỉ nhận mã và ID (runner.handoff).
+                investigation={k: found[k] for k in ("status", "confidence", "summary", "hypotheses", "next_record_to_check",
+                                                     "proposed_link", "notes")} if found else None))
         with db.transaction(self.conn):
             # Kiểm ngay lúc ghi: AI viết mất vài giây, trong lúc đó người khác có thể đã lập hành động cùng loại.
             self._no_duplicate(f, rec["action_type"])
@@ -256,6 +266,14 @@ class ApprovalService:
             raise DomainError("refund_over_limit", f"Đơn này chỉ còn hoàn được tối đa {vnd(left)}: khách đã trả {vnd(paid)}, "
                               f"đã hoàn hoặc đang chờ hoàn {vnd(done + others)}.", 422)
 
+    @staticmethod
+    def _check_outgoing(atype: str, text: str | None) -> None:
+        """Tin người dùng tự viết hoặc sửa cũng không được mang mã nội bộ ra ngoài."""
+        found = internal_codes(text or "", outgoing=True) if atype in OUTGOING_TYPES else []
+        if found:
+            raise DomainError("internal_code_in_message", f"Tin gửi đi còn mã hoặc chữ nội bộ: {', '.join(found)}. "
+                              "Xóa rồi duyệt lại.", 422)
+
     def _no_duplicate(self, f: dict, atype: str) -> None:
         dup = self._live_same_type(f["merchant_id"], f["order_id"], atype)
         if dup:
@@ -274,6 +292,8 @@ class ApprovalService:
             except DomainError as e:
                 denied = e
             else:
+                if decision == "approve":
+                    self._check_outgoing(a["action_type"], text)
                 if decision == "approve" and text is not None and text != (a.get("draft") or {}).get("text"):
                     a["draft"] = (a.get("draft") or {}) | dict(text=redact(text), edited_by=actor.user_id)
                 self._apply_decision(a, actor, lv, decision, comment)

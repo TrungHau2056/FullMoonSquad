@@ -30,6 +30,11 @@ def vnd(n) -> str:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):  # console Windows mặc định cp1252 không in được tiếng Việt
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", type=Path, default=Path(os.environ.get("DATA_DIR", DEFAULT_DATA)),
                     help="thư mục gói dữ liệu (chứa data/, reference/, practice_set/)")
