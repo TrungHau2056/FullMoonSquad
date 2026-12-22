@@ -40,7 +40,7 @@ Phần A đến D dùng shop **Organic Góc Bếp**. Phần E đến F dùng sho
 | 9 | Hỏi về một đơn | Bấm **Trợ lý AI**, hỏi "Đơn ORD-00710 thiếu bao nhiêu, vì sao?" | Chữ hiện dần. Trả lời GHN chưa trả 743.510 ₫, trễ 56 ngày |
 | 10 | Không giục đòi sớm | Hỏi "Có nên đòi GHTK đơn ORD-02186 hôm nay không?" | Trả lời chưa nên đòi, kiểm tra lại ngày 04/12/2026 |
 | 11 | AI chuẩn bị việc | Hỏi "Chuẩn bị giúp tôi việc đòi tiền đơn ORD-00710", rồi bấm **Tạo việc** | Trước khi bấm chưa có gì được lưu. Bấm xong nút đổi thành "Đã tạo việc, mở để duyệt", nhật ký có dòng mới, việc vẫn chờ duyệt |
-| 12 | Kế toán chấm AI | Vai trò kế toán, bấm **Đánh giá câu trả lời**, trả lời 4 câu hỏi | Kết quả hiện ở Hệ thống → Chất lượng AI |
+| 12 | Kế toán chấm AI | Vai trò kế toán, bấm **Đánh giá câu trả lời**, trả lời 4 câu hỏi | Kết quả hiện ở Thiết lập → Chất lượng AI |
 | 13 | AI ngừng hoạt động | Trên thanh Bản demo, tích **Giả lập AI lỗi**, mở một đơn | Nhãn xám "AI tạm ngừng" và nút **Thử lại**. Số tiền và hạn trả vẫn còn |
 
 ### D. Nhập file
@@ -69,9 +69,9 @@ Phần A đến D dùng shop **Organic Góc Bếp**. Phần E đến F dùng sho
 | 23 | Khách bị trừ tiền hai lần | Mở ORD-00373 | Hoàn khách 931,000 cần một người duyệt. Sửa sổ 922,807 cần hai người |
 | 24 | Thứ tự duyệt | Vai trò chủ shop, mở ORD-00373 khi chưa ai duyệt | Bấm được "Tạo việc, gửi kế toán"; sau đó đổi vai kế toán để đồng ý. Đổi sang "Kế toán luôn duyệt trước" trong Cài đặt thì chủ shop chỉ thấy "Chờ kế toán tạo việc" |
 | 25 | Thêm kênh bán | Kênh bán → **Thêm kênh bán** → Lazada | Có trong danh sách. Thêm lần nữa thì không được |
-| 26 | Mời nhân viên, đổi hạn mức | Vai trò chủ shop: Hệ thống → Nhân viên và phân quyền → **Mời nhân viên**, rồi **Sửa quy tắc** | Số điện thoại bị che. Hạn mức không đặt được quá 1,000,000 |
-| 27 | Nhật ký | Hệ thống → Nhật ký | Có đủ việc vừa làm: ai, lúc nào, đổi gì |
-| 28 | Rút lại đồng ý chia sẻ | Vai trò chủ shop: Hệ thống → Điều khoản và chia sẻ dữ liệu → **Rút lại đồng ý** | Ghi đã rút, có dòng trong nhật ký |
+| 26 | Mời nhân viên, đổi hạn mức | Vai trò chủ shop: Thiết lập → Nhân viên và phân quyền → **Mời nhân viên**, rồi **Sửa quy tắc** | Số điện thoại bị che. Hạn mức không đặt được quá 1,000,000 |
+| 27 | Nhật ký | Thiết lập → Nhật ký | Có đủ việc vừa làm: ai, lúc nào, đổi gì |
+| 28 | Rút lại đồng ý chia sẻ | Vai trò chủ shop: Thiết lập → Điều khoản và chia sẻ dữ liệu → **Rút lại đồng ý** | Ghi đã rút, có dòng trong nhật ký |
 
 Test thêm trên điện thoại: mục 3, 5, 9 và 14.
 

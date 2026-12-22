@@ -11,7 +11,7 @@ Trên web, vai trò kế toán, mỗi câu trả lời có nút **Đánh giá c�
 3. Chứng từ nêu ra có đủ để kết luận không?
 4. Việc đề xuất làm tiếp có hợp lý không?
 
-Đề xuất chấm ít nhất 20 câu. Câu nào trả lời "Không" thì ghi lý do. Kết quả xem ở Hệ thống → Chất lượng AI.
+Đề xuất chấm ít nhất 20 câu. Câu nào trả lời "Không" thì ghi lý do. Kết quả xem ở Thiết lập → Chất lượng AI.
 
 Các đơn nên hỏi: ORD-00047, ORD-02186, ORD-00710 (Organic Góc Bếp); ORD-00373, ORD-00985, ORD-00700 (Denim Dust Studio).
 

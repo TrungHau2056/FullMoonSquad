@@ -423,7 +423,7 @@
       async q => { await L.api(bridge.put(L.uid("own"), "/settings/approval", { single_approver_limit_vnd: int(q.get("l")), second_approver_invite_id: q.get("s") || null, approval_order: q.get("ord") })); return "Đã lưu quy tắc duyệt."; });
   };
 
-  /* ---------- Hệ thống: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
+  /* ---------- Thiết lập: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
   SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
     ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
@@ -452,7 +452,7 @@
       ${r.not_passed.length ? `<h3 class="grp">Chưa đạt</h3><div class="box">${r.not_passed.map(x => `<div class="line"><div><b>${x.subject_type === "chat" ? "Câu trả lời" : "Bản nháp"}${x.order_id ? ` về ${x.order_id}` : ""}</b><div class="sub small">Sai ${Object.keys(back).filter(k => !x[k]).map(k => back[k]).join(", ")}${x.note ? `. ${esc(x.note)}` : ""}</div></div></div>`).join("")}</div>` : ""}`;
   };
   window.settings = (kind, force) => {
-    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Hệ thống";
+    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Thiết lập";
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
     const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
