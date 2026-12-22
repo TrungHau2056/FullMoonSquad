@@ -403,7 +403,7 @@
   CMD.invite = () => form("Mời nhân viên", `<label>Họ tên<input class="in" name="n" maxlength="60" autocomplete="off"></label><label>Số điện thoại hoặc email<input class="in" name="c" maxlength="80" autocomplete="off"></label>
       <label>Vai trò<select class="in" name="r">${Object.entries(STAFF).map(([k, [t, d]]) => `<option value="${k}">${t}: ${d.toLowerCase()}</option>`).join("")}</select></label><p class="sub small">Bản demo chỉ lưu lời mời, không gửi tin nhắn.</p>`, "Lưu lời mời",
     q => (q.get("n").trim().length < 2 ? "Nhập họ tên." : !/^(\+?\d[\d ]{8,18}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(q.get("c").trim()) ? "Nhập số điện thoại hoặc email hợp lệ." : ""),
-    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); return "Đã lưu lời mời."; });
+    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); inviteLogin(q.get("n").trim(), q.get("c").trim(), q.get("r")); return "Đã lưu lời mời."; });
   CMD.limedit = () => {
     const a = data().settings.approval, alt = (S.mem[S.shop] || []).filter(m => m.role === "approver2");
     form("Quy tắc duyệt", `<label>Kế toán tự duyệt đến (VND)<input class="in num" name="l" inputmode="numeric" value="${f(a.single_approver_limit_vnd)}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Áp dụng cho yêu cầu lập sau khi lưu.</p>

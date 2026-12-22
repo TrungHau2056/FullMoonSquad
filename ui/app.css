@@ -525,3 +525,17 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 @media (max-width:1000px){.chp{grid-template-columns:minmax(0,1fr);gap:14px}}
 @media (max-width:720px){.vzs{grid-template-columns:minmax(0,1fr)} .vz:nth-child(odd){border-right:0} .vz{padding:16px 14px} .vzd{gap:16px} .donut{width:104px} .vbs li{grid-template-columns:92px minmax(0,1fr) 76px;gap:10px}
 .chr{grid-template-columns:minmax(0,1fr) auto 16px;gap:6px 10px;padding:12px 14px} .cht1{grid-column:1/-1;grid-row:2;color:var(--sub)} .on .cht1{display:none} .chp{padding:4px 14px 14px}}
+
+
+/* overview: task progress */
+.prog .pg1{--k:#00a14b} .prog .pg2{--k:#4a9fd8} .prog .pg3{--k:#e0892b} .prog .pg4{--k:#8a939c}
+.pgt{margin:2px 0 10px;color:var(--sub)} .pgt b{font-size:24px;color:var(--ink)}
+.pgb{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;background:var(--line)} .pgb i{background:var(--k)}
+.pgs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.pgs button{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff} .pgs button:hover{border-color:var(--green-d)}
+.pgs span{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--sub)} .pgs span:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--k);flex:none} .pgs b{font-size:20px}
+.pgf{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+@media (max-width:720px){.pgs{grid-template-columns:1fr 1fr}}
+
+table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a tile */
+.login .tabs{margin-bottom:18px}

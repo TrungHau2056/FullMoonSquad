@@ -108,7 +108,9 @@
       if (!a) { const c = o.id + x.action_type; n[c] = (n[c] || 0) + 1; a = extra(o, x, n[c]); S.acts[o.id + a.id] = a; }
       fill(a, x);
       if (o.state === "ok" && !o.short) o.short = "Tiền đã về đủ";
-      const was = old[o.id + a.id], saved_ = a.msg; // tin nhắn người dùng đang sửa mà bản đã lưu không đổi: giữ chữ đang sửa
+      const was = old[o.id + a.id], saved_ = a.msg;
+      for (const k of ["asg", "due", "tname", "chan"]) if (was && was[k]) a[k] = was[k]; // backend chưa lưu người làm và hạn: giữ lựa chọn trong phiên này
+      // tin nhắn người dùng đang sửa mà bản đã lưu không đổi: giữ chữ đang sửa
       if (was && was.aid === a.aid && was.st === a.st && was.draft0 === saved_ && was.msg) a.msg = was.msg;
       a.draft0 = saved_;
       const all = Math.abs(o.exp), now = x.status === "CANCELLED" && (x.cancel_reason || {}).code === "money_arrived" ? all
@@ -298,11 +300,6 @@
   };
   const logTab0 = logTab;
   window.logTab = () => logTab0() + ((store[S.shop] || {}).logMore ? '<p class="sub small">Chỉ hiện 200 sự kiện mới nhất của cửa hàng.</p>' : "");
-  const channels1 = channels;
-  window.channels = () => { // ô tổng chia cho tiền khách trả, giống từng dòng và giống backend
-    const c = Object.values(D.shops[S.shop].ch), sum = k => c.reduce((t, m) => t + (m[k] || 0), 0);
-    return sum("paid") ? channels1().replace(/(<span>Phí<\/span><b[^>]*>[^<]*<small>)[^<]*/, `$1${pct(sum("ded") / sum("paid"))}`) : channels1();
-  };
   document.addEventListener("click", e => {
     const b = e.target.closest("[data-live]"); if (!b) return;
     if (busy) return toast0("Đang xử lý, chờ một chút.");
