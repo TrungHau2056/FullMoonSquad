@@ -55,6 +55,19 @@ async function check(browser, url, width) {
     assert.equal(await p.locator(`#lane-${id} .work-card.own`).count(), 1); // the first press only asks
     await p.click("#sheet [data-rm]"); await p.waitForFunction(id => !document.querySelector(`#lane-${id} .work-card.own`), id); await idle();
   }
+  if (live) { // the chat's "mở để duyệt" link: from the same order page, again from there, and from another page
+    await p.evaluate(async () => { await API_BRIDGE.post("u-018-owner", "/demo/reset"); await LIVE.after(""); location.hash = "#/don/ORD-00047"; }); await p.click(".cb");
+    await p.fill(".cp textarea", "Tạo việc đòi J&T trả tiền đơn này"); await p.click(".cp-go");
+    await p.click(".cp-task [data-task]"); await p.waitForSelector(".cp-task [data-open]"); await idle();
+    for (const from of ["#/don/ORD-00047", "", "#/viec"]) {
+      if (from) await p.evaluate(h => { location.hash = h; }, from);
+      if (await p.locator(".cp").isHidden()) await p.click(".cb");
+      await p.evaluate(() => scrollTo(0, 0)); await p.click(".cp-task [data-open]"); await p.waitForSelector(".prop.focus");
+      assert.ok(await p.locator(".cp").isHidden());
+      if (process.env.SHOTS) await p.screenshot({path: `${process.env.SHOTS}/chatlink-${width}.png`});
+      assert.ok(await p.evaluate(() => { const b = document.querySelector(".prop.focus button.btn.p"), r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }), "approve button is in view");
+    }
+  }
   assert.deepEqual(errors, []);
   await p.close();
   console.log(`Own tasks passed: ${live ? "server" : "static"} ${width}`);
