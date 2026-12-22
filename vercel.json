@@ -7,5 +7,6 @@
       "includeFiles": "{ui/*.*,backend/app/**,data/**,dataset/**}"
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }]
+  "rewrites": [{ "source": "/(.*)", "destination": "/api/index" }],
+  "git": { "deploymentEnabled": false }
 }
