@@ -1,6 +1,6 @@
 # Sequence Diagram
 
-AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.3, 20 December 2026
+AI Merchant Revenue Assurance Agent · Full Moon Squad · V1.4, 22 December 2026
 
 These diagrams show how the user, the app, the rules, the AI, the data and the mocked systems work together. The detailed flow covers cash on delivery (COD). The same engine runs on all 2,400 orders, and the duplicate payment and order mapping cases use the same path.
 
@@ -9,6 +9,8 @@ Sources: BRD V1 (rules, API, audit events), BPMN To-Be for COD (steps), team dat
 V1.1 syncs the diagrams with the backend on branch `feat/hau-mvp` (`docs/tech/backend/api-spec.md`, `architecture.md`, `docs/tech/ai-agent-setup.md`) and the UI on branch `feat/ui-demo`. Changes from V1: sign-in and gateway checks, the two AI agents (Investigator, Advisor) and the validator, "request more information" on approval, a second approver role, the receipt entry when money arrives, journal lines for book fixes, consent purposes and the RM pull. What the code and the UI still do differently is listed in "To confirm".
 
 V1.2 follows mentor feedback V2 (19/12) and the UI built from it: data is added by API sync or by file upload with a template, column mapping and a preview; a re-run takes a date range and a scope and shows the order count first; fee changes keep history and list the orders they affect; Ask AI is a chat per order with a daily limit; the no-accountant approval rule is set in System › Staff and permissions. 
+
+V1.4 follows mentor feedback on V1.3: reading and drafting are shown as separate calls, the AI draft runs only when the accountant asks for it, "ask for more information" is in the overview, the audit step is "approval recorded", book entries are typed by a person, and consent withdrawal is drawn.
 
 V1.3: those endpoints are now built. Two differences from the plan: uploading and confirming a file use one endpoint with `confirm: false` or `true`, and a re-run answers at once because one shop takes less than a second. The connection to partners stays simulated.
 
@@ -60,38 +62,37 @@ sequenceDiagram
     UI->>API: POST /auth/login
     API-->>UI: Bearer token, role and merchant
     ACC->>UI: Open the overview
-    UI->>API: POST /reconcile/merchant
-    API->>ORC: Start run
-    ORC->>DB: Read source records and contracts
-    ORC->>RUL: Forecast, match and evaluate each order
-    RUL-->>ORC: Net, due date, exposure, root cause, priority
-    ORC->>DB: Save findings
-    ORC-->>API: Findings and measures
+    UI->>API: GET /findings
+    API->>DB: Read saved findings
     API-->>UI: Queue, customer money first
+    Note over API,DB: Findings are calculated when data is loaded or re-run (diagram 2). Reading changes nothing
 
     alt Money still inside its window
         UI-->>ACC: WAIT until the review date, no action
     else Exception
         ACC->>UI: Open the case
-        UI->>API: GET finding, POST draft
-        API->>ORC: Explain and propose
-        rect rgba(128, 90, 213, 0.14)
-            ORC->>AI: Masked evidence and rule results
-            AI-->>ORC: Explanation and draft
-            ORC->>ORC: Validator: numbers and sources
+        UI-->>ACC: Rule result, evidence and the action the rules propose
+        opt Accountant asks for a message draft
+            UI->>API: POST /findings/{id}/draft
+            API->>ORC: Explain and propose
+            rect rgba(128, 90, 213, 0.14)
+                ORC->>AI: Masked evidence and rule results
+                AI-->>ORC: Explanation and draft
+                ORC->>ORC: Validator: numbers and sources
+            end
+            ORC-->>API: Checked proposal
+            API-->>UI: Draft for review
         end
-        ORC-->>API: Checked proposal
-        API-->>UI: Proposal with evidence
         rect rgba(237, 137, 54, 0.16)
-            ACC->>UI: Approve or reject
+            ACC->>UI: Approve, reject or ask for more information
             opt Above VND 1,000,000 or changes the books
-                OWN->>UI: Second approval
+                OWN->>UI: Second approval, rejection or question
             end
         end
         ACC->>EXT: Carry out the approved action outside the app
         EXT-->>ACC: Reply or payment
         ACC->>UI: Record the outcome
-        UI->>API: POST outcome
+        UI->>API: POST /actions/{id}/outcome
         API->>RUL: Look for the money or the refund
         RUL-->>API: Confirmed
         API->>DB: Close the case
@@ -209,6 +210,8 @@ sequenceDiagram
     API->>API: Check role and merchant
     API->>DB: Read finding
     API-->>UI: Rule result and source records
+    UI-->>ACC: Rule result and the action the rules propose. No AI call yet
+    ACC->>UI: Soạn tin gợi ý (claims and partner requests)
     UI->>API: POST /findings/{id}/draft (Idempotency-Key)
     alt Case is MATCHED or WAIT, or the same action is open
         API-->>UI: 409 no_action_needed or duplicate_action
@@ -242,13 +245,17 @@ sequenceDiagram
     end
 ```
 
+Some demo orders (for example ORD-00047) already show a message when opened. It is a fixed template kept in `ui/data.js`, not a model call, although the screen labels it "Trợ lý AI soạn".
+
+If the accountant creates the task without asking for a draft, the same endpoint saves the rule's proposal (`rule_text`) and no AI is called.
+
 The UI shows the draft with an "AI soạn" label, and the journal lines (debit, credit, account, amount) as "Bút toán soạn sẵn". An AI failure never changes the status or the priority that the rules gave. An action written by hand is saved as PROPOSED and follows the same approval path.
 
 A suggested cause on a NEEDS_REVIEW case is never final. The accountant confirms the cause together with the approval in diagram 4.
 
 Ask AI (UI, mentor V2): a chat per order with two suggested questions, "Vì sao thiếu tiền?" and "Cần xem chứng từ nào?". Answers use only that order's masked records and rule results. Limit 5 questions per order per day; at the limit the UI shows the reopen time and a "Liên hệ kinh doanh" button (backend 429). When the AI is down the UI shows a grey "AI tạm ngừng" label with "Thử lại"; amounts and proposals stay. When evidence conflicts (ORD-00219) the UI labels the case "Cần kiểm tra" and lists the documents to check; VND 178,000 is counted once.
 
-Drafted messages show the recipient taken from the profile the shop allowed (partner profile, or the customer record in the sales software). The approver must tick "Đã kiểm tra người nhận". While the ORD-00373 refund waits for approval the customer message says the shop is checking the duplicate transaction; the "refunded" message is used only after approval.
+Drafted messages show the recipient taken from the profile the shop allowed (partner profile, or the customer record in the sales software). The approver must tick "Đã kiểm tra người nhận"; the button stays grey until then. While the ORD-00373 refund waits for approval the customer message says the shop is checking the duplicate transaction; the "refunded" message is used only after approval.
 
 ## 4. Approve or reject
 
@@ -269,7 +276,7 @@ sequenceDiagram
     UI->>API: POST /actions/{id}/approve (approver_id, decision, Idempotency-Key)
     API->>API: Gateway checks. Approver is not the maker (except a write-off, approved by the accountant, then the owner)
 
-    API->>AUD: Approval completed (first decision)
+    API->>AUD: Approval recorded, first decision (APPROVAL_COMPLETED)
 
     opt Asked for more information
         API->>DB: Back to PROPOSED, approvals cleared
@@ -284,7 +291,7 @@ sequenceDiagram
         end
         UI->>API: POST /actions/{id}/approve (approver_id, decision)
         API->>API: Must not be the maker or the first approver
-        API->>AUD: Approval completed (second decision)
+        API->>AUD: Approval recorded, second decision (APPROVAL_COMPLETED)
     end
 
     alt Any approver rejected
@@ -305,7 +312,7 @@ sequenceDiagram
     Note over ACC,AUD: Approval changes the status only. The app cannot move money or post to the books. An agent or the system can never approve.
 ```
 
-Approval rule (mentor V2): one approver by default. Above the limit or any book fix: accountant first, owner second. A shop with no accountant: owner first, then the person designated in Hệ thống › Nhân viên và phân quyền. A refund that succeeds is deducted once.
+Approval rule (mentor V2): one approver by default. Above the limit or any book fix: the owner and one other person, in either order (22/12). A shop can choose "accountant always approves first" at set-up: accountant first, owner second, as in mentor V2. A shop with no accountant: owner first, then the person designated in Hệ thống › Nhân viên và phân quyền. A refund that succeeds is deducted once.
 
 ## 5. Act outside the app, track and close
 
@@ -328,7 +335,8 @@ sequenceDiagram
         ACC->>EXT: Send the claim or refund outside the app
     else Book fix
         ACC->>UI: Copy the journal lines
-        ACC->>ACS: Enter the entry, get a document number
+        ACC->>ACS: Type the entry by hand, get a document number
+        Note over UI,ACS: No connection to the accounting software. The app never posts
     end
     ACC->>UI: Enter reference, amount and date
     UI->>API: POST /actions/{id}/outcome (kind executed, Idempotency-Key)
@@ -418,6 +426,14 @@ sequenceDiagram
         RM->>API: GET /financing/verified-revenue
         API->>API: Consent active for this merchant?
         API-->>RM: Verified revenue, in transit, open shortage
+        opt Owner withdraws consent later
+            OWN->>UI: Withdraw consent
+            UI->>API: POST /consent/{id}/revoke
+            API->>DB: Save consent, REVOKED
+            API->>AUD: Consent recorded (withdrawn)
+            RM->>API: GET /financing/verified-revenue
+            API-->>RM: 409 consent_missing, nothing is shared
+        end
     else No consent, revoked or expired
         RM->>API: GET /financing/verified-revenue
         API-->>RM: 409 consent_missing, nothing is shared
@@ -516,7 +532,7 @@ Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus tw
 
 | # | What differs or is assumed | Confirm with |
 |---|---|---|
-| 1 | Who gives the first approval. The accountant, in the BPMN, the UI and the code (20/12). The owner approves first only when no other accountant can; the second approver must then be someone else (`approver2`) | Hậu, An Nguyên |
+| 1 | Who gives the first approval. Since 22/12 the shop chooses at set-up; the default lets the accountant or the owner go first, which differs from the BPMN and mentor V2, so please confirm. With "accountant always approves first": The owner approves first only when no other accountant can; the second approver must then be someone else (`approver2`) | Hậu, An Nguyên |
 | 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Người duyệt thay). The code calls this role `approver2` | Hậu |
 | 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
 | 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |

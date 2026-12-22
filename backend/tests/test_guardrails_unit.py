@@ -12,7 +12,7 @@ from app.agents.specs import AGENTS
 from app.ai_gateway.gateway import AIGateway, GatewayBlocked
 from app.api.security import Sessions
 from app.approvals import consent
-from app.approvals.fsm import Actor, DomainError, after_approve, allowed_decisions, guard_decision, guard_outcome
+from app.approvals.fsm import ACCOUNTANT_FIRST, Actor, DomainError, after_approve, allowed_decisions, guard_decision, guard_outcome
 from app.audit import log as audit
 from app.validator.validator import ValidationContext, executed_claims, validate
 
@@ -161,23 +161,50 @@ def test_maker_cannot_decide_own_proposal():
     assert guard_decision(_action(), ACCT, "approve") == 1  # bản nháp của AI: kế toán duyệt lượt 1
 
 
+def test_either_signs_first_but_owner_is_always_one_of_two():
+    for order, kind in ((o, k) for o in ("o", "a") for k in ("CLAIM_CARRIER", "WRITE_OFF")):
+        a = _action(action_type=kind, required_approvals=2)
+        first, second = (OWNER, ACCT) if order == "o" else (ACCT, OWNER)
+        assert guard_decision(a, first, "approve") == 1
+        a |= dict(status="REVIEWED", approval_1=dict(user_id=first.user_id, role=first.role))
+        assert _err(lambda: guard_decision(a, first, "approve")) in ("role_forbidden", "self_approval")
+        assert guard_decision(a, second, "approve") == 2
+        if order == "o":
+            assert guard_decision(a, APPR2, "approve") == 2  # người duyệt thay ký cùng chủ shop
+        else:
+            for other in (ACCT2, APPR2):  # chưa có chủ shop thì không ai khác chốt được
+                assert _err(lambda: guard_decision(a, other, "approve")) == "role_forbidden"
+        for other in (RM, AGENT):
+            assert _err(lambda: guard_decision(a, other, "approve"))
+    assert after_approve(_action(), guard_decision(_action(), OWNER, "approve")) == "FINAL"  # khoản nhỏ: một mình chủ shop là đủ
+
+
+def test_owner_draft_can_still_be_finished():
+    a = _action(maker="o", maker_info=dict(role="owner"), required_approvals=2)
+    assert _err(lambda: guard_decision(a, OWNER, "approve")) == "self_approval"
+    assert guard_decision(a, ACCT, "approve") == 1
+    a |= dict(status="REVIEWED", approval_1=dict(user_id="a", role="accountant"))
+    assert _err(lambda: guard_decision(a, OWNER, "approve")) == "self_approval"
+    assert guard_decision(a, APPR2, "approve") == 2
+
+
 def test_accountant_approves_before_owner():
     a = _action(required_approvals=2)
-    assert _err(lambda: guard_decision(a, OWNER, "approve")) == "accountant_first"
-    assert allowed_decisions(a, OWNER) == ["reject", "request_info"]
-    assert allowed_decisions(a, ACCT) == ["approve", "reject", "request_info"]
+    assert _err(lambda: guard_decision(a, OWNER, "approve", order=ACCOUNTANT_FIRST)) == "accountant_first"
+    assert allowed_decisions(a, OWNER, order=ACCOUNTANT_FIRST) == ["reject", "request_info"]
+    assert allowed_decisions(a, ACCT, order=ACCOUNTANT_FIRST) == ["approve", "reject", "request_info"]
     # Shop không có kế toán: chủ shop ký lượt 1, lượt 2 phải là người khác.
-    assert guard_decision(a, OWNER, "approve", accountant_available=False) == 1
+    assert guard_decision(a, OWNER, "approve", accountant_available=False, order=ACCOUNTANT_FIRST) == 1
     a |= dict(status="REVIEWED", approval_1=dict(user_id="o"))
-    assert _err(lambda: guard_decision(a, OWNER, "approve", accountant_available=False)) == "self_approval"
-    assert guard_decision(a, APPR2, "approve", accountant_available=False) == 2
+    assert _err(lambda: guard_decision(a, OWNER, "approve", accountant_available=False, order=ACCOUNTANT_FIRST)) == "self_approval"
+    assert guard_decision(a, APPR2, "approve", accountant_available=False, order=ACCOUNTANT_FIRST) == 2
 
 
 def test_second_level_needs_a_third_person():
     a = _action(status="REVIEWED", maker="agent:advisor", approval_1=dict(user_id="o"), required_approvals=2)
-    assert _err(lambda: guard_decision(a, OWNER, "approve")) == "self_approval"  # người duyệt lượt 1
-    assert _err(lambda: guard_decision(a, ACCT2, "approve")) == "role_forbidden"
-    assert guard_decision(a, APPR2, "approve") == 2
+    assert _err(lambda: guard_decision(a, OWNER, "approve", order=ACCOUNTANT_FIRST)) == "self_approval"  # người duyệt lượt 1
+    assert _err(lambda: guard_decision(a, ACCT2, "approve", order=ACCOUNTANT_FIRST)) == "role_forbidden"
+    assert guard_decision(a, APPR2, "approve", order=ACCOUNTANT_FIRST) == 2
     assert after_approve(a, 2) == "FINAL"
     assert after_approve(_action(required_approvals=2), 1) == "REVIEWED"
     assert after_approve(_action(), 1) == "FINAL"
@@ -186,13 +213,13 @@ def test_second_level_needs_a_third_person():
 def test_write_off_is_signed_by_accountant_then_owner():
     for maker in ("a", "o"):  # ai lập cũng vậy: luôn đủ hai người khác nhau
         a = _action(action_type="WRITE_OFF", maker=maker, required_approvals=2)
-        assert guard_decision(a, ACCT, "approve") == 1
-        assert _err(lambda: guard_decision(a, OWNER, "approve")) == "role_forbidden"
+        assert guard_decision(a, ACCT, "approve", order=ACCOUNTANT_FIRST) == 1
+        assert _err(lambda: guard_decision(a, OWNER, "approve", order=ACCOUNTANT_FIRST)) == "role_forbidden"
         a |= dict(status="REVIEWED", approval_1=dict(user_id="a"))
-        assert guard_decision(a, OWNER, "approve") == 2
+        assert guard_decision(a, OWNER, "approve", order=ACCOUNTANT_FIRST) == 2
         for other in (ACCT, ACCT2, APPR2, RM):
-            assert _err(lambda: guard_decision(a, other, "approve")) == "role_forbidden"
-        assert _err(lambda: guard_decision(a, AGENT, "approve")) == "agent_cannot_approve"
+            assert _err(lambda: guard_decision(a, other, "approve", order=ACCOUNTANT_FIRST)) == "role_forbidden"
+        assert _err(lambda: guard_decision(a, AGENT, "approve", order=ACCOUNTANT_FIRST)) == "agent_cannot_approve"
 
 
 def test_rm_and_agent_can_never_approve():

@@ -69,32 +69,27 @@
   function fill(a, x) {
     const last = x.info_requests.at(-1), out = x.outcome || {};
     const signed = [x.approval_1, x.approval_2].filter(Boolean).map(s => ROLE[s.role]);
-    Object.assign(a, { aid: x.action_id, ai: x.source === "ai", amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: signed });
-    // Lời giải thích của AI là cho người trong shop: không bao giờ đưa vào ô tin gửi đi.
-    const inner = x.source === "ai" && x.draft && x.draft.kind !== "claim_draft" && !x.draft.edited_by;
-    a.expl = inner ? money(x.draft.text) : "";
-    if (inner) a.msg = "";
-    else if (x.draft && x.draft.text && ["claim", "refund"].includes(a.kind)) a.msg = money(x.draft.text);
-    a.inv = x.draft && x.draft.investigation;
+    Object.assign(a, { aid: x.action_id, ai: (x.draft || {}).written_by === "ai", amt: x.amount_vnd, two: x.required_approvals > 1, got: x.recovered_vnd, by: signed });
+    const w = x.draft || {}; // bỏ lời nhắn điền sẵn lúc tạo việc ở bản cũ, và lời giải thích cho chủ shop: không phải tin gửi đi
+    if (w.text && hasMsg(a) && w.kind !== "owner_explanation" && (w.written_by !== "rule" || w.edited_by)) a.msg = money(w.text);
     if (last) { a.ques = last.comment; a.ans = x.approval_1 ? x.approval_1.comment : ""; }
     if (x.outcome) Object.assign(a, { sent: out.amount_vnd || x.amount_vnd, ref: out.external_ref, rem: day(out.remind_on) });
     if (x.rejection) Object.assign(a, { rejBy: ROLE[x.rejection.role], why2: x.rejection.comment });
     const said = x.replies.map(r => r.reply), quiet = said.length - 1 - said.findLastIndex(r => r !== "pending");
     a.esc = Math.min(quiet, 3);
-    a.third = x.status === "REVIEWED" && signed.includes("own"); // chủ shop đã ký lượt 1: lượt 2 phải là người khác
+    a.mk = /-owner$/.test(x.maker) ? "own" : /-acct$/.test(x.maker) ? "acc" : ""; // người lập tay không tự duyệt việc của mình
     const sent = a.kind === "claim" ? "track" : a.kind === "refund" ? "wait" : "closed";
     a.st = { PROPOSED: last ? "back" : "p1", REVIEWED: "p2", APPROVED: "ok", REJECTED: "rej", CANCELLED: "cancel",
              COMPLETED_EXTERNALLY: sent, PARTLY_RECOVERED: "part", CLOSED: "closed" }[x.status];
     if (["track", "part"].includes(a.st) && said.at(-1) === "refused") a.st = "no";
-    if (a.msg2 && ["ok", "wait", "closed"].includes(a.st)) a.msg = a.msg2;
   }
 
   function extra(o, x, i) { // đề xuất không có sẵn trong danh sách của UI
     const base = { oid: o.id, amt: x.amount_vnd, to: "Sổ kế toán", note: "", msg: "", type: x.action_type };
-    if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "áp dụng cho mọi bút toán ghi vào sổ kế toán",
-      name: `Ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
+    if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "áp dụng cho mọi việc liên quan đến sổ kế toán",
+      name: `Nhờ kế toán ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
       entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, x.amount_vnd], ["Có", "131", "Phải thu khách hàng", o.id, x.amount_vnd]] };
-    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi lần sửa sổ kế toán" };
+    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi việc liên quan đến sổ kế toán" };
     return { ...bridge.toAct(x, 0, o.p, o.shop), oid: o.id, id: "B" + i };
   }
 
@@ -104,7 +99,7 @@
     S.acts = Object.fromEntries(Object.entries(old).filter(([, a]) => !ids.has(a.oid)));
     for (const o of D.orders) if (ids.has(o.id)) {
       delete S.rec[o.id];
-      for (const a of o.acts || []) { const k = o.id + a.id, was = old[k] || {}; S.acts[k] = { ...a, oid: o.id, st: "p1", by: [], early: was.early, ...(was.msg && !was.aid ? { msg: was.msg } : {}) }; }
+      for (const a of o.acts || []) { const k = o.id + a.id, was = old[k] || {}; S.acts[k] = { ...a, tpl: a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: [], early: was.early }; }
     }
     const back = {}, n = {};
     for (const x of [...actions].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
@@ -152,7 +147,8 @@
         else if (p.source === "ai") row("Soạn đề xuất", name, oid, "Chứng từ và kết quả đối soát của đơn");
         else if (p.source === "manual") row("Lập đề xuất", name, oid);
       } else if (e.event_type === "ACTION_STATUS_CHANGED") {
-        if (p.event === "draft" && a && a.rcpt) row("Soạn bút toán ghi sổ", name, oid, "Báo Có ngân hàng");
+        if (p.event === "message") row("Soạn tin nhắn", name, oid);
+        else if (p.event === "draft" && a && a.rcpt) row("Gợi ý bút toán ghi sổ", name, oid, "Báo Có ngân hàng");
         else if (p.after === "CANCELLED") row("Hủy yêu cầu", `${name}, không cần làm nữa`, oid, "Đối soát lại trước khi thực hiện");
         else if (p.event === "executed") row(a && a.kind === "refund" ? "Đã hoàn tiền" : a && a.kind === "claim" ? "Đã gửi" : "Đã ghi sổ", `${name}${a && a.ref ? `, mã ${a.ref}` : ""}`, oid);
         else if (p.event === "partner_reply") row("Đã ghi phản hồi của đối tác", name, oid);
@@ -171,7 +167,7 @@
       else if (e.event_type === "FEE_SCHEDULE_CONFIRMED") row("Xác nhận biểu phí đối tác", p.fee_version_ids.length ? `${p.fee_version_ids.length} mức mới` : "", "", "Đối chiếu với hợp đồng");
       else if (e.event_type === "FEE_VERSION_VOIDED") row("Hủy mức biểu phí", `${NAME[p.provider] || p.provider}: ${p.before}, từ ${day(p.effective_from)}. Lý do: ${p.reason}`);
       else if (e.event_type === "RUN_FINISHED") row(p.trigger ? "Đối soát tự động" : "Đối soát lại", `${p.orders_processed} đơn, bỏ qua ${p.orders_skipped} đơn đã khớp, ${p.orders_changed} đơn đổi kết quả, ${p.need_action} đơn cần xử lý`, "", `${day(p.date_from)} đến ${day(p.date_to)}${p.trigger ? ", sau khi nhập file" : ""}`);
-      else if (e.event_type === "APPROVAL_SETTING_CHANGED") { const c = p.changes || {}, l = c.single_approver_limit_vnd; row("Đổi quy tắc duyệt", [l && `hạn mức ${f(l.before)} → ${f(l.after)} VND`, c.second_approver_invite_id && `người duyệt thay: ${p.second_approver_name || "bỏ chỉ định"}`].filter(Boolean).join(", "), "", "Quy tắc duyệt của cửa hàng"); }
+      else if (e.event_type === "APPROVAL_SETTING_CHANGED") { const c = p.changes || {}, l = c.single_approver_limit_vnd; row("Đổi quy tắc duyệt", [l && `hạn mức ${f(l.before)} → ${f(l.after)} VND`, c.approval_order && `thứ tự duyệt: ${ORD[c.approval_order.after][0].toLowerCase()}`, c.second_approver_invite_id && `người duyệt thay: ${p.second_approver_name || "bỏ chỉ định"}`].filter(Boolean).join(", "), "", "Quy tắc duyệt của cửa hàng"); }
       else if (e.event_type === "CHANNEL_ADDED") row("Thêm kênh bán", CH[p.channel] || NAME[p.channel] || p.channel);
       else if (e.event_type === "STAFF_INVITED") row("Mời nhân viên", `${p.name}, ${{ accountant: "Kế toán", approver2: "Người duyệt thay", viewer: "Người xem" }[p.role]}`);
       else if (e.event_type === "SETUP_COMPLETED") row("Hoàn thành thiết lập", "");
@@ -237,17 +233,17 @@
   const direct = (name, make) => { const fn = DO[name]; DO[name] = (a, o) => { if (busy) return toast0("Đang xử lý, chờ một chút."); const send = make(a, o); if (send) commit(() => { fn(a, o); }, send); else fn(a, o); }; };
 
   const role = () => (S.role === "own" ? "own" : "acc");
-  /* Việc rule đề xuất chỉ được lưu khi kế toán quyết định lần đầu. */
+  /* Việc rule đề xuất chỉ được lưu khi có người quyết định lần đầu. */
   async function saved(a, o, text) {
     if (a.aid) return a.aid;
-    return (await api(bridge.post(uid("acc"), `/findings/${o.id}/draft`, { action_type: a.type, rule_text: text || "" }))).action.action_id;
+    return (await api(bridge.post(uid(role()), `/findings/${o.id}/draft`, { action_type: a.type, rule_text: text || "" }))).action.action_id;
   }
   const decide = async (id, who, decision, more) => api(bridge.post(uid(who), `/actions/${id}/approve`, { approver_id: uid(who), decision, ...more }));
   const outcome = (a, body) => api(bridge.post(uid(role()), `/actions/${a.aid}/outcome`, body));
   const receipt = (a, o, n) => api(bridge.post(uid(role()), "/demo/receipts", { order_id: o.id, kind: PROOF[a.type] || "bank_credit", amount_vnd: n }));
 
   dialog("yes", (a, o) => {
-    const text = a.msg, who = role(), first = a.early && (!a.two || who === "own");
+    const text = a.msg, who = role(), first = a.early && (!a.two || a.by.length > 0);
     return async () => {
       const id = await saved(a, o, text);
       if (first) await receipt(a, o, a.amt);
@@ -257,14 +253,24 @@
     };
   });
   dialog("no", (a, o) => { const who = role(), text = a.msg; return async d => { await decide(await saved(a, o, text), who, "reject", { comment: d.get("w").trim() }); }; });
-  dialog("ask", a => async d => { await decide(a.aid, "own", "request_info", { comment: d.get("w").trim() }); });
+  dialog("ask", (a, o) => async d => { await decide(await saved(a, o, a.msg), "own", "request_info", { comment: d.get("w").trim() }); });
   direct("reply", a => { const w = document.querySelector(`[data-ans="${a.oid + a.id}"]`).value.trim(); return w ? async () => { await decide(a.aid, "acc", "approve", { comment: w }); } : null; });
-  dialog("did", a => async d => { await outcome(a, { kind: "executed", external_ref: d.get("r").trim(), amount_vnd: int(d.get("m")), ...(d.get("d") ? { remind_on: d.get("d") } : {}) }); });
+  const keep = async (a, text) => { if (text.trim() && text !== a.draft0) await api(bridge.post(uid(role()), `/actions/${a.aid}/message`, { text })); }; // lưu tin đúng như người làm đã gửi
+  dialog("did", a => async d => { if (hasMsg(a)) await keep(a, a.msg); await outcome(a, { kind: "executed", external_ref: d.get("r").trim(), amount_vnd: int(d.get("m")), ...(d.get("d") ? { remind_on: d.get("d") } : {}) }); });
   direct("full", (a, o) => { const n = a.amt - (a.got || 0); return async () => { await receipt(a, o, n); }; });
   dialog("half", (a, o) => async d => { await receipt(a, o, int(d.get("m"))); });
   direct("deny", a => async () => { await outcome(a, { kind: "partner_reply", reply: "refused", note: "Đối tác từ chối" }); });
   direct("mute", a => async () => { await outcome(a, { kind: "partner_reply", reply: "pending", note: "Quá hạn phản hồi" }); });
   direct("loss", a => async () => { await outcome(a, { kind: "write_off", note: "Không thu hồi được phần còn lại" }); });
+
+  const sample0 = DO.draft;
+  DO.draft = (a, o) => {
+    if (!byAI(a) || a.msg.trim()) return sample0(a, o);
+    if (busy) return toast0("Đang xử lý, chờ một chút.");
+    const b = document.querySelector(`[data-act="draft"][data-k="${a.oid + a.id}"]`);
+    b.disabled = true; b.innerHTML = '<span class="spin g"></span>Đang soạn tin, khoảng nửa phút';
+    commit(() => {}, async () => { await api(bridge.post(uid(role()), `/actions/${a.aid}/message`, {})); return "Đã soạn mẫu. Đọc lại và sửa trước khi gửi."; });
+  };
 
   /* ---------- đặt lại ---------- */
   const reset0 = CMD.reset;
@@ -281,15 +287,8 @@
   /* ---------- phần thêm vào màn hình ---------- */
   const prop0 = prop;
   window.prop = a => {
-    const k = a.oid + a.id, r = S.role;
-    let h;
-    if (a.third) { S.role = "rm"; try { h = prop0(a).replaceAll("Chờ chủ shop duyệt", "Chờ người duyệt thay duyệt lần 2"); } finally { S.role = r; } }
-    else h = prop0(a);
-    if (a.expl) h = h.replace(/<\/details><\/article>$/, () => `<p class="note"><b>AI giải thích (nội bộ, không gửi đi):</b> ${esc(a.expl).replace(/\n+/g, "<br>")}</p></details></article>`);
-    if (a.inv) h = h.replace(/<\/details><\/article>$/, () => `<p class="note"><b>AI điều tra gợi ý, cần người xác nhận:</b> ${esc(a.inv.summary)} <b>Cần kiểm tiếp:</b> ${esc(a.inv.next_record_to_check)}</p></details></article>`);
-    if (a.aid && a.ai) h = h.replace(/<\/details><\/article>$/, `${rateBar("draft", a.aid)}</details></article>`);
-    if (a.st === "p1" && S.role === "acc" && !a.aid && !a.msg && ["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST"].includes(a.type) && !S.aiDown)
-      h = h.replace('<div class="acts">', `<div class="acts"><button class="btn sm" data-live="draft" data-k="${k}">${ic("spark", 16, 2)}Soạn tin gợi ý</button>`);
+    let h = prop0(a);
+    if (a.aid && a.ai && a.msg) h = h.replace(/<\/article>$/, `${rateBar("draft", a.aid)}</article>`);
     return h;
   };
   const home1 = home;
@@ -303,18 +302,10 @@
     const h = detail0(id), o = byId(id), A = o && o.state === "ok" && o.shop === S.shop && !noData(o) ? actsOf(o) : [];
     if (!A.length) return h;
     const open = A.some(a => !["rej", "cancel", "closed"].includes(a.st));
-    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}${taskPanel(A)}`;
+    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}<section class="card"><h2>Việc cần làm</h2>${A.map(prop).join("")}</section>`;
   };
   const logTab0 = logTab;
   window.logTab = () => logTab0() + ((store[S.shop] || {}).logMore ? '<p class="sub small">Chỉ hiện 200 sự kiện mới nhất của cửa hàng.</p>' : "");
-  document.addEventListener("click", e => {
-    const b = e.target.closest("[data-live]"); if (!b) return;
-    if (busy) return toast0("Đang xử lý, chờ một chút.");
-    const a = S.acts[b.dataset.k], o = byId(a.oid);
-    b.disabled = true; b.innerHTML = '<span class="spin g"></span>Đang soạn tin, khoảng nửa phút';
-    commit(() => {}, async () => { await api(bridge.post(uid("acc"), `/findings/${o.id}/draft`, { action_type: a.type })); return "Đã soạn tin. Kiểm tra trước khi duyệt."; });
-  });
-
 
   const setShop0 = setShop;
   window.setShop = v => { if (busy) return toast0("Đang xử lý, chờ một chút."); setShop0(v); apply(v); render(true); refresh(); };

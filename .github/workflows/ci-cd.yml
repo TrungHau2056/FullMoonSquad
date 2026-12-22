@@ -82,6 +82,10 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node tests/owner-flow.cjs
         if: ${{ !cancelled() }}
+      - run: node tests/approval-order.cjs
+        if: ${{ !cancelled() }}
+      - run: node tests/message-step.cjs
+        if: ${{ !cancelled() }}
       - name: Log server khi lỗi
         if: failure()
         run: cat "$RUNNER_TEMP/server.log"

@@ -25,7 +25,10 @@ Vì sao Evaluate có AI: một số ca có hai cách giải thích (ví dụ mã
 Pha 1, lúc nạp dữ liệu (không AI):
   ingest (che PII, bỏ dòng trùng) → Forecast → Evaluate → Analyze → lưu finding + chỉ số → audit FINDING_GENERATED
 
-Pha 2, khi người dùng mở một ca và bấm "Soạn đề xuất" (POST /api/v1/findings/{id}/draft):
+Trên giao diện, tạo việc là một bước riêng và không gọi AI. Khi việc đã tạo, người làm bấm "Soạn văn bản mẫu"
+(POST /api/v1/actions/{id}/message) thì Advisor mới viết tin gửi đối tác. Tin cho khách và cửa hàng dùng mẫu có sẵn.
+
+Pha 2, khi gọi thẳng API soạn đề xuất (POST /api/v1/findings/{id}/draft):
   rule: recommended_actions(finding) → chọn hành động ứng viên
   nếu finding NEEDS_REVIEW hoặc needs_ai → Investigator (gợi ý nguyên nhân)
   Advisor (viết bản nháp cho hành động ứng viên, nhận mã và ID từ Investigator, không nhận câu văn)

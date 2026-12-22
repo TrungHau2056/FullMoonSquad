@@ -40,6 +40,7 @@
     if (!d || !d.settings) return;
     const { settings, sources } = d;
     S.lim[shop] = settings.approval.single_approver_limit_vnd;
+    S.ord[shop] = settings.approval.approval_order;
     S.mem[shop] = settings.staff;
     S.newch[shop] = settings.channels.map(c => ({ c: CHANNEL[c.channel] || c.channel, s: FEED[c.data_source] }));
     const ok = settings.setup && settings.setup.fee_confirmed_at;
@@ -77,13 +78,7 @@
   const post = (path, body) => L.api(bridge.post(me(), path, body));
 
   /* ---------- thiết lập lần đầu: hồ sơ, nhập dữ liệu, đối soát ---------- */
-  const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary><ul>
-      <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
-      <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
-      <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
-      <li>Khi đồng ý điều khoản, VPBank nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
-      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop liên hệ VPBank để rút lại. Rút lại không làm mất kết quả đối soát.</li>
-      <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul></details>`;
+  const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary>${FMSOnboarding.TERMS}</details>`;
   const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
   const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];
   const FILES = `CSV hoặc Excel (.xlsx), tối đa ${MAX_MB} MB`;
@@ -104,6 +99,7 @@
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
       : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
+        ${ordSetup()}
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
@@ -126,6 +122,9 @@
       const gone = data().settings.sources.filter(s => s.status === "DISCONNECTED");
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
+      const a = data().settings.approval, pick = S.pick[shop];
+      if (pick && pick !== a.approval_order) await L.api(bridge.put(u, "/settings/approval", { single_approver_limit_vnd: a.single_approver_limit_vnd, second_approver_invite_id: a.second_approver_invite_id, approval_order: pick }));
+      delete S.pick[shop];
       await L.api(bridge.put(u, "/settings/setup"));
       if (!S.fin[shop]) await L.api(bridge.post(u, "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); // đã đồng ý điều khoản lúc đăng ký
       S.ready = true; S.step = 0; S.ckshut[shop] = false;
@@ -141,7 +140,7 @@
     const u = used(), n = u.filter(k => S.on[k] && how(k)).length;
     const list = [["src", "Kết nối nguồn dữ liệu thật", `Đã kết nối ${n}/${u.length} nguồn, còn lại dùng dữ liệu mẫu.`, n === u.length, "Kết nối dữ liệu"],
       ["fee", "Kiểm tra biểu phí đối tác", "Đối chiếu với hợp đồng.", !!S.feeok[S.shop], "Xem biểu phí"],
-      ["mem", "Mời nhân viên", "Kế toán duyệt trước. Chủ shop duyệt thêm khi cần hai người.", (S.mem[S.shop] || []).length > 0, "Mời nhân viên"]];
+      ["mem", "Mời nhân viên", "Khoản lớn, sửa sổ, ghi lỗ cần hai người duyệt.", (S.mem[S.shop] || []).length > 0, "Mời nhân viên"]];
     const done = list.filter(x => x[3]).length; if (done === list.length) return "";
     const cur = list.find(x => x[0] === S.ck && !x[3]) || list.find(x => !x[3]), shut = !S.ckshut[S.shop];
     return `<section class="card ck"><button class="ckh" data-do="ckfold" aria-expanded="${!shut}"><span><b>Hoàn thiện cài đặt shop</b><small>Đã xong ${done}/${list.length}</small></span>${ic(shut ? "go" : "back", 18)}</button>
@@ -403,27 +402,27 @@
   CMD.invite = () => form("Mời nhân viên", `<label>Họ tên<input class="in" name="n" maxlength="60" autocomplete="off"></label><label>Số điện thoại hoặc email<input class="in" name="c" maxlength="80" autocomplete="off"></label>
       <label>Vai trò<select class="in" name="r">${Object.entries(STAFF).map(([k, [t, d]]) => `<option value="${k}">${t}: ${d.toLowerCase()}</option>`).join("")}</select></label><p class="sub small">Bản demo chỉ lưu lời mời, không gửi tin nhắn.</p>`, "Lưu lời mời",
     q => (q.get("n").trim().length < 2 ? "Nhập họ tên." : !/^(\+?\d[\d ]{8,18}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(q.get("c").trim()) ? "Nhập số điện thoại hoặc email hợp lệ." : ""),
-    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); inviteLogin(q.get("n").trim(), q.get("c").trim(), q.get("r")); return "Đã lưu lời mời."; });
+    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); return "Đã lưu lời mời."; });
   CMD.limedit = () => {
     const a = data().settings.approval, alt = (S.mem[S.shop] || []).filter(m => m.role === "approver2");
-    form("Quy tắc duyệt", `<label>Kế toán tự duyệt đến (VND)<input class="in num" name="l" inputmode="numeric" value="${f(a.single_approver_limit_vnd)}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Áp dụng cho yêu cầu lập sau khi lưu.</p>
+    form("Quy tắc duyệt", `<fieldset class="pick"><legend>Ai được duyệt việc?</legend><div class="box">${ordPick(a.approval_order, false, true)}</div></fieldset><label>Một người duyệt đến (VND)<input class="in num" name="l" inputmode="numeric" value="${f(a.single_approver_limit_vnd)}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Áp dụng cho yêu cầu lập sau khi lưu.</p>
       <label>Người duyệt thay khi không có kế toán<select class="in" name="s"><option value="">Chưa chỉ định</option>${alt.map(m => `<option value="${m.invitation_id}" ${m.invitation_id === a.second_approver_invite_id ? "selected" : ""}>${esc(m.display_name)}</option>`).join("")}</select></label>${alt.length ? "" : '<p class="sub small">Mời một nhân viên với vai trò người duyệt thay để chỉ định.</p>'}`, "Lưu",
       q => { const n = int(q.get("l")); return !n || n > MAX ? `Hạn mức từ 1 đến ${f(MAX)} VND.` : ""; },
-      async q => { await L.api(bridge.put(L.uid("own"), "/settings/approval", { single_approver_limit_vnd: int(q.get("l")), second_approver_invite_id: q.get("s") || null })); return "Đã lưu quy tắc duyệt."; });
+      async q => { await L.api(bridge.put(L.uid("own"), "/settings/approval", { single_approver_limit_vnd: int(q.get("l")), second_approver_invite_id: q.get("s") || null, approval_order: q.get("ord") })); return "Đã lưu quy tắc duyệt."; });
   };
 
   /* ---------- Hệ thống: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
   SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
     ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
-    const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit());
+    const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit()), both = free() ? "Cả hai, ai duyệt trước cũng được" : "Kế toán trước, chủ shop sau";
     const person_ = (ini, name, chip_, note) => `<div class="line"><i class="av">${esc(ini)}</i><div><b>${esc(name)}</b>${chip_}<div class="sub small">${esc(note)}</div></div></div>`;
     return `${head("Nhân viên", "", mine_ ? '<button class="btn sm" data-do="invite">Mời nhân viên</button>' : "")}${ro(mine_)}
       <div class="box">${person_(WHO.own.ini, WHO.own.name, "", "Chủ shop. Toàn quyền")}${person_(WHO.acc.ini, WHO.acc.name, "", "Kế toán. Lập yêu cầu, duyệt trong hạn mức")}
       ${staff.map(m => person_(m.display_name.split(" ").slice(-2).map(x => x[0]).join("").toUpperCase(), m.display_name, ' <span class="chip o">Chờ chấp nhận</span>', `${STAFF[m.role][0]}. ${STAFF[m.role][1]}. ${m.contact_masked}`)).join("")}</div>
       <div class="rhd"><h3 class="grp">Ai duyệt khoản nào</h3>${mine_ ? '<button class="link" data-do="limedit">Sửa quy tắc</button>' : ""}</div>
       <table class="rul"><thead><tr><th>Yêu cầu</th><th>Người duyệt</th></tr></thead><tbody>
-      <tr><td>Đến ${lim} VND</td><td>Kế toán</td></tr><tr><td>Trên ${lim} VND</td><td>Kế toán trước, chủ shop sau</td></tr><tr><td>Sửa sổ kế toán, ghi lỗ</td><td>Kế toán trước, chủ shop sau</td></tr>
+      <tr><td>Đến ${lim} VND</td><td>${free() ? "Kế toán hoặc chủ shop" : "Kế toán"}</td></tr><tr><td>Trên ${lim} VND</td><td>${both}</td></tr><tr><td>Sửa sổ kế toán, ghi lỗ</td><td>${both}</td></tr>
       <tr><td>Shop không có kế toán</td><td>Chủ shop trước, ${alt ? `<b>${esc(alt.display_name)}</b> sau` : "người duyệt thay sau. Chưa chỉ định"}</td></tr></tbody></table>`;
   };
   const termsTab = mine_ => {
@@ -445,15 +444,14 @@
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
     const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
-    return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}
-      ${acc ? '<h3 class="grp">Khác</h3><button class="out" data-do="logout">Đăng xuất</button>' : ""}</nav><section class="card stab">${body}</section></div>`;
+    return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
   };
 
   /* ---------- tài khoản: bản demo chưa có đăng nhập thật, nên không báo là đã làm ---------- */
   const soon = html => html.replace("</header>", '</header><p class="note">Bản demo chưa có đăng nhập và gửi tin thật. Các mục dưới đây để xem trước, chưa thay đổi được.</p>');
   const securityTab0 = securityTab, notiTab0 = notiTab, later = what => () => toast(`Bản demo chưa hỗ trợ ${what}.`);
   window.securityTab = () => soon(securityTab0()); window.notiTab = () => soon(notiTab0());
-  Object.assign(CMD, { mfa: later("xác thực 2 bước"), devout: later("đăng xuất thiết bị"), devall: later("đăng xuất thiết bị"), pwd: later("đổi mật khẩu"), noti: later("gửi thông báo") });
+  Object.assign(CMD, { mfa: later("xác thực 2 bước"), devout: later("đăng xuất thiết bị"), devall: later("đăng xuất thiết bị"), noti: later("gửi thông báo") });
 
   /* ---------- 👍/👎 dưới câu trả lời và bản nháp của AI. 👎 mở hộp nhỏ hỏi sai ở đâu ---------- */
   const THUMB = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"${d ? ' style="transform:scaleY(-1)"' : ""}><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3zm0 0 4-8a2.5 2.5 0 0 1 2.5 2.5V9h5.6a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 17.7 21H7"/></svg>`;

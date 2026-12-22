@@ -29,7 +29,7 @@ class ReviewService:
                 ok = bool(s and s.get("answer"))
             else:
                 s = repo.action(self.conn, merchant_id, subject_id)
-                ok = bool(s and s["source"] == "ai")
+                ok = bool(s and (s["source"] == "ai" or (s.get("draft") or {}).get("written_by") == "ai"))
             if not ok:
                 raise DomainError("not_found", "Không có câu trả lời hoặc bản nháp AI này.", 404)
             old = next((r for r in repo.shop_rows(self.conn, "ai_reviews", merchant_id)

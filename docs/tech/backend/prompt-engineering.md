@@ -281,9 +281,9 @@ Prompt chỉ là lớp nhắc. Mỗi loại thông tin đều có code chặn, n
 |---|---|---|---|
 | Tên, số điện thoại, địa chỉ, số tài khoản người mua | Token hóa lúc nạp, cột không có trong allowlist, quét lại cả prompt; có là không gửi | `no_pii` chặn | `redact` che số điện thoại, email và giá trị đã biết |
 | Dữ liệu shop khác | Mỗi lần gọi một merchant (`cross_merchant`) | `records_belong_to_merchant` chặn | Quyền theo merchant của phiên |
-| Mã nội bộ | Không gửi mã đề xuất `ACT` và mã `SHP` riêng cho Advisor | `no_internal_codes` chặn | `internal_code_in_message` (422), không duyệt được |
+| Mã nội bộ | Không gửi mã đề xuất `ACT` và mã `SHP` riêng cho Advisor | `no_internal_codes` chặn | `internal_code_in_message` (422), không duyệt và không lưu được |
 | Chữ tự do trong ticket, sao kê | Advisor không nhận; Investigator nhận trong khối bọc và chỉ chuyển mã, ID sang Advisor | Validator | – |
-| Lời giải thích nội bộ của AI | – | Chỉ `claim_draft` mới vào ô tin gửi đi; `owner_explanation` hiện ở phần ghi chú nội bộ | – |
+| Lời giải thích nội bộ của AI | – | Chỉ `claim_draft` mới vào ô tin gửi đi; `owner_explanation` không bao giờ vào ô tin này | – |
 
 **Mã nào được xuất hiện ở đâu:**
 

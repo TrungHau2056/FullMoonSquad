@@ -227,7 +227,6 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     for (const x of ["app.js", "live.js", "shop.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
-    if (location.hash === "#/dang-nhap" && !FMSOnboarding.getProfile()) return start();
-    FMSOnboarding.mount({onComplete: start, onLogin() { location.hash = "#/dang-nhap"; start(); }});
+    FMSOnboarding.mount({onComplete: start});
   });
 })();

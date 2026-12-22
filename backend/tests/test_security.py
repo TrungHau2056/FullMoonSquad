@@ -61,8 +61,28 @@ def test_maker_cannot_approve_own_manual_action(client, login):
     assert _decide(client, owner, a["action_id"], "u-015-owner").json()["status"] == "REVIEWED"
 
 
+def test_owner_signs_first_by_default_and_choice_is_saved(client, login):
+    acct, owner, appr2 = login("u-011-acct"), login("u-011-owner"), login("u-011-appr2")
+    get = lambda: client.get("/api/v1/settings", headers=acct).json()["approval"]["approval_order"]  # noqa: E731
+    assert get() == "any"
+    aid = _draft(client, acct, "ORD-00373", action_type="LEDGER_FIX").json()["action"]["action_id"]
+    assert "approve" in client.get(f"/api/v1/actions/{aid}", headers=owner).json()["allowed_decisions"]
+    assert _decide(client, owner, aid, "u-011-owner").json()["status"] == "REVIEWED"
+    assert _decide(client, owner, aid, "u-011-owner").status_code == 403  # một người không ký cả hai lượt
+    assert _decide(client, acct, aid, "u-011-acct").json()["status"] == "APPROVED"
+    put = lambda who, **x: client.put("/api/v1/settings/approval", headers=who, json=dict(single_approver_limit_vnd=1_000_000) | x)  # noqa: E731
+    assert put(acct, approval_order="accountant_first").status_code == 403
+    assert put(owner, approval_order="khac").status_code == 422
+    assert put(owner, approval_order="accountant_first").status_code == 200 and get() == "accountant_first"
+    assert put(owner).status_code == 200 and get() == "accountant_first"  # không gửi thì giữ nguyên
+    client.post("/api/v1/demo/reset", headers=owner)
+    assert get() == "any"
+
+
 def test_two_approvers_for_ledger_fix(client, login):
     acct, owner, appr2 = login("u-011-acct"), login("u-011-owner"), login("u-011-appr2")
+    first = dict(single_approver_limit_vnd=1_000_000, approval_order="accountant_first")
+    assert client.put("/api/v1/settings/approval", headers=owner, json=first).status_code == 200
     r = _draft(client, acct, "ORD-00373", action_type="LEDGER_FIX")
     assert r.status_code == 201, r.text
     aid = r.json()["action"]["action_id"]
@@ -78,6 +98,7 @@ def test_two_approvers_for_ledger_fix(client, login):
     assert r.status_code == 403 and r.json()["code"] == "role_forbidden"  # kế toán không ký lượt 2
     r = _decide(client, appr2, aid, "u-011-appr2")
     assert r.json()["status"] == "APPROVED" and r.json()["approval_2"]["user_id"] == "u-011-appr2"
+    client.put("/api/v1/settings/approval", headers=owner, json=first | dict(approval_order="any"))
 
 
 def test_over_one_million_needs_two(client, login):

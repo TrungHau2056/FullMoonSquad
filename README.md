@@ -80,7 +80,7 @@ Mở `http://127.0.0.1:8000/` để vào giao diện, `http://127.0.0.1:8000/api
 **Kiểm thử và tái hiện bốn tình huống:**
 
 ```powershell
-cd backend; ..\.venv\Scripts\python.exe -m pytest -q      # 429 passed, 11 skipped (phần Postgres cần TEST_DATABASE_URL)
+cd backend; ..\.venv\Scripts\python.exe -m pytest -q      # 464 passed, 11 skipped (phần Postgres cần TEST_DATABASE_URL)
 cd ..
 .venv\Scripts\python.exe scripts\doi_soat_dataset.py       # số liệu 2.400 đơn, tập luyện tập 50 đơn, bốn ca
 .venv\Scripts\python.exe scripts\chay_4_ca.py --ai mock --data official   # bốn tình huống đầy đủ, ghi reports\bon-ca-demo-dataset.md
@@ -150,7 +150,7 @@ Mọi kết quả dưới đây sinh ra từ luồng phần mềm trên dataset 
 
 ### 6.2. Hai góc nhìn merchant và khuyến nghị kênh
 
-Mở giao diện, đăng nhập `u-018-owner` hoặc `u-011-owner`, vào **Tổng quan → Khuyến nghị kênh**. Hoặc `POST /api/v1/channels/recommend`.
+Mở giao diện, trên thanh Bản demo chọn shop Organic Góc Bếp (MCH-018) hoặc Denim Dust Studio (MCH-011), vào **Kênh bán → Đề xuất theo kênh**. Hoặc `POST /api/v1/channels/recommend`.
 
 | Merchant | Trạng thái đơn | Tiền | Khuyến nghị kênh |
 | --- | --- | --- | --- |

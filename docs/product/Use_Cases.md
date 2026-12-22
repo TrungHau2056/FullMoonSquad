@@ -83,7 +83,7 @@ US-01 to US-07 keep the numbers and meaning used in BRD V1. US-08 to US-10 are a
 - **AC-07.5** Given all approvals are in, then the app checks the case again. If the money has arrived, the action is CANCELLED and not APPROVED.
 - **AC-07.6** Given any decision, then the history shows who decided, when, why and with which source records.
 - **AC-07.7** Given a user of one merchant, then no data of another merchant is shown. Buyer names, phone numbers and addresses are masked in prompts, logs and the video.
-- **AC-07.8** Given an action that needs approval, then the BRD, the API and the screen apply the same roles. The first approval is given by the accountant, and by the owner only when the shop has no accountant other than the person who prepared the action. The second approval is given by the owner or a second approver. The preparer, the first approver and the second approver must be three different people. For a write-off, the accountant gives the first approval and the owner the second.
+- **AC-07.8** Given an action that needs approval, then the BRD, the API and the screen apply the same roles. By default the accountant or the owner may approve first; a shop can choose "accountant always first". When two approvals are needed, one of them is always the owner's, or a named second approver's when the owner prepared the action. The preparer, the first approver and the second approver must be three different people. For a write-off, the accountant gives the first approval and the owner the second.
 
 ### US-08 Payment linked to the wrong order
 

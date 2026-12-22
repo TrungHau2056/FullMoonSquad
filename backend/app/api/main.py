@@ -252,6 +252,12 @@ class DraftIn(BaseModel):
     simulate: str | None = None
 
 
+class MessageIn(BaseModel):
+    model_config = _example()
+    text: str | None = Field(default=None, max_length=2000, description="Chữ người viết. Bỏ trống thì AI soạn mẫu.")
+    simulate: str | None = None
+
+
 class DecisionIn(BaseModel):
     model_config = _example(approver_id="u-018-acct", decision="approve", comment="Đã xem chứng từ")
     approver_id: str = Field(max_length=40)
@@ -326,6 +332,7 @@ class ApprovalSettingIn(BaseModel):
     model_config = _example(single_approver_limit_vnd=300000)
     single_approver_limit_vnd: int = Field(ge=1, le=config.TWO_APPROVER_THRESHOLD_VND)
     second_approver_invite_id: str | None = Field(default=None, max_length=20)
+    approval_order: Literal["any", "accountant_first"] | None = Field(default=None, description="Ai duyệt trước. Bỏ trống thì giữ nguyên")
 
 
 class ChannelIn(BaseModel):
@@ -717,7 +724,8 @@ async def list_actions(request: Request, status: str | None = Query(default=None
                        xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_actions", x_merchant=xm)
     scope = _approver2_scope(C().conn, p)
-    acts = [C().approvals.view(a, p.actor) for a in repo.actions(C().conn, p.merchant_id)
+    order = C().approvals.order(p.merchant_id)
+    acts = [C().approvals.view(a, p.actor, order) for a in repo.actions(C().conn, p.merchant_id)
             if (scope is None or a["order_id"] in scope) and (not status or a["status"] == status)]
     return paginate(acts, lambda a: (PRIORITY_ORDER.get(a["priority"] or "", 9), a["action_id"]), limit, cursor)
 
@@ -746,6 +754,31 @@ async def approve(action_id: ActionId, body: DecisionIn, request: Request, autho
     return await idempotent(request, c.conn, p.user_id,
                             lambda: (200, c.approvals.decide(p.merchant_id, action_id, p.actor, body.decision,
                                                              body.comment, body.text)))
+
+
+@r.post("/actions/{action_id}/message", **doc(APPROVAL, "Soạn hoặc lưu tin nhắn của một việc", {
+    404: NOT_FOUND, 409: "Việc chưa được tạo xong hoặc đã làm rồi (`wrong_state`), loại việc không cần AI soạn tin (`no_message`)",
+    422: "Sai định dạng (`invalid_input`), tin còn mã nội bộ (`internal_code_in_message`), AI trượt kiểm tra (`ai_draft_unavailable`), dùng lại khóa (`idempotency_key_reused`)",
+    429: RATE_LIMITED, 503: "Không gọi được model (`ai_draft_unavailable`)"}, idempotency=True))
+async def message(action_id: ActionId, body: MessageIn, request: Request, authorization=Depends(bearer),
+                  xm=Depends(x_merchant)):
+    """Bước riêng sau khi việc đã tạo: bỏ trống `text` thì AI soạn mẫu gửi đối tác; có `text` thì chỉ lưu, không gọi AI."""
+    p = gate().check(request, authorization, "run_ai" if body.text is None else "act", x_merchant=xm)
+    if body.simulate and (not config.DEMO_MODE or body.simulate not in FAULT_MODES):
+        raise ProblemError(422, "bad_request", "Chế độ mô phỏng không hợp lệ.")
+    c = C()
+    _check_action_access(c, p, request, action_id)
+
+    async def run():
+        res = await adrive(c.approvals.message_steps(p.merchant_id, action_id, p.actor, text=body.text, simulate=body.simulate))
+        if res["action"] is None:
+            run_ = res["ai_run"]
+            down = run_["status"] == "BLOCKED" and run_.get("blocked_reason") == "llm_unavailable"
+            raise ProblemError(503 if down else 422, "ai_draft_unavailable", res["message"],
+                               ai_run_id=run_["run_id"], ai_status=run_["status"])
+        return 200, c.approvals.view(res["action"], p.actor)
+
+    return await idempotent(request, c.conn, p.user_id, run)
 
 
 @r.post("/actions/{action_id}/outcome", **doc(APPROVAL, "Ghi kết quả đã làm ngoài app", {
@@ -940,11 +973,12 @@ async def get_settings(request: Request, authorization=Depends(bearer), xm=Depen
     return C().settings.view(p.merchant_id)
 
 
-@r.put("/settings/approval", **doc(SETTINGS, "Đổi hạn mức một người duyệt"))
+@r.put("/settings/approval", **doc(SETTINGS, "Đổi quy tắc duyệt"))
 async def put_approval(body: ApprovalSettingIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
-    """Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ duyệt giữ số người duyệt lúc lập."""
+    """Hạn mức áp dụng cho đề xuất lập sau đó; đề xuất đang chờ duyệt giữ số người duyệt lúc lập. Thứ tự duyệt áp dụng ngay."""
     p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
-    return C().settings.set_approval(p.merchant_id, p.actor, body.single_approver_limit_vnd, body.second_approver_invite_id)
+    return C().settings.set_approval(p.merchant_id, p.actor, body.single_approver_limit_vnd, body.second_approver_invite_id,
+                                     body.approval_order)
 
 
 @r.put("/settings/sources", **doc(SETTINGS, "Lưu cách lấy dữ liệu của từng nguồn"))

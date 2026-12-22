@@ -51,6 +51,20 @@ def test_message_typed_by_a_person_is_checked_too(client, login):
     ApprovalService._check_outgoing("LEDGER_FIX", "Xem JNL-00047")  # việc sổ sách không gửi đi đâu
 
 
+def test_message_step_is_checked_too(client, login):
+    """Bước soạn tin riêng sau khi việc đã tạo: chữ người gõ cũng bị kiểm, tin cũ giữ nguyên."""
+    h = login("u-018-acct")
+    a = client.post("/api/v1/findings/ORD-00047/draft", headers=h, json=dict(action_type="CLAIM_CARRIER", rule_text="")).json()["action"]
+    url = f"/api/v1/actions/{a['action_id']}"
+    ok = client.post(f"{url}/approve", headers=h | {"Idempotency-Key": "leak-step-0001"},
+                     json=dict(approver_id="u-018-acct", decision="approve"))
+    assert ok.json()["status"] == "APPROVED"
+    bad = client.post(f"{url}/message", headers=h | {"Idempotency-Key": "leak-step-0002"}, json=dict(text="Xem SHP-000003"))
+    assert bad.status_code == 422 and bad.json()["code"] == "internal_code_in_message"
+    good = client.post(f"{url}/message", headers=h | {"Idempotency-Key": "leak-step-0003"}, json=dict(text="Nhờ J&T kiểm tra đơn ORD-00047."))
+    assert good.status_code == 200 and "ORD-00047" in good.json()["draft"]["text"]
+
+
 def test_advisor_is_not_given_what_it_must_not_say(client):
     c = C()
     f = repo.finding(c.conn, "MCH-018", "ORD-00047")

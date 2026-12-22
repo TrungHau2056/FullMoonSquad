@@ -38,6 +38,16 @@ async function check(browser, width, contact) {
   assert.equal(await page.locator('[name="role"]').count(), 0); // whoever registers is the owner
   assert.equal(await page.locator("input:checked").count(), 0);
   assert(await page.isDisabled("#submit"));
+  assert(!await page.isVisible("#terms"));
+  await page.click("#readTerms");
+  assert.match(await page.innerText("#terms"), /VPBank nhận tổng doanh thu đã xác minh[\s\S]*12 tháng/);
+  assert(!await page.isChecked("#consent")); // reading the terms does not accept them
+  await page.click("#readTerms");
+  await page.click("#sample");
+  assert.deepEqual(await page.locator(".input").evaluateAll(l => l.map(x => x.value)), ["Organic Góc Bếp", "Hoàng Nam", "0912 345 678"]);
+  assert(!await page.isChecked("#consent")); // the sample never accepts the terms
+  assert(await page.isDisabled("#submit"));
+  await page.fill("#companyName", "");
   await page.check("#consent");
   await page.click("#submit");
   assert(await page.isVisible("#profile-form"));
@@ -92,38 +102,7 @@ async function check(browser, width, contact) {
   await page.check("#consent");
   await page.click("#submit");
   await ready();
-  // Sign out and in again without registering; an invited accountant signs in with the role the owner chose.
-  const signIn = async who => {
-    await page.evaluate(() => CMD.logout());
-    await page.fill('#login [name="u"]', who);
-    await page.click("#login .btn");
-  };
-  await signIn("0999999999");
-  await page.waitForSelector("#login .err:not([hidden])");
-  await page.fill('#login [name="u"]', contact);
-  await page.click("#login .btn");
-  await page.waitForFunction(() => route()[0] !== "dang-nhap");
-  await ready();
-  await page.evaluate(() => inviteLogin("Lê Thu Kế", "+84 987 654 321", "acc"));
-  await signIn("0987654321");
-  await page.waitForFunction(() => route()[0] !== "dang-nhap");
-  assert.equal(await page.inputValue('[data-set="role"]'), "acc");
-  assert.equal(await page.textContent("#head summary b"), "Lê Thu Kế");
-  await page.evaluate(() => CMD.logout());
-  await click("signup");
-  await page.waitForSelector("#profile-form");
-  await page.click("#toLogin");
-  await page.waitForSelector("#login");
-  await page.reload();
-  await page.waitForSelector("#login");
-  await click("signup");
-  await page.waitForSelector("#profile-form");
-  await page.fill("#companyName", company);
-  await page.fill("#fullName", name);
-  await page.fill("#phone", contact);
-  await page.check("#consent");
-  await page.click("#submit");
-  await ready();
+  assert.equal(await page.locator('[data-do="logout"]').count(), 0);
   await click("reset");
   await page.waitForSelector("#profile-form");
   assert.equal(await page.inputValue("#companyName"), "");

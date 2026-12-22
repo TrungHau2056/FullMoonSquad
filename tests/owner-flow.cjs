@@ -56,16 +56,11 @@ async function check(browser, width) {
   assert.equal(await p.locator(".prog .pgs button").count(),4);
   await click(".prog .pgs [data-wt=cho]");
   await p.waitForFunction(()=>route()[0]==="viec");
-  await p.waitForSelector("#lane-cho");
-  assert.equal(await p.locator(".work-lane").count(),4);
-  assert(await p.locator("#lane-cho").evaluate(el=>{
-    const lane=el.getBoundingClientRect(), board=el.parentElement.getBoundingClientRect();
-    return lane.left>=board.left-1 && lane.right<=board.right+1;
-  }));
-  await fits();
+  await p.waitForSelector("[role=tab][data-wt=cho][aria-selected=true]");
   await go("hom-nay");
   await click(".prog .pgf a");
-  await p.waitForFunction(()=>route()[0]==="viec");
+  await p.waitForSelector("[role=tab][data-wt]");
+  await p.evaluate(()=>{S.wt="";});
   await go("hom-nay");
   assert.equal(await p.locator(".aibar").count(),0);
   await fits();
@@ -80,23 +75,26 @@ async function check(browser, width) {
   await click("#list [data-go='ORD-00373']:visible");
   await p.waitForSelector(".case");
   assert.match(await p.innerText(".case"),/931,000/);
-  assert.equal(await p.locator("[data-act=yes]").count(),0);
+  assert.equal(await p.locator("[data-act=yes]").count(),2); // by default the owner may approve first
   await go("viec");
-  assert(await p.locator("#lane-duyet .work-card").count()>0);
-  await click(".work-heading [data-tab=apv]");
+  assert.equal(await p.locator("[data-wt=duyet],[data-wt=other]").count(),0);
+  await click(".note [data-tab=apv]");
   await p.waitForSelector("#list");
   assert.equal(await p.getAttribute("[role=tab][data-tab=apv]","aria-selected"),"true");
   assert.equal(await p.locator("#list [data-go='ORD-00373']:visible").count(),1);
   assert(await p.evaluate(()=>inShop().filter(asking).every(o=>rowsNow().includes(o)) && rowsNow().every(asking)));
   await fits();
   await go("kenh");
-  assert.match(await p.innerText(".dash"),/EcomPay/);
-  assert(await p.evaluate(()=>{const n=[...document.querySelectorAll(".ch4 .cgr:not(.tot) .cv b")].map(b=>int(b.textContent));return n.length===3&&n.every((x,i)=>!i||n[i-1]>=x);}));
+  assert(await p.evaluate(()=>{const n=[...document.querySelector(".vlg").querySelectorAll("b")].map(b=>int(b.textContent));return n.length===3&&n.every((x,i)=>!i||n[i-1]>=x);}));
+  await click(".chl .chr");
+  assert.match(await p.innerText(".chl .on"),/EcomPay/);
   await fits();
-  await go("dong-tien");
-  assert(await p.evaluate(()=>{ // each column adds up to its total above
-    const top=[...document.querySelectorAll(".kpis b")].map(b=>int(b.textContent)), rows=[...document.querySelectorAll(".cht tbody tr")];
-    return [0,1,2].every(i=>rows.reduce((t,r)=>t+int(r.cells[i+1].textContent),0)===top[i]);
+  assert.equal(await p.locator("#nav [data-k=dong-tien]").count(),0);
+  await go("hom-nay");
+  assert(await p.evaluate(()=>{ // the channel table adds up to the money tiles
+    const tile=i=>int(document.querySelectorAll(".money-tiles .tile b")[i].textContent), rows=[...document.querySelectorAll("table.cht tbody tr")];
+    const sum=i=>rows.reduce((t,r)=>t+int(r.cells[i].textContent),0);
+    return rows.length===3 && sum(1)===tile(0) && sum(2)===int(document.querySelector(".money-tiles [data-tab=wait] b").textContent) && sum(3)===int(document.querySelector(".money-tiles [data-tab=short] b").textContent);
   }));
   await fits();
   await go("hom-nay");
