@@ -129,8 +129,8 @@
     const had = r && r.data.code === "duplicate_action";
     if (!r || (!r.ok && !had)) { b.disabled = false; return toast((r && r.data.detail) || "Chưa tạo được việc. Thử lại sau."); }
     t.done = true;
-    draw();
     await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã gửi đi duyệt. Duyệt ở Đơn hàng, tab Chờ duyệt.");
+    draw(); // tải xong danh sách việc rồi mới hiện nút mở việc
   }
 
   function draw() {
