@@ -20,11 +20,11 @@ def test_every_state_table_goes_to_postgres_and_source_tables_stay_local():
     assert set(pg.TABLES) == {"actions", "action_approvals", "consents", "ai_runs", "demo_receipts", "idempotency", "partner_events",
                               "chat_turns", "once_marks", "feedback", "audit_log", "fee_versions", "reconciliation_runs",
                               "reconciliation_run_items", "approval_settings", "merchant_channels", "staff_invitations",
-                              "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews"}
+                              "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews", "own_tasks"}
     assert pg._pg("SELECT details FROM actions WHERE a = ? AND b LIKE 'x%'") == "SELECT details FROM fms.actions WHERE a = %s AND b LIKE 'x%%'"
     for t in db.SOURCE_TABLES + db.REFERENCE_TABLES + ("findings", "analysis", "ingest_issues"):
         assert not pg._TABLE.search(f"SELECT * FROM {t}")
-    assert len(repo.COLUMNS) == 45 and "vault" not in repo.COLUMNS
+    assert len(repo.COLUMNS) == 46 and "vault" not in repo.COLUMNS
 
 
 @pytest.fixture()
@@ -230,3 +230,19 @@ def test_upgrade_tables_reject_bad_rows(official):
         c.execute(line.format("MCH-018", 2))
         blocked(E.UniqueViolation, line.format("MCH-018", 3))  # một giao dịch chỉ một lần
         c.rollback()
+
+
+@needs_pg
+def test_third_upgrade_adds_one_table_and_keeps_existing_rows(official):
+    """Database đang ở bản 2 (web hiện tại): khởi động thêm đúng bảng own_tasks, dữ liệu cũ còn nguyên, lần sau không chạy lại."""
+    url = pg.psycopg.conninfo.make_conninfo(URL, dbname="fms_official")
+    with pg.psycopg.connect(url, autocommit=True) as c:
+        c.execute("DROP TABLE fms.own_tasks")
+        c.execute("DELETE FROM fms.once_marks WHERE mark LIKE 'schema3:%'")
+        before = c.execute("SELECT count(*) FROM fms.sales_orders").fetchone()[0], c.execute("SELECT count(*) FROM fms.audit_log").fetchone()[0]
+        for _ in range(2):
+            pg.PgState(url).close()
+        assert c.execute("SELECT to_regclass('fms.own_tasks') IS NOT NULL").fetchone()[0]
+        assert c.execute("SELECT count(*) FROM fms.once_marks WHERE mark LIKE 'schema3:%'").fetchone()[0] == 1
+        assert before == (c.execute("SELECT count(*) FROM fms.sales_orders").fetchone()[0], c.execute("SELECT count(*) FROM fms.audit_log").fetchone()[0])
+        assert c.execute("SELECT relrowsecurity FROM pg_class WHERE oid = 'fms.own_tasks'::regclass").fetchone()[0]

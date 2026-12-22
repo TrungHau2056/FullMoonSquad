@@ -26,26 +26,28 @@ CREATE INDEX IF NOT EXISTS ix_findings_order ON findings(order_id);
 STATE_TABLES = ("ai_runs", "actions", "action_approvals", "consents", "chat_turns", "partner_events", "idempotency",
                 "demo_receipts", "once_marks", "feedback",
                 "fee_versions", "reconciliation_runs", "reconciliation_run_items", "approval_settings", "merchant_channels",
-                "staff_invitations", "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews")
+                "staff_invitations", "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews",
+                "own_tasks")
 SHOP_TABLES = ("reconciliation_runs", "fee_versions", "approval_settings", "merchant_channels", "staff_invitations",
-               "source_connections", "shop_setup", "import_rows", "import_batches", "ai_reviews")  # cài đặt của shop, theo thứ tự xóa được
+               "source_connections", "shop_setup", "import_rows", "import_batches", "ai_reviews", "own_tasks")  # cài đặt của shop, theo thứ tự xóa được
 
 
 def _sql(name: str) -> str:
     return re.sub(r"--[^\n]*", "", (Path(__file__).parent / "adapters" / name).read_text(encoding="utf-8"))
 
 
-SCHEMA_SQL, SCHEMA_V2_SQL = _sql("schema.sql"), _sql("schema_v2.sql")
+SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL = _sql("schema.sql"), _sql("schema_v2.sql"), _sql("schema_v3.sql")
+_ALL_SQL = "\n".join((SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL))
 # Bảng → {cột: kiểu}, theo đúng thứ tự trong file (bảng được trỏ tới đứng trước).
 COLUMNS: dict[str, dict[str, str]] = {
     m[1]: dict(re.findall(r"^  (\w+)\s+(TEXT|BIGINT|INTEGER|DATE|TIMESTAMPTZ|BOOLEAN|JSONB)\b", m[2], re.M))
-    for m in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", SCHEMA_SQL + SCHEMA_V2_SQL, re.S)}
+    for m in re.finditer(r"CREATE TABLE (\w+) \((.*?)\n\);", _ALL_SQL, re.S)}
 
 
 def _state_ddl() -> str:
     """Bảng trạng thái cho SQLite, lấy từ schema.sql. Bỏ khóa ngoại vì bảng nguồn ở SQLite được nạp dạng thô, không có khóa."""
     out = []
-    for stmt in (SCHEMA_SQL + SCHEMA_V2_SQL).split(";\n"):
+    for stmt in _ALL_SQL.split(";\n"):
         m = re.match(r"\s*CREATE (?:TABLE (\w+)|(?:UNIQUE )?INDEX \w+ ON (\w+))", stmt)
         if not m or (m[1] or m[2]) not in STATE_TABLES:
             continue
@@ -219,7 +221,8 @@ def demo_receipts(conn, merchant_id: str, order_id: str) -> list[dict]:
 SHOP_KEYS = {"fee_versions": "fee_version_id", "reconciliation_runs": "run_id", "reconciliation_run_items": "run_id, order_id",
              "approval_settings": "merchant_id", "merchant_channels": "merchant_id, channel", "staff_invitations": "invitation_id",
              "source_connections": "merchant_id, source_type", "shop_setup": "merchant_id", "import_batches": "import_id",
-             "import_rows": "merchant_id, source_type, row_key", "ai_reviews": "subject_id, reviewed_by"}
+             "import_rows": "merchant_id, source_type, row_key", "ai_reviews": "subject_id, reviewed_by",
+             "own_tasks": "task_id"}
 
 
 def save_shop(conn, table: str, record: dict) -> None:

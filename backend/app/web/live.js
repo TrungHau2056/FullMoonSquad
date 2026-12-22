@@ -61,9 +61,9 @@
       for (let cur = ""; cur !== null;) { const r = await get(`/actions?limit=200${cur && `&cursor=${encodeURIComponent(cur)}`}`); out.push(...r.data); cur = r.next_cursor || null; }
       return out;
     };
-    const [actions, log, consent, settings, contracts, sources, reviews] = await Promise.all([all(), get("/audit?limit=200"), get("/consent"),
-      get("/settings"), get("/contracts"), get("/sources"), get("/ai/reviews")]);
-    return { actions, log: log.data, logMore: !!log.next_cursor, consent, settings, contracts: contracts.data, sources: sources.data, reviews };
+    const [actions, log, consent, settings, contracts, sources, reviews, tasks] = await Promise.all([all(), get("/audit?limit=200"), get("/consent"),
+      get("/settings"), get("/contracts"), get("/sources"), get("/ai/reviews"), get("/tasks")]);
+    return { actions, log: log.data, logMore: !!log.next_cursor, consent, settings, contracts: contracts.data, sources: sources.data, reviews, tasks: tasks.data };
   }
 
   function fill(a, x) {
@@ -172,6 +172,9 @@
       else if (e.event_type === "STAFF_INVITED") row("Mời nhân viên", `${p.name}, ${{ accountant: "Kế toán", approver2: "Người duyệt thay", viewer: "Người xem" }[p.role]}`);
       else if (e.event_type === "SETUP_COMPLETED") row("Hoàn thành thiết lập", "");
       else if (e.event_type === "AI_REVIEWED") row("Đánh giá AI", p.passed ? "Đạt cả 4 câu hỏi" : `Chưa đạt ${p.wrong.length}/4 câu hỏi`, p.order_id, p.subject_type === "chat" ? "Câu trả lời của trợ lý" : "Bản nháp AI viết");
+      else if (e.event_type === "TASK_ADDED") row("Thêm việc", p.title, p.order_id || "");
+      else if (e.event_type === "TASK_MOVED") row("Đổi trạng thái việc", `${p.title}: ${{ TODO: "Cần làm", WAITING: "Chờ kết quả", DONE: "Đã xong" }[p.after]}`, p.order_id || "");
+      else if (e.event_type === "TASK_REMOVED") row("Xóa việc tự tạo", p.title, p.order_id || "");
       else if (e.event_type === "ACCESS_DENIED") row("Thao tác bị chặn", "", oid, "Phân quyền");
       else if (e.event_type === "DEMO_RESET") row("Đặt lại dữ liệu demo", "");
     }

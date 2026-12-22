@@ -9,6 +9,7 @@
   const toApi = k => API_KEY[k] || k, toUi = k => UI_KEY[k] || k;
   const CHANNEL = { WEB: "Website", SHOPEE: "Shopee", TIKTOK: "TikTok Shop", LAZADA: "Lazada", FACEBOOK: "Facebook" };
   const FEED = { oms: "Phần mềm bán hàng", marketplace: "Sàn thương mại điện tử", file: "Tải file lên" };
+  const TASK_ST = { TODO: "ok", WAITING: "track", DONE: "closed" }, TASK_LANE = { lam: "TODO", cho: "WAITING", xong: "DONE" };
   const STAFF = { accountant: ["Kế toán", "Lập yêu cầu, duyệt trong hạn mức"], approver2: ["Người duyệt thay", "Duyệt lần 2 khi shop không có kế toán"], viewer: ["Người xem", "Chỉ xem"] };
   const FROM = { CONTRACT: "Hợp đồng", PARTNER_NOTICE: "Thông báo của đối tác", MANUAL: "Nhập tay" };
   const SHARE = "Xem xét hạn mức thấu chi, ứng tiền trước", MAX_MB = 3;
@@ -42,6 +43,7 @@
     S.lim[shop] = settings.approval.single_approver_limit_vnd;
     S.ord[shop] = settings.approval.approval_order;
     S.mem[shop] = settings.staff;
+    S.own[shop] = (d.tasks || []).map(t => ({ id: t.task_id, name: t.title, asg: t.assignee === "owner" ? "own" : "acc", due: t.due_on, rem: dmy(t.due_on), oid: t.order_id || "", st: TASK_ST[t.status] }));
     S.newch[shop] = settings.channels.map(c => ({ c: CHANNEL[c.channel] || c.channel, s: FEED[c.data_source] }));
     const ok = settings.setup && settings.setup.fee_confirmed_at;
     S.feeok[shop] = ok ? dmy(ok.slice(0, 10)) : "";
@@ -402,6 +404,13 @@
     form("Thêm kênh bán", `<label>Kênh<select class="in" name="c">${opts.map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label><label>Nguồn dữ liệu đơn hàng<select class="in" name="s">${Object.entries(FEED).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>`, "Thêm kênh", null,
       async q => { await post("/channels", { channel: q.get("c"), data_source: q.get("s") }); return "Đã thêm kênh bán. Kết nối dữ liệu để bắt đầu đối soát."; });
   };
+  /* ---------- việc shop tự ghi ---------- */
+  CMD.addtask = () => { if (L.busy()) return; ownWarned = ""; form("Thêm việc", ownForm(), "Thêm việc", ownCheck, async q => {
+    const v = ownValues(q); await L.api(bridge.post(me(), "/tasks", { title: v.name, assignee: v.asg === "own" ? "owner" : "accountant", due_on: v.due, order_id: v.oid || null })); return "Đã thêm việc."; }); };
+  window.moveOwn = (id, lane) => { const t = ownById(id); if (!t || L.busy() || TASK_ST[TASK_LANE[lane]] === t.st) return;
+    L.commit(() => {}, async () => { await L.api(bridge.put(me(), `/tasks/${id}`, { status: TASK_LANE[lane] })); return `Đã chuyển sang ${laneName(lane)}.`; }); };
+  window.removeOwn = id => { if (!L.busy()) L.commit(() => {}, async () => { await L.api(bridge.del(me(), `/tasks/${id}`)); return "Đã xóa việc."; }); };
+
   CMD.invite = () => form("Mời nhân viên", `<label>Họ tên<input class="in" name="n" maxlength="60" autocomplete="off"></label><label>Số điện thoại hoặc email<input class="in" name="c" maxlength="80" autocomplete="off"></label>
       <label>Vai trò<select class="in" name="r">${Object.entries(STAFF).map(([k, [t, d]]) => `<option value="${k}">${t}: ${d.toLowerCase()}</option>`).join("")}</select></label><p class="sub small">Bản demo chỉ lưu lời mời, không gửi tin nhắn.</p>`, "Lưu lời mời",
     q => (q.get("n").trim().length < 2 ? "Nhập họ tên." : !/^(\+?\d[\d ]{8,18}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(q.get("c").trim()) ? "Nhập số điện thoại hoặc email hợp lệ." : ""),
