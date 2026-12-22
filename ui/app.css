@@ -650,3 +650,4 @@ body{background:#f0f6f3}
 .tgh{padding:0 4px 2px;font-size:15px;color:var(--accent)} .tlane .prop.card{box-shadow:none}
 .ptask>.kv dt{display:flex;align-items:center;gap:8px} .pmeta svg{vertical-align:-2px;margin-right:5px}
 .prop .acts{gap:6px 2px}
+.hi .upd{display:grid;gap:6px;justify-items:center;flex:none}

@@ -307,7 +307,7 @@ const sumOf = (rows, value) => rows.reduce((sum, row) => sum + value(row), 0);
 const onlineScope = () => window.API_BRIDGE?.system?.online_only;
 function scopeText() {
   if (onlineScope()) return S.shop === "MCH-015" ? "Chỉ minh họa đơn tại quầy ORD-00219" : "Chỉ đơn trực tuyến";
-  return Object.keys(D.shops[S.shop].ch).map(k => CH[k]).join(" · ");
+  return "";
 }
 /* A task is late when its due date, or the partner's reply date, is before the data cut-off (the demo's "today"). */
 const lateTask = a => a.st === "ok" ? dueOf(a) < isoOf(D.cutoff) : ["track", "part", "no", "wait"].includes(a.st) && (a.esc > 0 || (!!a.rem && isoOf(a.rem) < isoOf(D.cutoff)));
@@ -335,7 +335,7 @@ function home() {
   const checked = all.filter(o=>!noData(o));
   const received = sumOf(checked.filter(o=>!atCounter(o)),o=>o.got || 0), extra = nonSales(D.shops[S.shop]);
   const waiting = sumOf(wait,o=>o.net || 0);
-  return `<div class="hi"><div><h1>Tổng quan</h1><p class="sub">${scopeText()} · Đến hết ${D.cutoff}</p></div><button class="btn sm" data-do="upd">${ic("sync",16,2)}Cập nhật dữ liệu</button></div>
+  return `<div class="hi"><div><h1>Tổng quan</h1>${scopeText()?`<p class="sub">${scopeText()}</p>`:""}</div><div class="upd"><button class="btn sm" data-do="upd">${ic("sync",16,2)}Cập nhật dữ liệu</button><p class="sub small">Dữ liệu đến hết ${D.cutoff}</p></div></div>
     ${miss?`<div class="note w">${miss} đơn thiếu dữ liệu, chưa tính vào kết quả. <a class="link" href="#/ket-noi">Kiểm tra nguồn</a></div>`:""}
     <section class="card balance">
       <header><h2>${cnt(checked)} đơn đã đối soát</h2><button class="link" data-tab="all">Xem tất cả đơn →</button></header>
