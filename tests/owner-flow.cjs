@@ -22,9 +22,11 @@ async function check(browser, width) {
     await p.waitForFunction(value=>S.shop===value&&!LIVE.busy(),value);
   };
   await p.goto("http://127.0.0.1:"+port+"/#/bat-dau");
+  await p.fill('#register [name="phone"]', "0912345678");
+  await p.fill('#register [name="password"]', "matkhau123");
+  await p.click("#register .continue");
   await p.fill("#companyName", "Organic Góc Bếp");
   await p.fill("#fullName", "Chủ shop demo");
-  await p.fill("#phone", "0912345678");
   await p.check("#consent");
   await p.click("#submit");
   await p.waitForFunction(()=>!!window.LIVE && !!window.SHOP && !!window.API_BRIDGE.ok);

@@ -126,10 +126,11 @@ function showProfile() {
     force: !!S.profile,
     initialProfile: S.profile,
     onFeedback() { sheet.inert = false; CMD.fb(); }, // the onboarding overlay makes the page inert; keep the feedback sheet usable
-    onLogin() { open_("#/dang-nhap"); },
-    onComplete(profile) {
+    onComplete(profile, how) {
       enter(profile);
-      render();
+      S.auth = true;
+      if (how !== "login") return render();
+      S.ready = true; say("Đăng nhập", ""); open_("#/hom-nay");
     }
   });
 }
@@ -162,22 +163,22 @@ function frame() {
     <label>Shop <select data-set="shop">${Object.entries(D.shops).map(([k, s]) => opt(k, s.name, S.shop)).join("")}</select></label>
     ${setup || route()[0] === "dang-nhap" ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
     ${setup ? '<button data-do="skip">Bỏ qua thiết lập</button>' : ""}<button data-do="reset">Đặt lại demo</button>`;
-  const login = !S.auth || route()[0] === "dang-nhap", w = displayUser(), s = D.shops[S.shop], cur = route()[0], N = {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || login || S.role === "rm";
-  $("#head").innerHTML = `<a class="brand" href="#/${login ? "dang-nhap" : setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a>${login ? "" : `<div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>`}
-    ${login ? "" : `<details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
+  const w = displayUser(), s = D.shops[S.shop], cur = route()[0], N = {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || S.role === "rm";
+  $("#head").innerHTML = `<a class="brand" href="#/${setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a><div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>
+    <details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
       <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
       <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Cài đặt cửa hàng</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div>
-      <div class="msec"><button role="menuitem" data-do="logout">${ic("out", 18)}Đăng xuất</button></div></details>`}`;
+      <div class="msec"><button role="menuitem" data-do="logout">${ic("out", 18)}Đăng xuất</button></div></details>`;
   $("#shell").classList.toggle("bare", bare);
   $("#nav").hidden = bare;
   $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
 }
 function render(keep) {
-  if (S.auth && !S.profile && route()[0] !== "dang-nhap") return showProfile();
+  if (!S.profile) return showProfile();
   frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", ["bat-dau", "dang-nhap"].includes(route()[0]) || S.role === "rm");
   const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
-  $("#main").innerHTML = a === "dang-nhap" || !S.auth ? loginView() : a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
+  $("#main").innerHTML = a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
   if (!keep) scrollTo(0, 0);
   /* opened from a task: bring that action card into view */
   if (!keep && a === "don" && c) { const el = document.getElementById("act-" + c); if (el) { el.classList.add("focus"); el.scrollIntoView({block: "center"}); } }
@@ -768,12 +769,6 @@ function settings(kind, force) {
   return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}
     ${kind === "acc" ? '<h3 class="grp">Khác</h3><button class="out" data-do="logout">Đăng xuất</button>' : ""}</nav><section class="card stab">${body}</section></div>`;
 }
-function loginView() {
-  return `<div class="setup login"><section class="card big"><div class="tabs"><button data-do="signup">Đăng ký</button><button aria-selected="true">Đăng nhập</button></div><h1>Đăng nhập</h1>
-    <form id="login" novalidate><label>Số điện thoại hoặc email<input class="in" name="u" autocomplete="username"></label>
-    <p class="err" role="alert" hidden></p><p class="sub small">Nhân viên dùng số điện thoại hoặc email chủ shop đã mời. Bản demo chưa gửi mã xác thực.</p>
-    <button class="btn p wide">Đăng nhập</button></form></section></div>`;
-}
 function bankView() {
   const s = D.shops[S.shop], all = whole(), ok = all.filter(o => o.state === "ok" && !noData(o)), fin = S.fin[S.shop], t = y => y.reduce((q, o) => q + o.got, 0);
   return `<div class="hi"><div><h1>${esc(s.name)}</h1><p class="sub">Dữ liệu đến hết ngày ${D.cutoff}</p></div></div><section class="card"><div class="tiles"><div class="tile c"><span>Tổng đơn</span><b>${cnt(all)}</b></div><div class="tile"><span>Đơn đã khớp</span><b>${cnt(ok)}</b></div>${fin ? `<div class="tile b"><span>Doanh thu đã xác minh</span><b class="num">${vnd(t(ok))}</b></div>` : ""}</div></section>
@@ -1049,7 +1044,6 @@ const CMD = {
   shopsw(el) { if (el.dataset.s !== S.shop) { setShop(el.dataset.s); toast(`Đã chuyển sang ${D.shops[S.shop].name}`); } else $("details.who").open = false; },
   goset() { $("details.who").open = false; open_("#/cai-dat"); },
   logout() { FMSOnboarding.clearProfile(); S.profile = null; S.auth = false; open_("#/dang-nhap"); },
-  signup() { S.auth = true; S.profile = null; FMSOnboarding.clearProfile(); open_("#/bat-dau"); },
   mfa() { S.mfa[S.role] = !S.mfa[S.role]; say(S.mfa[S.role] ? "Bật xác thực 2 bước" : "Tắt xác thực 2 bước", ""); render(true); },
   devout(el) { S.dev[S.role] = devs().filter(x => x.id !== +el.dataset.n); say("Đăng xuất thiết bị", ""); toast("Đã đăng xuất thiết bị."); render(true); },
   devall() { S.dev[S.role] = devs().filter(x => x.cur); say("Đăng xuất thiết bị khác", ""); toast("Đã đăng xuất các thiết bị khác."); render(true); },
@@ -1099,13 +1093,8 @@ const CMD = {
 function setShop(v) { S.shop = v; S.tab = "issue"; S.q = S.ch = S.p = S.wt = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
 /* an invited accountant can sign in with the invited contact and lands in the role the owner chose */
 const inviteLogin = (name, contact, role) => { if (["acc", "accountant"].includes(role)) FMSOnboarding.addStaff({companyName: S.profile.companyName, fullName: name, contact, role: "accountant"}); };
-function signin() { S.auth = true; say("Đăng nhập", ""); open_(S.ready ? "#/hom-nay" : "#/bat-dau"); }
 document.addEventListener("submit", e => {
   if (e.target.classList.contains("askf")) { e.preventDefault(); const q = e.target.elements.q.value.trim(), o = byId(e.target.dataset.oid); if (q) askAI(o, q, topic(o, q)); return; }
-  if (e.target.id !== "login") return; e.preventDefault(); const q = new FormData(e.target), err = $(".err", e.target);
-  const u = q.get("u").trim(), p = u && FMSOnboarding.login(u);
-  if (!p) { err.textContent = u ? "Chưa có tài khoản với thông tin này. Đăng ký, hoặc nhờ chủ shop mời bạn." : "Nhập số điện thoại hoặc email."; err.hidden = false; return; }
-  enter(p); if (p.role !== "owner") S.ready = true; signin();
 });
 /* ---------- events ---------- */
 document.addEventListener("click", e => { const m = $("details.who[open]"); if (m && (!m.contains(e.target) || e.target.closest(".menu [role^=menuitem]"))) m.open = false; });
