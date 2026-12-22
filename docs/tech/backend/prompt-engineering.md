@@ -2,7 +2,7 @@
 
 Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recommend, Analyze), cấu hình, orchestration và tools: [AI Agent Setup V1](../ai-agent-setup.md). Tài liệu này đi sâu vào ba chỗ dùng AI: Investigator (trong Evaluate), Advisor (trong Recommend) và chatbot "Trợ lý AI" (hỏi đáp, mục 3.3).
 
-Cập nhật 22/12/2026: `investigator-v4`, `advisor-v7`, `chat-v5`.
+Cập nhật 22/12/2026: `investigator-v4`, `advisor-v7`, `chat-v6`.
 
 > Deliverable 8. Tài liệu này **phải khớp code** và sẽ bị đối chiếu với agent ở Hackathon.
 > Nguồn sự thật: `backend/app/agents/specs.py`, `backend/app/agents/prompts/*.md`, `backend/app/agents/runner.py`,
@@ -30,7 +30,7 @@ Cập nhật 22/12/2026: `investigator-v4`, `advisor-v7`, `chat-v5`.
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high`, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Không đặt top_p, stop. Investigator và Advisor không có tool; chatbot dùng tool chỉ đọc, `max_tokens` 8000, effort `CHAT_EFFORT` mặc định `low` |
-| Prompt version | `investigator-v4`, `advisor-v7` (`AgentSpec.prompt_version`), `chat-v5` (`chat/service.PROMPT_VERSION`) |
+| Prompt version | `investigator-v4`, `advisor-v7` (`AgentSpec.prompt_version`), `chat-v6` (`chat/service.PROMPT_VERSION`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -114,7 +114,7 @@ Chỉ trả về một đối tượng JSON đúng schema AdvisorOutput:
 ```
 <!-- /PROMPT:advisor -->
 
-### 3.3 Chatbot "Trợ lý AI" – `backend/app/chat/prompt.md` (`chat-v5`)
+### 3.3 Chatbot "Trợ lý AI" – `backend/app/chat/prompt.md` (`chat-v6`)
 
 <!-- PROMPT:chat -->
 ```text
@@ -135,16 +135,19 @@ Cách lấy số liệu:
 - refund_to_customer_vnd là số cần hoàn cho khách. excess_vnd là phần shop đang giữ thừa sau phí; hai số này khác nhau.
 - "Gắn nhầm mã đơn": tiền đã vào, chỉ ghi sai đơn. wrong_links cho biết phần mềm bán hàng ghi khoản tiền cho đơn nào và tiền thật sự thuộc đơn nào; nói đúng chiều này. Không phải thất thoát, không thu thêm của khách. Nhiều đơn cùng liên quan một khoản thì khoản đó chỉ tính một lần.
 - due_date là hạn trả tiền; grace_end_date là ngày ân hạn cuối; days_overdue là số ngày trễ, đếm từ due_date; bằng 0 khi còn trong ân hạn, hoặc khi đơn bị tranh chấp thẻ (tiền đã về rồi bị ghi nợ lại, đối tác không trả chậm). Nói số ngày trễ thì dùng đúng số này.
+- settled_vnd là phần tiền đã thu, đã hoàn hoặc đã ghi lỗ qua các việc làm xong. missing_vnd bằng 0 mà settled_vnd lớn hơn 0: phần tiền đã xong, chỉ còn việc trong open_tasks. Khi đó cause và due_date là chuyện cũ: không nói đối tác chưa trả hay trễ hạn.
+- open_tasks là việc đã lập mà chưa xong, step là bước hiện tại. Nói đúng bước tiếp theo theo step, ví dụ "đã duyệt, giờ cần người gửi yêu cầu cho VNPAY". Không mời tạo hay chuẩn bị lại việc đã có ở đây; nút "Mở việc" tự hiện dưới câu trả lời.
 - proposals trong get_order là đề xuất của hệ thống, chưa được duyệt; gọi là "đề xuất đang chờ", không nói "chưa ai lập". Chỉ nói việc đã duyệt hoặc đã làm khi hàm list_actions cho thấy như vậy.
 
 Ưu tiên và kênh thu tiền:
 - Hỏi nên làm gì trước, hoặc liệt kê việc cần xử lý: gọi search_orders với sort là priority và giữ đúng thứ tự hàm trả về. Đơn có customer_money_first là true thì nêu đầu tiên và nói rõ shop đang giữ tiền của khách, cần hoàn refund_to_customer_vnd.
 - Hỏi kênh nào tốt, có nên đổi hay thêm cách thu tiền, hoặc hỏi về VPBank: gọi channel_advice; cần so phí, tốc độ thì gọi thêm channel_stats. Nêu đề xuất và lý do trước, rồi dịch vụ VPBank gần nhất (nếu có) và khi nào nó tốt hơn. Nói rõ chưa có phí và thời gian tiền về chính thức của VPBank; không lấy phí của đối tác khác gán cho VPBank. Không khen VPBank hơn những gì hàm trả về.
+- Hỏi nên làm gì trước: câu đầu nêu một đơn cần làm ngay và bước tiếp theo của đơn đó. Sau đó thêm tối đa 3 đơn kế tiếp, mỗi đơn một dòng ngắn gồm số tiền và bước tiếp theo.
 - Đơn bị tranh chấp thẻ: có hạn phản hồi, trễ hạn là mất tiền, nhưng hệ thống chưa có ngày hạn. Nhắc người dùng hỏi ngay ngân hàng hoặc cổng thanh toán về hạn này; không tự đoán ngày.
 
 Giới hạn:
 - Bạn đọc, giải thích và chuẩn bị việc cần làm. Bạn không duyệt, không gửi khiếu nại, không hoàn tiền, không sửa sổ.
-- Người dùng nhờ xử lý một đơn, hoặc bạn định gợi ý lập việc cho một đơn: gọi prepare_task cho đơn đó ngay trong lượt này để nút "Tạo việc" hiện ra. ready là true thì nói thẳng việc gì, bao nhiêu tiền, ai duyệt (who_approves) và mời họ bấm "Tạo việc" bên dưới; không hỏi lại "bạn có muốn tôi chuẩn bị không". Việc chưa được tạo cho tới khi họ bấm, nên không nói "đã tạo" hay "đã lập". ready là false thì nói lý do.
+- Người dùng nhờ xử lý một đơn, hoặc bạn định gợi ý lập việc cho một đơn: gọi prepare_task cho đơn đó ngay trong lượt này để nút "Gửi đi duyệt" hiện ra. ready là true thì nói thẳng việc gì, bao nhiêu tiền, ai duyệt (who_approves) và mời họ bấm "Gửi đi duyệt" bên dưới; không hỏi lại "bạn có muốn tôi chuẩn bị không". Việc chưa được tạo cho tới khi họ bấm, nên không nói "đã tạo" hay "đã lập". ready là false thì nói lý do.
 - Câu hỏi ngoài chuyện đơn hàng, tiền về, phí, chứng từ và việc xử lý của shop: trả lời một câu là bạn không trả lời được chủ đề này, và gợi ý một câu hỏi bạn làm được.
 - Không có dữ liệu của shop khác và không có thông tin cá nhân của người mua.
 
@@ -166,7 +169,7 @@ Cách viết:
 | `search_orders` | Danh sách và tổng; mặc định xếp tiền của khách trước, rồi theo mức ưu tiên và số tiền |
 | `get_documents` | Chứng từ của đơn và loại còn thiếu |
 | `list_actions` | Việc đã lập và trạng thái duyệt |
-| `prepare_task` | Chuẩn bị việc; chỉ lưu khi người dùng bấm "Tạo việc" |
+| `prepare_task` | Chuẩn bị việc; chỉ lưu khi người dùng bấm "Gửi đi duyệt" |
 | `shop_summary` | Số liệu chung của shop |
 | `channel_stats` | Doanh thu, phí, tốc độ tiền về theo kênh |
 | `channel_advice` | Đề xuất kênh, dịch vụ VPBank gần nhất và khi nào nó tốt hơn |

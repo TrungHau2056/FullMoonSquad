@@ -325,3 +325,46 @@ def test_stream_errors(client, login, monkeypatch):
     monkeypatch.setenv("CHAT_DAILY_LIMIT", "0")
     r = client.post(f"{API}/questions", headers=h, json=q)
     assert r.status_code == 429 and r.json()["code"] == "daily_limit"
+
+
+# ------------------------------------------------------------------ việc đã làm tới đâu
+@pytest.fixture
+def claimed(client, login):
+    """ORD-00047: việc đòi tiền đã lập và duyệt. Trả về hàm ghi J&T đã trả đủ."""
+    h = login("u-018-acct")
+
+    def post(path, **body):
+        r = client.post(f"{API}{path}", headers=h, json=body)
+        assert r.status_code < 300, r.text
+        return r.json()
+    post("/demo/reset")
+    a = post(f"/findings/{ORDER}/draft", action_type="CLAIM_CARRIER", rule_text="")["action"]
+    url = f"/actions/{a['action_id']}"
+    post(f"{url}/approve", approver_id="u-018-acct", decision="approve")
+
+    def paid():
+        post(f"{url}/outcome", kind="executed", external_ref="JT-1")
+        post("/demo/receipts", order_id=ORDER, kind="bank_credit", amount_vnd=a["amount_vnd"])
+    yield paid
+    post("/demo/reset")
+
+
+def test_existing_task_gets_an_open_button_not_a_create_button(ask, claimed):
+    q = "Việc gì cần làm trước?"
+    r = ask(Script(("search_orders", {"status": "can_xu_ly"}), f"Làm {ORDER} trước."), q)
+    t = next(t for t in r["tasks"] if t["order_id"] == ORDER)
+    assert "action_type" not in t and t["step"] == "đã duyệt, chờ người làm" and t["action_id"]
+
+
+def test_collected_order_is_no_longer_called_unpaid(ask, claimed):
+    ctx = lambda: ToolContext(C().conn, "MCH-018", C().approvals)  # noqa: E731
+    owed = _missing()
+    claimed()
+    o = TOOLS["get_order"].run(ctx(), {"order_id": ORDER})
+    assert (o["missing_vnd"], o["settled_vnd"], o["days_overdue"]) == (0, owed, 0)
+    bad = f"{ORDER}: J&T chưa nộp tiền về."
+    r = ask(Script(("get_order", {"order_id": ORDER}), bad, bad), "Đơn này sao rồi?", order_id=ORDER)
+    assert r["status"] == "SYSTEM_ONLY"
+    listed = [x["order_id"] for x in TOOLS["search_orders"].run(ctx(), {"status": "can_xu_ly"})["orders"]]
+    assert ORDER not in listed or all(TOOLS["get_order"].run(ctx(), {"order_id": x})["missing_vnd"] == 0
+                                      for x in listed[listed.index(ORDER):] if ctx().finding(x)["priority"] == "P1")
