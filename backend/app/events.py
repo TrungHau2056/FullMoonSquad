@@ -33,6 +33,9 @@ SETUP_COMPLETED = "SETUP_COMPLETED"
 DATA_IMPORTED = "DATA_IMPORTED"
 SOURCE_SYNCED = "SOURCE_SYNCED"
 AI_REVIEWED = "AI_REVIEWED"
+TASK_ADDED = "TASK_ADDED"  # việc shop tự ghi
+TASK_MOVED = "TASK_MOVED"
+TASK_REMOVED = "TASK_REMOVED"
 PARTNER_EVENT = "PARTNER_EVENT"  # tin từ ngân hàng, cổng, hãng giao
 
 Handler = Callable[[str, str, "str | None", "str | None", dict], None]

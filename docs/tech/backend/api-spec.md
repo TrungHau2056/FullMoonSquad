@@ -385,6 +385,10 @@ Hai mức cùng ngày bắt đầu thì trả `409 fee_period_overlap` kèm `con
 | `PUT /settings/setup` | `edit_settings` | – | Đánh dấu đã thiết lập xong |
 | `POST /channels` | `operate` | `{channel, data_source: oms / marketplace / file}` | `201`. Đã có thì `409 channel_exists` |
 | `POST /staff/invitations` | `edit_settings` | `{name, contact, role: accountant / approver2 / viewer}` | `201`. Liên hệ chỉ lưu bản che và mã thay thế. Bản demo không gửi tin mời |
+| `GET /tasks` | `view_settings` | – | Việc shop tự ghi, hạn gần trước. Không có số tiền, không qua duyệt, tách khỏi `/actions` |
+| `POST /tasks` | `operate` | `{title, assignee: owner / accountant, due_on, order_id?}` | `201`. Che số điện thoại, email trong tên việc. Đơn của shop khác thì `422 order_unknown`; đủ 200 việc thì `409 too_many_tasks` |
+| `PUT /tasks/{task_id}` | `operate` | `{status: TODO / WAITING / DONE}` | Đổi trạng thái, ghi nhật ký |
+| `DELETE /tasks/{task_id}` | `operate` | – | Xóa việc, nhật ký vẫn giữ |
 
 Khi không đặt `ONLINE_ONLY`, bản demo tính cả đơn tại quầy và tiền mặt. Ngoài chế độ demo, mặc định chỉ tính web và sàn. Đặt `ONLINE_ONLY=1` để giới hạn ở đơn trực tuyến, vẫn giữ ORD-00219 theo `case_orders` trong `GET /system`. Đặt `ONLINE_ONLY=0` để xem đủ các kênh.
 
@@ -397,7 +401,7 @@ Khi không đặt `ONLINE_ONLY`, bản demo tính cả đơn tại quầy và ti
 
 ### 5.6 Nhật ký
 
-Sự kiện thêm: `DATA_IMPORTED, SOURCE_SYNCED, SOURCE_CHANGED, FEE_VERSION_ADDED, FEE_SCHEDULE_CONFIRMED, FEE_VERSION_VOIDED, RUN_FINISHED, APPROVAL_SETTING_CHANGED, STAFF_INVITED, CHANNEL_ADDED, SETUP_COMPLETED, AI_REVIEWED`. Mỗi dòng có người thao tác, thời điểm, nội dung đổi và căn cứ. Thao tác chỉ xem không ghi.
+Sự kiện thêm: `DATA_IMPORTED, SOURCE_SYNCED, SOURCE_CHANGED, FEE_VERSION_ADDED, FEE_SCHEDULE_CONFIRMED, FEE_VERSION_VOIDED, RUN_FINISHED, APPROVAL_SETTING_CHANGED, STAFF_INVITED, CHANNEL_ADDED, SETUP_COMPLETED, AI_REVIEWED, TASK_ADDED, TASK_MOVED, TASK_REMOVED`. Mỗi dòng có người thao tác, thời điểm, nội dung đổi và căn cứ. Thao tác chỉ xem không ghi.
 
 ### 5.7 Đối chiếu với tên trong bản góp ý
 

@@ -47,6 +47,7 @@ const P = {
   msg: '<path d="M5 5h14a1 1 0 011 1v10a1 1 0 01-1 1h-8l-4 3.500V17H5a1 1 0 01-1-1V6a1 1 0 011-1z"/><path d="M8 10h8M8 13h5"/>',
   out: '<path d="M14 4h4a2 2 0 012 2v12a2 2 0 01-2 2h-4M10 16l-4-4 4-4M6 12h10"/>',
   plug: '<path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 01-12 0zM12 17v4"/>', up: '<path d="M12 15V4M7.500 8.500L12 4l4.500 4.500M5 15v4h14v-4"/>', user: '<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500c1.300-3.700 4.200-5.500 7.500-5.500s6.200 1.800 7.500 5.500"/>',
+  cal: '<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8.500 3v4M15.500 3v4"/>', bell: '<path d="M6 16V11a6 6 0 0112 0v5l1.500 2h-15zM10 21h4"/>', hash: '<path d="M9.500 4L7.500 20M16.500 4l-2 16M4.500 9h16M3.500 15h16"/>',
   mark: '<circle cx="12" cy="12" r="9"/><path d="M8 12.300l2.800 2.800L16 9.500"/>', clock: '<circle cx="12" cy="12" r="8.500"/><path d="M12 7.500V12l3 2"/>'};
 const ic = (n, s = 20, w = 1.8) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[n]}</svg>`;
 const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic("cash") : p === "Chuyển khoản" ? ic("bank") : p === "TikTok Shop" ? "TikTok" : p}</i>`;
@@ -54,7 +55,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, lf: "all", chg: {}, jump: ""};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, own: {}, alt: {}, ord: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, tpl: a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -66,6 +67,8 @@ const cnt = r => r.reduce((t, o) => t + (o.n || 1), 0);
 const host = o => o.same ? byId(o.same) : o;
 const actsOf = o => Object.values(S.acts).filter(a => a.oid === host(o).id);
 const shopActs = () => Object.values(S.acts).filter(a => byId(a.oid).shop === S.shop && !noData(byId(a.oid)));
+/* tasks the shop writes itself: no amount, no approval, never part of the reconciliation result */
+const ownTasks = () => S.own[S.shop] || [], ownById = id => ownTasks().find(t => t.id === id);
 const END = ["rej", "cancel", "closed"];
 const offSrc = () => S.off[S.shop] || {};
 const limit = () => S.lim[S.shop] || MAX;
@@ -155,7 +158,7 @@ function displayUser() {
 const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng"], ["viec", "todo", "Việc cần làm"], ["kenh", "shop", "Kênh bán"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
 const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b, c]; };
 const queue = () => shopActs().filter(mine).sort(arank);
-const todoN = () => shopActs().filter(a => a.st === "ok" && S.role === asgOf(a)).length;
+const todoN = () => [...shopActs(), ...ownTasks()].filter(a => a.st === "ok" && S.role === asgOf(a)).length;
 /* orders with a proposal still waiting for approval; an order handled together with another one is listed once */
 const ASK = ["p1", "p2", "back"];
 const asking = o => !!o.id && !o.same && !noData(o) && actsOf(o).some(a => ASK.includes(a.st));
@@ -310,7 +313,7 @@ function scopeText() {
 const lateTask = a => a.st === "ok" ? dueOf(a) < isoOf(D.cutoff) : ["track", "part", "no", "wait"].includes(a.st) && (a.esc > 0 || (!!a.rem && isoOf(a.rem) < isoOf(D.cutoff)));
 /* Overview shows how far the work has got; the tasks themselves live in Việc cần làm. Dropped proposals are not counted. */
 function progress() {
-  const A = shopActs().filter(a => a.st !== "rej"), of = (...st) => A.filter(a => st.includes(a.st)), n = A.length, me = todoN();
+  const A = [...shopActs().filter(a => a.st !== "rej"), ...ownTasks()], of = (...st) => A.filter(a => st.includes(a.st)), n = A.length, me = todoN();
   const ask = of("p1", "p2", "back"), todo = of("ok"), wait = of("track", "part", "no", "wait"), done = of("closed", "cancel"), late = A.filter(lateTask), ap = mineN();
   const next = todo.map(dueOf).sort()[0], G = [["pg4", "Chờ duyệt", ask, "apv"], ["pg3", "Cần làm", todo, "lam"], ["pg2", "Chờ kết quả", wait, "cho"], ["pg1", "Đã xong", done, "xong"]];
   return `<section class="card prog"><header><h2>Tiến độ công việc</h2>${n ? `<span class="chip ${late.length ? "r" : "g"}">${late.length ? `${late.length} việc trễ hạn` : "Không có việc trễ hạn"}</span>` : ""}</header>
@@ -330,13 +333,6 @@ function home() {
   const owedByCustomers = sumOf(L.filter(o=>o.cust),o=>Math.max(0,openAmt(o)));
   const amount = short ? vnd(short) : cnt(L)+" đơn";
   const checked = all.filter(o=>!noData(o));
-  const noncash = checked.filter(o=>!cashOrder(o));
-  // Some mappings have an indicative amount but no unique contractual net.
-  const netByOrder = o => {
-    const row = window.API_BRIDGE?.findings[o.id];
-    return row ? row.contractual_net_vnd : o.net;
-  };
-  const confirmed = noncash.filter(o=>netByOrder(o)!=null);
   const received = sumOf(checked.filter(o=>!atCounter(o)),o=>o.got || 0), extra = nonSales(D.shops[S.shop]);
   const waiting = sumOf(wait,o=>o.net || 0);
   return `<div class="hi"><div><h1>Tổng quan</h1><p class="sub">${scopeText()} · Đến hết ${D.cutoff}</p></div><button class="btn sm" data-do="upd">${ic("sync",16,2)}Cập nhật dữ liệu</button></div>
@@ -352,11 +348,7 @@ function home() {
       </div>
       <div class="review-links"><button class="link" data-tab="issue">Xem ${cnt(L)} đơn cần xử lý →</button>
         ${hasReview?'<button class="link" data-tab="mapping">Kiểm tra đơn ghép nhầm →</button>':""}</div>
-      ${checked.every(o=>o.id) && checked.length ? `<details class="breakdown"><summary>So tiền phải về với đã nhận</summary>
-        ${kv([["Phải nhận sau phí · "+confirmed.length+" đơn xác định được",vnd(sumOf(confirmed,netByOrder))],["Đã nhận theo dữ liệu nguồn",vnd(received)],["Đơn trả tiền mặt · theo dõi qua kiểm quỹ",cnt(checked.filter(cashOrder))+" đơn"],["Đã khớp hoặc xử lý xong",ok+" đơn"]])}
-        <p class="sub small">Hai tổng trên không gồm tiền mặt. Số đã nhận có thể gồm khoản thu trùng. Các khoản đang về, tiền của khách và tiền thiếu được kiểm tra riêng từng đơn.</p>
-      </details>`:""}
-      ${extra.length ? `<details class="breakdown"><summary>Giao dịch khác trên tài khoản</summary>${kv(extra)}<p class="sub small">Không phải tiền bán hàng, không tính vào các số ở trên.</p></details>` : ""}
+      ${extra.length ? `<details class="breakdown"><summary>Tiền ra vào không phải từ bán hàng</summary>${kv(extra)}<p class="sub small">Không phải tiền bán hàng, không tính vào các số ở trên.</p></details>` : ""}
     </section>
     ${progress()}
     ${chTable()}${checklist()}`;
@@ -375,7 +367,7 @@ const WORK_LANES = [
   {id: "cho", title: "Chờ kết quả", states: ["track", "part", "no", "wait"], icon: "clock", empty: "Các yêu cầu đã gửi sẽ xuất hiện ở đây."},
   {id: "xong", title: "Đã xong", states: ["closed", "cancel"], icon: "mark", empty: "Chưa có việc hoàn tất."}
 ];
-const workDestination = a => a.st === "ok" && asgOf(a) === S.role
+const workDestination = a => a.st === "ok" && (asgOf(a) === S.role || S.role === "own") // the owner may also finish the accountant's task
   ? (["claim", "refund"].includes(a.kind) ? "cho" : "xong") : "";
 
 /* person in charge, shown as initials; the full name is in the tooltip and for screen readers */
@@ -393,37 +385,81 @@ function workCard(a, lane) {
   </article>`;
 }
 
+/* ---------- the shop's own tasks ---------- */
+const OWN_ST = {lam: "ok", cho: "track", xong: "closed"}, OWN_LANE = {ok: "lam", track: "cho", closed: "xong"}, OWN_KEY = "own:";
+const laneName = id => WORK_LANES.find(l => l.id === id).title;
+function ownCard(t) {
+  const lane = OWN_LANE[t.st], late = lateTask(t);
+  return `<article class="work-card own" draggable="true" data-task="${OWN_KEY + t.id}"><div class="work-open"><span class="work-priority">Tự tạo</span><h3>${esc(t.name)}</h3>
+      <div class="work-foot"><span class="work-meta">${lane === "xong" ? "" : `<span class="work-date ${late ? "late" : ""}">${late ? "Trễ hạn · " : ""}Hạn ${dmy(t.due)}</span>`}${t.oid ? `<a href="#/don/${t.oid}" draggable="false">${t.oid}</a>` : ""}</span>${pic(t)}</div></div>
+    <button class="work-record" data-do="ownopen" data-id="${t.id}">Đổi trạng thái ${ic("go", 14)}</button></article>`;
+}
+const ownForm = () => `<label>Tên việc<input class="in" name="t" maxlength="120" autocomplete="off" placeholder="Ví dụ: Gọi J&amp;T hỏi lịch trả tiền"></label>
+  <label>Người làm<select class="in" name="w">${["own", "acc"].map(k => `<option value="${k}" ${k === S.role ? "selected" : ""}>${esc(WHO[k].name)} (${WHO[k].title.toLowerCase()})</option>`).join("")}</select></label>
+  <label>Hạn<input class="in" type="date" name="d" min="${isoOf(D.cutoff)}" value="${plusDays(isoOf(D.cutoff), 2)}"></label>
+  <label>Mã đơn (không bắt buộc)<input class="in" name="o" maxlength="12" autocomplete="off" placeholder="ORD-00047"></label>
+  <p class="sub small">Việc tự tạo không cần duyệt và không đổi số tiền đối soát.</p>`;
+/* returns an error, or "" when it can be saved. An order that already has an open task needs a second press. */
+let ownWarned = "";
+function ownCheck(q) {
+  const t = q.get("t").trim(), d = q.get("d"), oid = q.get("o").trim().toUpperCase();
+  if (t.length < 3) return "Nhập tên việc, ít nhất 3 ký tự.";
+  if (!d || d < isoOf(D.cutoff)) return `Hạn từ ngày ${D.cutoff} trở đi.`;
+  if (!oid) return "";
+  if (!inShop().some(o => o.id === oid)) return `Shop không có đơn ${oid}.`;
+  const same = shopActs().find(a => a.oid === oid && !END.includes(a.st));
+  if (!same || ownWarned === oid) return "";
+  ownWarned = oid;
+  return `Đơn này đã có việc "${same.tname || same.name}". Bấm Thêm việc lần nữa nếu vẫn muốn thêm.`;
+}
+const ownValues = q => ({name: q.get("t").trim(), asg: q.get("w"), due: q.get("d"), oid: q.get("o").trim().toUpperCase()});
+function moveOwn(id, lane) {
+  const t = ownById(id); if (!t || t.st === OWN_ST[lane]) return;
+  t.st = OWN_ST[lane]; say("Đổi trạng thái việc", `${t.name}: ${laneName(lane)}`, t.oid); toast(`Đã chuyển sang ${laneName(lane)}.`); render(true);
+}
+function removeOwn(id) {
+  const t = ownById(id); if (!t) return;
+  S.own[S.shop] = ownTasks().filter(x => x !== t); say("Xóa việc tự tạo", t.name, t.oid); toast("Đã xóa việc."); render(true);
+}
+
 function work() {
   const actions = shopActs().sort((a, b) => Number(lateTask(b)) - Number(lateTask(a)) || arank(a, b));
   const approvals = whole().filter(asking).length;
-  return `<div class="hi work-heading"><h1>Việc cần làm</h1>${approvals ? `<button class="btn sm" data-tab="apv">Xem ${approvals} đơn chờ duyệt ${ic("go", 14)}</button>` : ""}</div>
+  const own = [...ownTasks()].sort((a, b) => a.due.localeCompare(b.due));
+  return `<div class="hi work-heading"><h1>Việc cần làm</h1><div class="acts0">${approvals ? `<button class="btn sm" data-tab="apv">Xem ${approvals} đơn chờ duyệt ${ic("go", 14)}</button>` : ""}<button class="btn sm p" data-do="addtask">+ Thêm việc</button></div></div>
     <div class="work-board" role="region" aria-label="Bảng tiến độ công việc" tabindex="0">${WORK_LANES.map(lane => {
-      const cards = actions.filter(a => lane.states.includes(a.st));
+      const cards = [...actions.filter(a => lane.states.includes(a.st)).map(a => workCard(a, lane.id)), ...own.filter(t => OWN_LANE[t.st] === lane.id).map(ownCard)];
       return `<section class="work-lane" data-lane="${lane.id}" id="lane-${lane.id}" aria-labelledby="lane-title-${lane.id}">
         <header><span class="lane-icon">${ic(lane.icon, 16)}</span><h2 id="lane-title-${lane.id}">${lane.title}</h2><span class="lane-count">${cards.length}</span></header>
-        ${cards.map(a => workCard(a, lane.id)).join("") || `<p class="lane-empty">${lane.empty}</p>`}</section>`;
+        ${cards.join("") || `<p class="lane-empty">${lane.empty}</p>`}</section>`;
     }).join("")}</div>`;
 }
 
 // Dropping opens the same confirmation as the button, including the live API validation.
 let draggedTask = "";
+/* lanes a card may be dropped on: an own task goes anywhere but Chờ duyệt, a proposed one only to its next step */
+function dropLanes(key) {
+  if (key.startsWith(OWN_KEY)) { const t = ownById(key.slice(OWN_KEY.length)); return t ? Object.keys(OWN_ST).filter(l => OWN_ST[l] !== t.st) : []; }
+  const a = S.acts[key], to = a && byId(a.oid).shop === S.shop && workDestination(a);
+  return to ? [to] : [];
+}
 function endWorkDrag() {
   draggedTask = "";
-  document.querySelector(".work-lane.drop-target")?.classList.remove("drop-target");
+  document.querySelectorAll(".work-lane.drop-target").forEach(x => x.classList.remove("drop-target"));
   document.querySelector(".work-card.dragging")?.classList.remove("dragging");
 }
 document.addEventListener("dragstart", e => {
   const card = e.target.closest(".work-card[data-task]");
-  if (!card || !workDestination(S.acts[card.dataset.task])) return;
+  if (!card || !dropLanes(card.dataset.task).length) return;
   draggedTask = card.dataset.task;
   e.dataTransfer.effectAllowed = "move";
   e.dataTransfer.setData("text/plain", draggedTask);
   card.classList.add("dragging");
-  document.getElementById("lane-" + workDestination(S.acts[draggedTask])).classList.add("drop-target");
+  dropLanes(draggedTask).forEach(l => document.getElementById("lane-" + l).classList.add("drop-target"));
 });
 function validWorkDrop(target) {
-  const a = S.acts[draggedTask], lane = target.closest("[data-lane]");
-  return a && lane && byId(a.oid).shop === S.shop && workDestination(a) === lane.dataset.lane;
+  const lane = target.closest("[data-lane]");
+  return !!lane && dropLanes(draggedTask).includes(lane.dataset.lane);
 }
 document.addEventListener("dragover", e => {
   if (validWorkDrop(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
@@ -431,9 +467,9 @@ document.addEventListener("dragover", e => {
 document.addEventListener("drop", e => {
   if (!validWorkDrop(e.target)) return;
   e.preventDefault();
-  const a = S.acts[draggedTask];
+  const key = draggedTask, a = S.acts[key], lane = e.target.closest("[data-lane]").dataset.lane;
   endWorkDrag();
-  DO.did(a, byId(a.oid));
+  if (key.startsWith(OWN_KEY)) moveOwn(key.slice(OWN_KEY.length), lane); else DO.did(a, byId(a.oid));
 });
 document.addEventListener("dragend", endWorkDrag);
 
@@ -643,8 +679,8 @@ const folded = (k, dflt) => `data-fold="${k}" ${FOLD.has(k) ? (FOLD.get(k) ? "op
 /* tasks of one order, grouped by who has to move next; one card per task */
 const needsMe = a => mine(a) || (a.st === "ok" && asgOf(a) === S.role) || (a.st === "no" && S.role === "acc");
 function taskPanel(A, note = "") {
-  const G = [["Cần bạn làm", A.filter(needsMe)], ["Đang chờ", A.filter(a => !needsMe(a) && !END.includes(a.st))], ["Đã xong", A.filter(a => !needsMe(a) && END.includes(a.st))]].filter(g => g[1].length);
-  return `<section class="tasks" aria-label="Việc cần làm">${note}${G.map(([t, l]) => `<h2>${t}<span>${l.length}</span></h2>${l.map(a => prop(a)).join("")}`).join("")}</section>`;
+  const G = [["Cần bạn làm", A.filter(needsMe), "user", "duyet"], ["Đang chờ", A.filter(a => !needsMe(a) && !END.includes(a.st)), "clock", "cho"], ["Đã xong", A.filter(a => !needsMe(a) && END.includes(a.st)), "mark", "xong"]].filter(g => g[1].length);
+  return `<section class="tasks" aria-label="Việc cần làm">${A.length ? `<h2>${ic("todo", 20, 2)}Việc cần làm<span>${A.filter(a => END.includes(a.st)).length}/${A.length} đã xong</span></h2>` : ""}${note}${G.map(([t, l, i, c]) => `<div class="tlane" data-lane="${c}"><h3 class="tgh"><i class="lane-icon">${ic(i, 16, 2)}</i>${t}<span class="lane-count">${l.length}</span></h3>${l.map(a => prop(a)).join("")}</div>`).join("")}</section>`;
 }
 function prop(a) {
   const o = byId(a.oid), r = rule(a), k = a.oid + a.id, acc = S.role === "acc", own = S.role === "own", sign = canSign(a), B = (d, t, c = "") => `<button class="btn sm ${c}" data-act="${d}" data-k="${k}">${t}</button>`;
@@ -652,10 +688,10 @@ function prop(a) {
   const doer = asgOf(a), mineToDo = a.st === "ok" && (S.role === doer || own), edit = sign && a.st !== "back";
   const sent = !a.msg || mineToDo || edit ? "" : `<div><dt>Kênh gửi</dt><dd>${chanOf(a, o)}</dd></div><div class="full"><dt>Tin nhắn gửi ${toWho(a)}</dt><dd class="msgro">${esc(a.msg).replace(/\n+/g, "<br>")}</dd></div>`;
   const askNo = `${own && a.st !== "back" ? B("ask", "Hỏi lại", "ln") : ""}${B("no", "Bỏ", "ln")}`;
-  if (a.st === "p1" && sign) b = `<div class="acts">${B("yes", r.two ? `Tạo việc, gửi ${own ? "kế toán" : "chủ shop"} đồng ý` : "Tạo việc", "p")}${askNo}</div>`;
+  if (a.st === "p1" && sign) b = `<div class="acts">${B("yes", r.two ? `Tạo việc, gửi ${own ? "kế toán" : "chủ shop"}` : "Tạo việc", "p")}${askNo}</div>`;
   else if (a.st === "p1" && own && a.mk !== "own") b = `<div class="acts">${askNo}</div>`;
   else if (a.st === "p2" && sign) b = `<div class="acts">${B("yes", "Đồng ý tạo việc", "p")}${askNo}</div>`;
-  else if (a.st === "back" && own && sign) b = `<div class="acts">${B("yes", r.two ? "Tạo việc, gửi kế toán đồng ý" : "Tạo việc")}${askNo}</div>`;
+  else if (a.st === "back" && own && sign) b = `<div class="acts">${B("yes", r.two ? "Tạo việc, gửi kế toán" : "Tạo việc")}${askNo}</div>`;
   else if (a.st === "back" && acc) b = `<label class="fld">Nội dung bổ sung<textarea class="in" data-ans="${k}" rows="6">${esc(S.aiDown ? "" : answer(o))}</textarea></label><p class="sub small">${S.aiDown ? "Nhập nội dung." : "Kiểm tra trước khi gửi."}</p><div class="acts">${B("reply", r.two ? "Trả lời, gửi chủ shop đồng ý" : "Trả lời và tạo việc", "p")}</div>`;
   else if (mineToDo) b = (hasMsg(a) ? msgStep(a, o, k) : "") + (a.kind === "claim" ? `<p class="small">Gửi tin cho ${toWho(a)}, sau đó bấm Hoàn thành việc và nhập mã yêu cầu.</p>` : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, báo cho khách, sau đó nhập mã hoàn tiền.</p>` : `<p class="small">${a.entry ? "Ứng dụng không ghi sổ. Kế toán kiểm tra gợi ý, tự ghi vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", "Hoàn thành việc", "p")}</div>`;
   else if (["no", "part"].includes(a.st) && (acc || own) && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${vnd(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
@@ -665,15 +701,16 @@ function prop(a) {
   /* reading order: status and task, labelled facts, details on demand, then the one thing the viewer has to do */
   const cur = stOf(a), live = !END.includes(a.st);
   const both = r.two && stepOf(a) === 0, late = live && lateTask(a);
-  const facts = a.st === "rej" ? [["Người bỏ", WHO[a.rejBy || "acc"].name], ["Lý do", esc(a.why2 || "")]] : [["Người làm", `${WHO[doer].name} (${WHO[doer].title.toLowerCase()})`],
-    ...(a.ref ? [[a.kind === "claim" ? "Mã yêu cầu" : "Mã chứng từ", esc(a.ref)], ...(a.sent !== a.amt ? [["Số tiền đã gửi", vnd(a.sent)]] : [])] : []), ...(a.ref && a.rem && live ? [["Nhắc lại", a.rem]] : [])];
+  const fi = (i, t) => `${ic(i, 16)}${t}`;
+  const facts = a.st === "rej" ? [[fi("user", "Người bỏ"), WHO[a.rejBy || "acc"].name], [fi("msg", "Lý do"), esc(a.why2 || "")]] : [[fi("user", "Người làm"), `${WHO[doer].name} (${WHO[doer].title.toLowerCase()})`],
+    ...(a.ref ? [[fi("hash", a.kind === "claim" ? "Mã yêu cầu" : "Mã chứng từ"), esc(a.ref)], ...(a.sent !== a.amt ? [[fi("cash", "Số tiền đã gửi"), vnd(a.sent)]] : [])] : []), ...(a.ref && a.rem && live ? [[fi("bell", "Nhắc lại"), a.rem]] : [])];
   const signed = WHO[a.by[0]]?.name, todo = sign && a.st === "p1" ? `Kiểm tra rồi tạo việc.${r.two ? ` ${own ? "Kế toán" : "Chủ shop"} sẽ đồng ý sau.` : ""}` : sign && a.st === "p2" ? `${signed ? `${signed} đã đồng ý, còn chờ bạn.` : "Còn chờ bạn đồng ý."}`
     : a.st === "back" ? (own && sign ? "Chờ kế toán trả lời. Bạn vẫn có thể tạo việc ngay." : acc ? "Trả lời câu hỏi của chủ shop." : "") : a.st === "no" && a.to !== "Cửa hàng" && b ? "Bổ sung chứng từ hoặc ghi lỗ." : "";
   const more = [a.note ? ["Nguồn", a.note] : 0, both ? ["Cần 2 người đồng ý", `Vì ${r.why}.${free() ? " Ai đồng ý trước cũng được." : ""}`] : 0, a.esc && live ? ["Đã báo", up.slice(0, a.esc).join(", ")] : 0].filter(Boolean);
   const open_t = a.entry ? `Xem gợi ý bút toán${edit ? ", sửa việc" : ""}` : edit ? "Xem và sửa chi tiết" : sent ? `Xem tin gửi ${toWho(a)}` : "Xem chi tiết";
   const body = a.st === "rej" ? "" : `${more.length ? kv(more) : ""}${entry(a)}${taskFields(a, k, edit, sent)}`;
   return `<article class="prop card" id="act-${a.id}"><details class="ptask" ${folded(k + ":t", needsMe(a) || route()[2] === a.id)}><summary><span class="ph"><h3>${esc(a.tname || a.name)}</h3><b class="num">${f(a.amt)} <small>VND</small></b></span>
-      <span class="pmeta">${live ? `<span class="${late ? "late" : ""}">${late ? "Trễ hạn" : `Hạn ${dmy(dueOf(a))}`}</span>` : ""}<span>${cur[0]}</span>${pic(a)}</span></summary>
+      <span class="pmeta">${live ? `<span class="${late ? "late" : ""}">${ic("cal", 14, 2)}${late ? "Trễ hạn" : `Hạn ${dmy(dueOf(a))}`}</span>` : ""}<span>${cur[0]}</span>${pic(a)}</span></summary>
     ${kv(facts)}
     ${a.st === "cancel" ? '<p class="sub small">Tiền đã về trước khi gửi. Yêu cầu đã tự hủy.</p>' : ""}
     ${body ? `<details class="pmore" ${folded(k)}><summary>${open_t}</summary>${body}</details>` : ""}
@@ -1092,6 +1129,19 @@ const CMD = {
     $("[data-save]", sheet).onclick = () => { const n = int($("[data-lim]", sheet).value); if (!n || n > MAX) return toast(`Hạn mức từ 1 đến ${f(MAX)} VND.`);
       if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } close(); render(true); };
     if (!sheet.open) sheet.showModal();
+  },
+  addtask() {
+    ownWarned = "";
+    ask("Thêm việc", ownForm(), "Thêm việc", q => {
+      const bad = ownCheck(q); if (bad) return bad;
+      const t = {id: "T" + Date.now(), st: "ok", ...ownValues(q)}; t.rem = dmy(t.due);
+      (S.own[S.shop] = S.own[S.shop] || []).push(t); say("Thêm việc", t.name, t.oid); toast("Đã thêm việc.");
+    });
+  },
+  ownopen(el) {
+    const t = ownById(el.dataset.id); if (!t) return;
+    ask("Đổi trạng thái", `<p><b>${esc(t.name)}</b></p><label>Trạng thái<select class="in" name="s">${Object.keys(OWN_ST).map(l => `<option value="${l}" ${OWN_ST[l] === t.st ? "selected" : ""}>${laneName(l)}</option>`).join("")}</select></label><div><button type="button" class="link" data-rm>Xóa việc này</button></div>`, "Lưu", q => { moveOwn(t.id, q.get("s")); });
+    $("[data-rm]", sheet).onclick = e => { const b = e.target; if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Bấm lần nữa để xóa"; return; } sheet.close(); removeOwn(t.id); };
   },
   uplpick() { S.how = S.how || {}; uplPick(); },
   apiwin() { S.how = S.how || {}; apiWin(); },

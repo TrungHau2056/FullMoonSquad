@@ -34,6 +34,7 @@
 
   bridge.post = post;
   bridge.put = (user, path, body) => call(user, path, { method: "PUT", body: JSON.stringify(body || {}) }, { "Content-Type": "application/json" });
+  bridge.del = (user, path) => call(user, path, { method: "DELETE" }, {});
   bridge.get = (user, path) => call(user, path, {}, {});
   bridge.token = token;
 

@@ -348,6 +348,19 @@ class InvitationIn(BaseModel):
     role: Literal["accountant", "approver2", "viewer"]
 
 
+class TaskIn(BaseModel):
+    model_config = _example(title="Gọi J&T hỏi lịch trả tiền", assignee="accountant", due_on="2026-12-05", order_id="ORD-00047")
+    title: str = Field(min_length=3, max_length=120)
+    assignee: Literal["owner", "accountant"]
+    due_on: date
+    order_id: str | None = Field(default=None, pattern=ORDER, description="Bỏ trống nếu việc không gắn với đơn nào")
+
+
+class TaskMoveIn(BaseModel):
+    model_config = _example(status="DONE")
+    status: Literal["TODO", "WAITING", "DONE"]
+
+
 class SourceIn(BaseModel):
     source_type: Literal["oms", "bank", "books", "gateway", "carrier", "marketplace"]
     mode: Literal["api", "file", "sample"]
@@ -1008,6 +1021,35 @@ async def invite_staff(body: InvitationIn, request: Request, authorization=Depen
     p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
     return await idempotent(request, C().conn, p.user_id,
                             lambda: (201, C().settings.invite(p.merchant_id, p.actor, body.name, body.contact, body.role)))
+
+
+# ------------------------------------------------------------------ việc shop tự ghi
+@r.get("/tasks", **doc(SETTINGS, "Việc shop tự ghi"))
+async def list_tasks(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Không có số tiền, không qua duyệt, không đổi kết quả đối soát. Việc xử lý đơn lệch nằm ở `/actions`."""
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return dict(data=C().tasks.list(p.merchant_id))
+
+
+@r.post("/tasks", status_code=201, **doc(SETTINGS, "Thêm một việc", {
+    409: "Đã đủ 200 việc (`too_many_tasks`)", 422: "Sai định dạng (`invalid_input`), tên quá ngắn (`title_required`), không có đơn này "
+    "(`order_unknown`), dùng lại khóa (`idempotency_key_reused`)"}, idempotency=True))
+async def add_task(body: TaskIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id, lambda: (201, C().tasks.add(
+        p.merchant_id, p.actor, body.title, body.assignee, body.due_on.isoformat(), body.order_id)))
+
+
+@r.put("/tasks/{task_id}", **doc(SETTINGS, "Đổi trạng thái một việc", {404: "Không có việc này (`not_found`)"}))
+async def move_task(task_id: str, body: TaskMoveIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return C().tasks.move(p.merchant_id, p.actor, task_id, body.status)
+
+
+@r.delete("/tasks/{task_id}", **doc(SETTINGS, "Xóa một việc", {404: "Không có việc này (`not_found`)"}))
+async def remove_task(task_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return C().tasks.remove(p.merchant_id, p.actor, task_id)
 
 
 # ------------------------------------------------------------------ audit

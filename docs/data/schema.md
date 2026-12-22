@@ -329,6 +329,7 @@ File tạo bảng: [schema_v2.sql](../../backend/app/adapters/schema_v2.sql). Ch
 | Mời nhân viên | `staff_invitations` | Tên, vai trò, liên hệ đã che và mã thay thế |
 | Thiết lập lần đầu | `shop_setup` | Ai hoàn thành thiết lập và xác nhận biểu phí, lúc nào |
 | Kế toán chấm AI | `ai_reviews` | Bốn câu hỏi có/không cho một câu trả lời hoặc bản nháp |
+| Việc shop tự ghi | `own_tasks` ([schema_v3.sql](../../backend/app/adapters/schema_v3.sql)) | Tên việc, người làm, hạn, đơn nếu có, trạng thái. Không có số tiền, tách khỏi `actions` |
 | Tổng quan theo kênh | view `shop_overview` | Số đơn, đơn khớp, tiền đã về, đang về, còn thiếu |
 
 ```mermaid

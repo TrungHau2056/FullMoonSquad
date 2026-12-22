@@ -67,7 +67,7 @@ Phần A đến D dùng shop **Organic Góc Bếp**. Phần E đến F dùng sho
 | # | Tính năng | Cách bấm | Phải thấy |
 |---|---|---|---|
 | 23 | Khách bị trừ tiền hai lần | Mở ORD-00373 | Hoàn khách 931,000 cần một người duyệt. Sửa sổ 922,807 cần hai người |
-| 24 | Thứ tự duyệt | Vai trò chủ shop, mở ORD-00373 khi chưa ai duyệt | Bấm được "Tạo việc, gửi kế toán đồng ý"; sau đó đổi vai kế toán để đồng ý. Đổi sang "Kế toán luôn duyệt trước" trong Cài đặt thì chủ shop chỉ thấy "Chờ kế toán tạo việc" |
+| 24 | Thứ tự duyệt | Vai trò chủ shop, mở ORD-00373 khi chưa ai duyệt | Bấm được "Tạo việc, gửi kế toán"; sau đó đổi vai kế toán để đồng ý. Đổi sang "Kế toán luôn duyệt trước" trong Cài đặt thì chủ shop chỉ thấy "Chờ kế toán tạo việc" |
 | 25 | Thêm kênh bán | Kênh bán → **Thêm kênh bán** → Lazada | Có trong danh sách. Thêm lần nữa thì không được |
 | 26 | Mời nhân viên, đổi hạn mức | Vai trò chủ shop: Hệ thống → Nhân viên và phân quyền → **Mời nhân viên**, rồi **Sửa quy tắc** | Số điện thoại bị che. Hạn mức không đặt được quá 1,000,000 |
 | 27 | Nhật ký | Hệ thống → Nhật ký | Có đủ việc vừa làm: ai, lúc nào, đổi gì |

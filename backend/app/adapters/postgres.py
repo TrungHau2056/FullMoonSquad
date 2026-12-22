@@ -1,4 +1,4 @@
-"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql và schema_v2.sql (42 bảng, có khóa ngoại).
+"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql, schema_v2.sql và schema_v3.sql (43 bảng, có khóa ngoại).
 
 - Trạng thái (đề xuất, lượt duyệt, consent, lượt chạy AI, hỏi đáp, khóa chống gửi trùng, tin đối tác, nhật ký): đọc và
   ghi thẳng ở Postgres.
@@ -104,18 +104,21 @@ class PgState:
             self._upgrade()
 
     def _upgrade(self) -> None:
-        """Thêm các bảng của schema_v2.sql, đúng một lần. Nằm trong giao dịch và khóa của __init__ nên hỏng giữa chừng thì hủy hết.
+        """Thêm các bảng của schema_v2.sql rồi schema_v3.sql, mỗi file đúng một lần. Nằm trong giao dịch và khóa của __init__ nên
+        hỏng giữa chừng thì hủy hết.
 
         Database ở xa chỉ được nâng cấp bởi bản đang chạy trên web: mở thử ở máy cá nhân không được đổi bảng thật."""
-        mark = "schema2:" + hashlib.sha256(repo.SCHEMA_V2_SQL.encode()).hexdigest()[:16]
-        if self.execute("SELECT 1 FROM once_marks WHERE mark = ?", (mark,)):
-            return
-        if self._run("SELECT to_regclass(%s)", (f"{SCHEMA}.fee_versions",)).fetchone()[0] is not None:
-            raise RuntimeError("schema_v2.sql đã đổi nhưng database còn bảng cũ: cần nâng cấp bảng trước khi chạy")
-        if not (config.MULTI_SERVER or self._is_local()):
-            raise RuntimeError("Database ở xa chưa có bảng mới. Chạy ở máy thì để trống DATABASE_URL")
-        self._conn.execute((Path(__file__).parent / "schema_v2.sql").read_text(encoding="utf-8"))
-        repo.first_time(self, mark, datetime.now(VN_TZ).isoformat(timespec="seconds"))
+        for name, prefix, sql, first in (("schema_v2.sql", "schema2:", repo.SCHEMA_V2_SQL, "fee_versions"),
+                                         ("schema_v3.sql", "schema3:", repo.SCHEMA_V3_SQL, "own_tasks")):
+            mark = prefix + hashlib.sha256(sql.encode()).hexdigest()[:16]
+            if self.execute("SELECT 1 FROM once_marks WHERE mark = ?", (mark,)):
+                continue
+            if self._run("SELECT to_regclass(%s)", (f"{SCHEMA}.{first}",)).fetchone()[0] is not None:
+                raise RuntimeError(f"{name} đã đổi nhưng database còn bảng cũ: cần nâng cấp bảng trước khi chạy")
+            if not (config.MULTI_SERVER or self._is_local()):
+                raise RuntimeError("Database ở xa chưa có bảng mới. Chạy ở máy thì để trống DATABASE_URL")
+            self._conn.execute((Path(__file__).parent / name).read_text(encoding="utf-8"))
+            repo.first_time(self, mark, datetime.now(VN_TZ).isoformat(timespec="seconds"))
 
     def _is_local(self) -> bool:
         return psycopg.conninfo.conninfo_to_dict(self.url).get("host") in ("127.0.0.1", "localhost")
