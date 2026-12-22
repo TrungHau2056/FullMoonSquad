@@ -103,6 +103,22 @@ async function check(browser, width, contact) {
   await page.click("#submit");
   await ready();
   assert.equal(await page.locator('[data-do="logout"]').count(), 0);
+  // The confirmation shows on the last upload step only. Closing there imports nothing.
+  await page.evaluate(() => location.hash = "#/ket-noi");
+  await page.click('[data-do="uplwin"]');
+  await page.selectOption("#sheet [data-src-pick], #sheet [data-pick]", "bank");
+  const csv = await page.evaluate(() => TPL.bank.join(",") + "\n" + TPL.bank.map(c => /ngày/i.test(c) ? "02/12/2026" : /tiền ra/i.test(c) ? "" : /tiền/i.test(c) ? "1000" : "TEST1").join(",") + "\n");
+  await page.setInputFiles("#sheet input[type=file]", {name: "test.csv", mimeType: "text/csv", buffer: Buffer.from(csv)});
+  for (let i = 0; i < 3 && !await page.locator("#sheet .fileok").count(); i++) {
+    const at = await page.innerText("#sheet .wz");
+    await page.click("#sheet [data-nx]:enabled");
+    await page.waitForFunction(at => document.querySelector("#sheet .wz").innerText !== at || document.querySelector("#sheet .err:not([hidden])"), at);
+  }
+  assert.match(await page.innerText("#sheet .wz"), /3\/3/);
+  assert.match(await page.innerText("#sheet .fileok"), /xác nhận file này của shop/);
+  assert.match(await page.innerText("#sheet [data-nx]:enabled"), /^Nhập [1-9]/);
+  if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/${process.argv[2] ? "srv" : "html"}-${width}-upload.png`});
+  await page.click("#sheet [data-x]");
   await click("reset");
   await page.waitForSelector("#profile-form");
   assert.equal(await page.inputValue("#companyName"), "");

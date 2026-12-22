@@ -632,5 +632,12 @@ body{background:#f0f6f3}
   .hi,.case .ct,.case .why{padding:18px}
 }
 .cg:has(.case) .tf [data-asg],.cg:has(.case) .tf [data-due]{font-weight:700}
+
+/* Text buttons keep a 42px touch area without pushing their card or note taller. */
+.main .card>header>.link,.main .note>.link{margin-block:-10px}
+.srcs{padding-block:10px} .srcs .box{margin:0}
+.prevt th.num+th:not(.num),.prevt td.num+td:not(.num){padding-left:28px}
+.fileok{margin-top:14px} .balance .breakdown{margin-top:6px;padding-top:4px} .balance .breakdown:last-child:not([open]){margin-bottom:-10px}
+.money-tiles .tile span:before{flex:none}
 .ordp,.sheet label.ordp{display:flex;align-items:center;justify-content:flex-start;gap:12px;cursor:pointer} .ordp input{flex:none;width:18px;height:18px;accent-color:var(--green-d)}
 .msgs{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px} .msgs h4{margin:0;font-size:15px} .msgs .acts{align-items:center}
