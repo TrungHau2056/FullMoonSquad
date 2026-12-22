@@ -30,14 +30,16 @@ from ..validator.meaning import from_finding
 from ..validator.validator import RECORD_RE
 from . import sources as src
 from .checks import Facts, check
-from .tools import TOOLS, ToolContext, brief, tools_for
+from .tools import PARTNERS, TOOLS, ToolContext, brief, tools_for
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
-PROMPT_VERSION = "chat-v5"
+PROMPT_VERSION = "chat-v6"
 MAX_ROUNDS = 6  # số lần gọi AI tối đa cho một câu hỏi, tính cả lần viết lại
 MAX_SECONDS = 90
 HISTORY_TURNS = 6
 ORDER_RE = re.compile(r"\bORD-\d{5}\b")
+WORK_RE = re.compile(r"việc|xử lý|làm gì|đòi tiền|hoàn tiền|sửa sổ|đề xuất|khiếu nại", re.I)
+TASK_FIELDS = ("order_id", "action_type", "label", "amount_vnd", "partner", "approvals_needed")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n")
 
 
@@ -198,18 +200,21 @@ class ChatService:
 
     @staticmethod
     def _attach_tasks(turn: dict, ctx: ToolContext) -> None:
-        """AI hay gợi ý "tạo việc" mà quên gọi prepare_task, nên không có nút. Server tự chuẩn bị việc cho đơn đang xem
-        và cho đơn câu trả lời nói tới khi có nhắc đến việc cần làm; prepare_task tự bỏ qua đơn đã khớp, đang về hoặc đã có việc."""
+        """Nút dưới câu trả lời do server quyết định, không chờ AI nhớ gọi prepare_task. Việc chưa lập: nút Gửi đi duyệt.
+        Việc đã lập mà chưa xong: có `step`, nút Mở việc. Áp dụng cho đơn đang xem và các đơn được nêu khi nói về việc cần làm."""
         named = list(dict.fromkeys(ORDER_RE.findall(turn["answer"] or "")))
-        hint = re.search(r"tạo việc|lập việc|đòi tiền|hoàn tiền|sửa sổ|đề xuất|khiếu nại", turn["answer"] or "", re.I)
+        hint = WORK_RE.search(turn["question"]) or WORK_RE.search(turn["answer"] or "")
         wanted = ([turn["order_id"]] if turn["order_id"] else []) + (named[:3] if hint else [])
         have = {x["order_id"] for x in turn.setdefault("tasks", [])}
         for oid in dict.fromkeys(wanted):
-            if oid in have or not ctx.finding(oid):
+            f = ctx.finding(oid)
+            if oid in have or not f:
                 continue
             out = TOOLS["prepare_task"].run(ctx, {"order_id": oid})
             if out.get("ready"):
-                turn["tasks"].append({k: out[k] for k in ("order_id", "action_type", "label", "amount_vnd", "partner", "approvals_needed")})
+                turn["tasks"].append({k: out[k] for k in TASK_FIELDS})
+            elif todo := brief(ctx, f, {})["open_tasks"]:
+                turn["tasks"].append(dict(order_id=oid, partner=PARTNERS.get(f["provider"], f["provider"]), **todo[0]))
 
     def _lookup(self, call: dict, tools: dict, ctx: ToolContext, facts: Facts, turn: dict) -> dict:
         t = tools.get(call["name"]) or next((x for n, x in tools.items() if n.lower() == call["name"].lower()), None)
@@ -220,7 +225,7 @@ class ChatService:
             try:
                 out, failed = t.run(ctx, call["input"] or {}), False
                 if t.name == "prepare_task" and out.get("ready") and out["order_id"] not in [x["order_id"] for x in turn.setdefault("tasks", [])]:
-                    turn["tasks"].append({k: out[k] for k in ("order_id", "action_type", "label", "amount_vnd", "partner", "approvals_needed")})
+                    turn["tasks"].append({k: out[k] for k in TASK_FIELDS})
                 facts.add([out, call["input"]])  # mốc ngày AI dùng để lọc cũng được nhắc lại ("đến hết 06/12")
             except Exception as e:  # tham số lạ: báo lại cho AI, không làm hỏng câu hỏi
                 telemetry.log("chat_lookup_failed", logging.ERROR, tool=t.name, error=type(e).__name__,
@@ -252,7 +257,7 @@ class ChatService:
         ids = [turn["order_id"]] if turn["order_id"] else ORDER_RE.findall(turn["question"].upper())
         lines = []
         for f in filter(None, map(ctx.finding, ids[:5])):
-            b = brief(f, ctx.causes())
+            b = brief(ctx, f, ctx.causes())
             due = f", hạn trả {'/'.join(reversed(b['due_date'].split('-')))}" if b["due_date"] else ""
             lines.append(f"- {b['order_id']}: {b['status_label']}. Phải nhận {v(b['must_receive_vnd'])}, đã nhận "
                          f"{v(b['received_vnd'])}, còn thiếu {v(b['missing_vnd'])}{due}.")

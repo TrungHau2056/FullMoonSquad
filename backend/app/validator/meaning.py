@@ -36,6 +36,7 @@ MISSING_RE = re.compile(r"\b(?:thiếu|nợ)\b", re.I)
 BOOK_RE = re.compile(r"\bsổ\b|bút\s+toán|hạch\s+toán|thu\s+hộ", re.I)
 # Câu nói về nhóm đơn khác, không phải đơn vừa nhắc ở câu trước.
 OTHERS_RE = re.compile(r"\b(?:các|những|mọi|tất\s+cả|\d+)\s+đơn\b|\bđơn\s+(?:khác|còn\s+lại|đang\s+về)\b|\bcả\s+shop\b|\btổng\b", re.I)
+UNPAID_RE = re.compile(r"\bchưa\s+(?:thấy\s+)?(?:nộp|chuyển|trả|thanh\s+toán|về)\b", re.I)
 UNLINKED = {"ORDER_MAPPING_ERROR", "TRANSFER_UNMATCHED"}
 
 
@@ -50,6 +51,7 @@ class OrderMeaning:
     refunds: set[int] = field(default_factory=set)
     received: int = 0
     under_way: bool = False  # có hành động đã được làm thật ở ngoài app
+    settled: bool = False    # đã thu, hoàn hoặc ghi lỗ xong trong app, không còn tiền thiếu hay thừa
     refunded: bool = False   # chứng từ cho thấy khách đã được hoàn
 
 
@@ -71,7 +73,7 @@ def from_finding(f: dict, status: str, recommended: list[dict], saved: list[dict
     claims |= {ex[k] for k in ("disputed_vnd", "dispute_fee_vnd") if ex.get(k)}  # hai phần của khoản bị trừ tranh chấp
     done = [a for a in saved if a["status"] in DONE]
     return OrderMeaning(status, f["root_cause_code"], f["open_exposure_vnd"], f.get("days_overdue") or 0, claims, refunds,
-                        received=f["received_vnd"], under_way=bool(done), refunded=synced or any(a["action_type"] == "REFUND" for a in done))
+                        received=f["received_vnd"], settled=bool(f.get("settled_vnd")) and not f["open_exposure_vnd"], under_way=bool(done), refunded=synced or any(a["action_type"] == "REFUND" for a in done))
 
 
 def _num(s: str) -> int:
@@ -142,6 +144,8 @@ def meaning_errors(text: str, orders: dict[str, OrderMeaning], focus: str | None
             out.append(f"{who}: hệ thống không kết luận shop mất tiền ở đơn này")
         if every(lambda o: o.days_overdue == 0) and _said(LATE_RE, sentence, conditional_ok=True):
             out.append(f"{who}: đơn này chưa quá hạn")
+        if every(lambda o: o.settled) and UNPAID_RE.search(sentence):
+            out.append(f"{who}: tiền của đơn này đã xử lý xong, không còn là khoản chưa trả")
         claim = _said(CLAIM_RE, sentence, conditional_ok=True) or _said(ASK_RE, sentence, conditional_ok=True)
         if wait and claim:
             out.append(f"{who}: tiền chưa tới hạn, chưa được giục đòi")
