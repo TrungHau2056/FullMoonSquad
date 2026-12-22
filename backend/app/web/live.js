@@ -86,10 +86,10 @@
 
   function extra(o, x, i) { // đề xuất không có sẵn trong danh sách của UI
     const base = { oid: o.id, amt: x.amount_vnd, to: "Sổ kế toán", note: "", msg: "", type: x.action_type };
-    if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "áp dụng cho mọi bút toán ghi vào sổ kế toán",
-      name: `Ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
+    if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "áp dụng cho mọi việc liên quan đến sổ kế toán",
+      name: `Nhờ kế toán ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
       entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, x.amount_vnd], ["Có", "131", "Phải thu khách hàng", o.id, x.amount_vnd]] };
-    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi lần sửa sổ kế toán" };
+    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi việc liên quan đến sổ kế toán" };
     return { ...bridge.toAct(x, 0, o.p, o.shop), oid: o.id, id: "B" + i };
   }
 
@@ -147,7 +147,7 @@
         else if (p.source === "ai") row("Soạn đề xuất", name, oid, "Chứng từ và kết quả đối soát của đơn");
         else if (p.source === "manual") row("Lập đề xuất", name, oid);
       } else if (e.event_type === "ACTION_STATUS_CHANGED") {
-        if (p.event === "draft" && a && a.rcpt) row("Soạn bút toán ghi sổ", name, oid, "Báo Có ngân hàng");
+        if (p.event === "draft" && a && a.rcpt) row("Gợi ý bút toán ghi sổ", name, oid, "Báo Có ngân hàng");
         else if (p.after === "CANCELLED") row("Hủy yêu cầu", `${name}, không cần làm nữa`, oid, "Đối soát lại trước khi thực hiện");
         else if (p.event === "executed") row(a && a.kind === "refund" ? "Đã hoàn tiền" : a && a.kind === "claim" ? "Đã gửi" : "Đã ghi sổ", `${name}${a && a.ref ? `, mã ${a.ref}` : ""}`, oid);
         else if (p.event === "partner_reply") row("Đã ghi phản hồi của đối tác", name, oid);
