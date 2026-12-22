@@ -433,13 +433,8 @@
       async q => { await L.api(bridge.put(L.uid("own"), "/settings/approval", { single_approver_limit_vnd: int(q.get("l")), second_approver_invite_id: q.get("s") || null, approval_order: q.get("ord") })); return "Đã lưu quy tắc duyệt."; });
   };
 
-<<<<<<< HEAD
-  /* ---------- Hệ thống: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
-  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"], ["terms", "Điều khoản và chia sẻ dữ liệu"]]],
-=======
   /* ---------- Thiết lập: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
-  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
->>>>>>> origin/main
+  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"], ["terms", "Điều khoản và chia sẻ dữ liệu"]]],
     ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
     const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit()), both = free() ? "Cả hai, ai duyệt trước cũng được" : "Kế toán trước, chủ shop sau";
