@@ -12,7 +12,7 @@ const port = Number(process.env.OWNER_PORT || 8000);
     const idle = () => p.waitForFunction(() => !LIVE.busy());
     const role = async r => { await p.selectOption("[data-set=role]", r); await p.waitForTimeout(150); };
     const open = async o => { await p.evaluate(o => { location.hash = "#/don/" + o; }, o); await p.waitForSelector(".prop"); };
-    const acts = k => p.$$eval(`.prop [data-act][data-k="${k}"]`, e => e.map(x => x.dataset.act).filter(x => x !== "copy"));
+    const acts = k => p.$$eval(`.prop [data-act][data-k="${k}"]`, e => e.map(x => x.dataset.act).filter(x => !["copy", "draft"].includes(x)));
     const st = k => p.evaluate(k => S.acts[k].st, k);
     const yes = async k => { await p.click(`[data-act=yes][data-k="${k}"]`); const c = p.locator("#sheet input[name=c]"); if (await c.count()) await c.check(); await p.click("#sheet form button.btn.p"); await idle(); };
     const pick = two => p.evaluate(two => { const a = shopActs().find(a => a.st === "p1" && !!rule(a).two === two); return [a.oid, a.oid + a.id]; }, two);

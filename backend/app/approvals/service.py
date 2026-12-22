@@ -29,6 +29,10 @@ EVIDENCE_LABEL = {"bank_credit": "báo có ngân hàng", "refund": "bản ghi ho
 SYSTEM_MAKER = "system:rule-engine"
 
 
+# Việc cần nhắn đối tác: AI soạn được tin. Tin cho khách hay cửa hàng thì UI có mẫu sẵn, không gọi AI.
+MESSAGE_TYPES = ("CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST")
+
+
 def now() -> str:
     return datetime.now(VN_TZ).isoformat(timespec="seconds")
 
@@ -241,6 +245,42 @@ class ApprovalService:
                                           required_approvals=a["required_approvals"], reason=a["label"],
                                           source=a["source"]))
         return dict(action=a, ai_run=run, finding_status=status, message=None)
+
+    def message(self, *args, **kw) -> dict:
+        return drive(self.message_steps(*args, **kw))
+
+    def _message_open(self, merchant_id: str, action_id: str, actor: Actor) -> dict:
+        a = self.get(merchant_id, action_id)
+        fsm.guard_outcome(a, actor, "executed")  # chỉ kế toán, chủ shop; việc đã tạo xong và chưa làm
+        return a
+
+    def message_steps(self, merchant_id: str, action_id: str, actor: Actor, *, text: str | None = None,
+                      simulate: str | None = None) -> Steps:
+        """Tin nhắn của một việc đã tạo, tách khỏi bước tạo việc. Có `text`: lưu chữ người viết, không gọi AI.
+        Không có: Advisor soạn mẫu gửi đối tác. Chỉ đổi lời nhắn, không đổi số tiền, trạng thái hay lượt duyệt."""
+        a, run = self._message_open(merchant_id, action_id, actor), None
+        if text is None:
+            if a["action_type"] not in MESSAGE_TYPES:
+                raise DomainError("no_message", "Việc này không cần AI soạn tin.", 409)
+            if self.runner is None:
+                raise DomainError("llm_unavailable", "Chưa cấu hình AI.", 503)
+            run = yield from self.runner.steps("advisor", merchant_id, a["order_id"], actor.user_id, action_id=action_id,
+                                               simulate=simulate)
+            if run["status"] != "VALID" or run["output"]["kind"] != "claim_draft":
+                return dict(action=None, ai_run=run, message="AI chưa soạn được tin. Tự viết hoặc thử lại sau.")
+        with db.transaction(self.conn):
+            a = self._message_open(merchant_id, action_id, actor)  # AI viết mất vài giây: việc có thể đã làm xong
+            if run:
+                out = run["output"]
+                a["ai_run_id"] = run["run_id"]
+                a["draft"] = dict(text=out["text"], kind=out["kind"], evidence_refs=out["evidence_refs"],
+                                  assumptions=out.get("assumptions", []), written_by="ai")
+            else:
+                old = a.get("draft") or {}
+                a["draft"] = old | dict(text=redact(text), edited_by=actor.user_id,
+                                        written_by="ai" if old.get("written_by") == "ai" else "human")
+            self._save(a, actor.user_id, a["status"], "message")
+        return dict(action=a, ai_run=run, message=None)
 
     def _check_refund(self, f: dict, amount: int) -> None:
         """Không hoàn quá số khách đã trả cho đơn, trừ phần đã hoàn và phần đang chờ hoàn ở đề xuất khác."""

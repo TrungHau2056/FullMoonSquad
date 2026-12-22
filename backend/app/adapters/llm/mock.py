@@ -149,7 +149,7 @@ def advisor(p: dict) -> dict:
                     f"{(shp or {}).get('shipment_id', '')} (đơn {oid}). Số tiền thu hộ {_v(cod)}, phí vận chuyển theo hợp đồng "
                     f"{r['contract_id']} là {_v(fee)}, số cần chuyển {_v(net)}. Hạn chuyển theo hợp đồng {_d(exp)}, "
                     f"ân hạn tới {_d(grace)}. Tới ngày chốt {_d(r['cutoff_date'])} chưa thấy tiền về.\n\n"
-                    f"Chứng từ: {', '.join(refs)}.\n\nHồ sơ này là bản nháp, cần {appr_txt} trước khi gửi.")
+                    f"Chứng từ: {', '.join(refs)}.")
         else:
             text = (f"Hãng {r['provider']} đã thu hộ {_v(cod)} cho đơn {oid} nhưng chưa chuyển tiền. Sau phí {_v(fee)}, "
                     f"shop cần nhận {_v(net)}, hạn {_d(exp)}, ân hạn {_d(grace)}. Đã quá hạn {r['days_overdue']} ngày. "
