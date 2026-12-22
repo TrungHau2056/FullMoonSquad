@@ -63,6 +63,7 @@ def test_message_step_is_checked_too(client, login):
     assert bad.status_code == 422 and bad.json()["code"] == "internal_code_in_message"
     good = client.post(f"{url}/message", headers=h | {"Idempotency-Key": "leak-step-0003"}, json=dict(text="Nhờ J&T kiểm tra đơn ORD-00047."))
     assert good.status_code == 200 and "ORD-00047" in good.json()["draft"]["text"]
+    assert client.post("/api/v1/demo/reset", headers=h | {"Idempotency-Key": "leak-step-0004"}, json={}).status_code < 300  # kho dùng chung: trả lại như cũ
 
 
 def test_advisor_is_not_given_what_it_must_not_say(client):
