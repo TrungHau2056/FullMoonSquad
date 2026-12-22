@@ -55,8 +55,8 @@ Mức độ: **P0** người dùng không hiểu hoặc không làm tiếp đư�
 | UX-34 | NG | Đơn hàng, Việc cần làm | Hai mục chồng nhau | P1 | Duyệt chuyển hết sang Đơn hàng, tab "Chờ duyệt". Việc cần làm chỉ còn việc đã duyệt và theo dõi đối tác (hãng vận chuyển, sàn), việc trễ hạn lên đầu | Đã sửa |
 | UX-35 | NG | Kênh bán | Chưa làm rõ công dụng chính | P1 | Biểu đồ doanh thu theo kênh ở đầu trang, đề xuất xếp theo doanh thu (bản của Quỳnh); tiền theo kênh nằm ở Tổng quan | Đã sửa |
 | UX-36 | NG | Tổng quan | Merchant quan tâm quản lý dòng tiền, nên có mục riêng | P1 | Đã thử mục Dòng tiền riêng nhưng trùng nhiều với Tổng quan, nên gộp lại: Tổng quan có đã về, đang về, còn thiếu theo từng kênh. Chưa có so sánh theo tháng | Đã sửa |
-| UX-37 | NG | Đăng ký | Merchant có thể chưa có email; phải đăng ký lại nhiều lần | P1 | Đăng ký bằng số điện thoại, không hỏi email; tách riêng Đăng ký, Đăng nhập (số điện thoại, mật khẩu) như Sapo, TikTok Shop, xong mới vào thiết lập 3 bước. Chưa có mã xác thực thật | Đã sửa |
-| UX-38 | NG | Đăng ký, Nhân viên | Chọn vai trò lúc đăng ký gây rối, chủ shop nên phân quyền | P1 | Người đăng ký là chủ shop. Kế toán đăng nhập bằng số điện thoại hoặc email được mời | Đã sửa |
+| UX-37 | NG | Onboarding | Merchant có thể chưa có email; phải đăng ký lại nhiều lần | P1 | Hồ sơ shop hỏi số điện thoại thay cho email, có nút điền thông tin mẫu. Bản demo bỏ hẳn màn đăng ký, đăng nhập, vào thẳng onboarding | Đã sửa |
+| UX-38 | NG | Onboarding, Nhân viên | Chọn vai trò lúc đăng ký gây rối, chủ shop nên phân quyền | P1 | Người làm onboarding là chủ shop, mời và phân quyền nhân viên ở mục Hệ thống | Đã sửa |
 | UX-39 | NG | Đăng ký | Shop chưa đăng ký kinh doanh: cần yêu cầu giấy tờ gì | P2 | Chưa làm, cần chốt yêu cầu pháp lý | Mở, cần team chốt |
 
 ## Tổng hợp

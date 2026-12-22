@@ -227,6 +227,6 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     for (const x of ["app.js", "live.js", "shop.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
-    FMSOnboarding.mount({onComplete(profile, how) { if (how === "login") location.hash = "#/hom-nay"; return start(); }});
+    FMSOnboarding.mount({onComplete: start});
   });
 })();

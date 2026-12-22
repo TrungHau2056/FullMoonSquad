@@ -34,29 +34,17 @@ async function check(browser, width, contact) {
   };
 
   await page.goto(url + "#/bat-dau");
-  const register = async who => {
-    await page.fill('#register [name="phone"]', who);
-    await page.fill('#register [name="password"]', "matkhau123");
-    await page.click("#register .continue");
-  };
-  await page.waitForSelector("#register");
-  assert(!await page.isVisible("#profile-form"));
-  await register("an@example.com"); // a phone number is required, not an email
-  assert.match(await page.innerText("#register .error"), /10 số/);
-  await page.fill('#register [name="phone"]', contact);
-  await page.fill('#register [name="password"]', "ngan1");
-  await page.click("#register .continue");
-  assert.match(await page.innerText("#register .error"), /8 ký tự/);
-  await page.click("#register .eye");
-  assert.equal(await page.getAttribute('#register [name="password"]', "type"), "text");
-  await register(contact);
   await page.waitForSelector("#profile-form");
   assert.equal(await page.locator('[name="role"]').count(), 0); // whoever registers is the owner
   assert.equal(await page.locator("input:checked").count(), 0);
   assert(await page.isDisabled("#submit"));
+  assert(!await page.isVisible("#terms"));
+  await page.click("#readTerms");
+  assert.match(await page.innerText("#terms"), /VPBank nhận tổng doanh thu đã xác minh[\s\S]*12 tháng/);
+  assert(!await page.isChecked("#consent")); // reading the terms does not accept them
+  await page.click("#readTerms");
   await page.click("#sample");
-  assert.equal(await page.inputValue("#companyName"), "Organic Góc Bếp");
-  assert.equal(await page.inputValue("#fullName"), "Hoàng Nam");
+  assert.deepEqual(await page.locator(".input").evaluateAll(l => l.map(x => x.value)), ["Organic Góc Bếp", "Hoàng Nam", "0912 345 678"]);
   assert(!await page.isChecked("#consent")); // the sample never accepts the terms
   assert(await page.isDisabled("#submit"));
   await page.fill("#companyName", "");
@@ -65,6 +53,10 @@ async function check(browser, width, contact) {
   assert(await page.isVisible("#profile-form"));
   await page.fill("#companyName", "   ");
   await page.fill("#fullName", name);
+  await page.fill("#phone", "an@example.com"); // a phone number is required, not an email
+  await page.click("#submit");
+  assert(await page.isVisible("#profile-form"));
+  await page.fill("#phone", contact);
   await page.click("#submit");
   await page.waitForSelector("#error");
   assert.deepEqual(requests, []);
@@ -74,6 +66,7 @@ async function check(browser, width, contact) {
   assert.match(await page.textContent(".obh"), /2\/3/);
   await click("prev");
   assert.equal(await page.inputValue("#companyName"), company);
+  assert.equal(await page.inputValue("#phone"), saved);
   assert(await page.isDisabled("#submit"));
   await page.check("#consent");
   await page.click("#submit");
@@ -91,7 +84,6 @@ async function check(browser, width, contact) {
   assert(!JSON.stringify(requests).includes(name));
   assert(!JSON.stringify(requests).includes(company));
   assert(!JSON.stringify(requests).includes(saved));
-  assert(!await page.evaluate(() => JSON.stringify(sessionStorage)).then(s => s.includes("matkhau123"))); // the password is never kept
   await page.reload();
   await ready();
   assert.equal(await page.inputValue('[data-set="role"]'), "own");
@@ -101,51 +93,18 @@ async function check(browser, width, contact) {
     sessionStorage.setItem(k, JSON.stringify(profile));
   }, key);
   await page.reload();
-  await page.waitForSelector("#register");
-  await page.evaluate(k => sessionStorage.removeItem(k), "fms.demoAccounts.v1");
-  await page.reload();
-  await register(contact);
   await page.waitForSelector("#profile-form");
   assert(!await page.isVisible("#head .shop"));
   assert.equal(await page.inputValue("#companyName"), company);
   assert.equal(await page.inputValue("#fullName"), name);
+  assert.equal(await page.inputValue("#phone"), "");
+  await page.fill("#phone", contact);
   await page.check("#consent");
   await page.click("#submit");
   await ready();
-  // Sign out and in again without registering; an invited accountant signs in with the role the owner chose.
-  const signIn = async who => {
-    await page.evaluate(() => CMD.logout());
-    await page.waitForSelector("#login");
-    await page.fill('#login [name="contact"]', who);
-    await page.fill('#login [name="password"]', "matkhau123");
-    await page.click("#login .continue");
-  };
-  await signIn("0999999999");
-  assert.match(await page.innerText("#login .error"), /Chưa có tài khoản/);
-  await page.fill('#login [name="contact"]', contact);
-  await page.click("#login .continue");
-  await page.waitForFunction(() => route()[0] !== "dang-nhap");
-  await page.waitForSelector("#head .shop"); // the address changes before the page is drawn
-  await ready();
-  await page.evaluate(() => inviteLogin("Lê Thu Kế", "+84 987 654 321", "acc"));
-  await signIn("0987654321");
-  await page.waitForFunction(() => route()[0] !== "dang-nhap");
-  await page.waitForSelector("#head .shop"); // the address changes before the page is drawn
-  assert.equal(await page.inputValue('[data-set="role"]'), "acc");
-  assert.equal(await page.textContent("#head summary b"), "Lê Thu Kế");
-  await page.evaluate(() => CMD.logout());
-  await page.reload(); // still signed out
-  await page.waitForSelector("#login");
-  await page.click("#login [data-to]");
-  await register(contact);
-  assert.match(await page.innerText("#register .error"), /đã có tài khoản/);
-  await page.click("#register [data-to]");
-  await page.fill('#login [name="contact"]', contact);
-  await page.fill('#login [name="password"]', "matkhau123");
-  await page.click("#login .continue");
-  await ready();
+  assert.equal(await page.locator('[data-do="logout"]').count(), 0);
   await click("reset");
-  await page.waitForSelector("#register");
+  await page.waitForSelector("#profile-form");
   assert.equal(await page.inputValue("#companyName"), "");
   assert.equal(await page.evaluate(k => sessionStorage.getItem(k), key), null);
   assert.deepEqual(errors, []);
