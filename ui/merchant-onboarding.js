@@ -106,6 +106,8 @@
         .sign h1 {font-size:24px;text-align:center;margin-bottom:24px}
         .sign[data-view=login] [data-for=register],.sign[data-view=register] [data-for=login] {display:none}
         .sign label.field {margin-bottom:18px}
+        .cardhead {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-bottom:10px}
+        .cardhead h2 {margin:0}
         .sign .error {margin:0 0 14px}
         .sign .hint {margin:-8px 0 16px}
         .pw {position:relative;display:block}
@@ -202,7 +204,7 @@
           <section class="heading"><h1 id="title">Thiết lập hồ sơ</h1><p class="subtitle">Nhập thông tin để bắt đầu quản lý và đối soát doanh thu.</p></section>
           <form id="profile-form">
             <section class="card">
-              <h2>Thông tin kinh doanh</h2>
+              <div class="cardhead"><h2>Thông tin kinh doanh</h2><button type="button" class="text" id="sample">Điền thông tin mẫu</button></div>
               <label class="field">Tên công ty / cửa hàng <span class="required" aria-hidden="true">*</span>
                 <input class="input" id="companyName" name="companyName" placeholder="Ví dụ: Organic Góc Bếp" autocomplete="organization" maxlength="120" required>
               </label>
@@ -230,6 +232,13 @@
       shadow.querySelector('.screen').append(fb);
     }
     const consentInput = shadow.querySelector('#consent');
+    // Same shop and owner as the demo data. The terms are left for the user to accept.
+    shadow.querySelector('#sample').addEventListener('click', () => {
+      form.elements.companyName.value = 'Organic Góc Bếp';
+      form.elements.fullName.value = 'Hoàng Nam';
+      error.textContent = '';
+      consentInput.focus();
+    });
     let submitting = false;
     consentInput.addEventListener('change', () => {submit.disabled = submitting || !consentInput.checked;});
     const priorFocus = document.activeElement;

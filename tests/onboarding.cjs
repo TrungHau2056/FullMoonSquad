@@ -54,6 +54,12 @@ async function check(browser, width, contact) {
   assert.equal(await page.locator('[name="role"]').count(), 0); // whoever registers is the owner
   assert.equal(await page.locator("input:checked").count(), 0);
   assert(await page.isDisabled("#submit"));
+  await page.click("#sample");
+  assert.equal(await page.inputValue("#companyName"), "Organic Góc Bếp");
+  assert.equal(await page.inputValue("#fullName"), "Hoàng Nam");
+  assert(!await page.isChecked("#consent")); // the sample never accepts the terms
+  assert(await page.isDisabled("#submit"));
+  await page.fill("#companyName", "");
   await page.check("#consent");
   await page.click("#submit");
   assert(await page.isVisible("#profile-form"));
