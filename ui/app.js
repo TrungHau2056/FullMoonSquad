@@ -406,6 +406,7 @@ function detail(id) {
   if (!o || o.shop !== S.shop) return `${back}<section class="card"><h1>Không tìm thấy đơn hàng</h1></section>`;
   if (noData(o)) return `${back}<section class="card"><h1>${id}</h1><p>Chưa đối soát. Nguồn dữ liệu đang tắt.</p><div class="acts"><a class="btn" href="#/ket-noi">Mở Kết nối dữ liệu</a></div></section>`;
   const v = openAmt(o), shut = o.state === "issue" && ended(o), done = o.state === "ok" || shut;
+  const updatedBalance = o.state === "issue" && OWED.includes(o.rc) && v < o.exp;
   const pend = actsOf(o).find(x => x.rcpt && !END.includes(x.st));
   const [lab, amt, col] = o.state === "ok" ? cashOrder(o) ? ["Tiền mặt đã khớp quỹ", o.net, "pos"] : ["Đã về tài khoản", o.got, "pos"] : o.state === "wait" ? ["Tiền đang về", o.net, "info"] : isShut(o) ? ["Hoàn tất", 0, "pos"] : v === 0 && pend ? ["Cần ghi sổ", pend.amt, ""] : v > 0 ? ["Còn thiếu", v, "neg"] : v < 0 ? ["Thu thừa, sau phí", -v, "warn"] : [o.rc === "TRANSFER_UNMATCHED" || o.rc === "ORDER_MAPPING_ERROR" ? "Cần gắn lại đơn" : "Cần sửa sổ kế toán", o.acts.length ? o.acts[o.acts.length - 1].amt : host(o).acts[0].amt, ""];
   const requested = actsOf(o).find(activeRefund);
@@ -415,7 +416,12 @@ function detail(id) {
   const conflict = ["ORDER_MAPPING_ERROR", "TRANSFER_UNMATCHED"].includes(o.rc) && !shut, hamt = ((host(o).acts || [])[0] || {}).amt;
   const check = conflict ? `<p class="note w"><b>Cần kiểm tra.</b> Chứng từ chưa thống nhất. Cần xem: ${o.chain.filter(c => c[2] === "miss" || c[0] === "Ngân hàng").map(c => `${c[0].toLowerCase()} ${c[1].split(" · ")[0]}`).join("; ")}.${hamt ? ` Khoản ${f(hamt)} chỉ tính một lần.` : ""}</p>` : "";
   const why = o.state === "ok" ? cashOrder(o) ? "<p>Đã đối chiếu với kiểm quỹ. Khoản này không đi qua ngân hàng.</p>" : "<p>Đơn hàng, sao kê và sổ kế toán đã khớp.</p>" : S.aiDown ? `<p>${o.short}</p><p class="aid"><span class="chip">AI tạm ngừng</span> Không tải được giải thích. <button class="link" data-do="ai">Thử lại</button></p>${check}` : `<p>${o.why}</p><p><b>Đề xuất:</b> ${o.todo}</p>${guess}${check}`;
-  const top = `<section class="card case"><div class="ct">${logo(o.p)}<div><h1>${o.id}${conflict ? ' <span class="chip o">Cần kiểm tra</span>' : ""}</h1><p class="sub">${o.title || "Đã nhận đủ"} · ${CH[o.ch]} · đặt ${o.date}</p></div><div class="amt ${col}"><span>${lab}</span><b class="num">${vnd(amt)}</b></div></div><div class="why">${rcLine(o)}${refundNote}${why}</div></section>`;
+  const explanation = updatedBalance
+    ? `<p>Thiếu ban đầu <span class="num">${vnd(o.exp)}</span> · <strong>Còn phải thu <span class="num">${vnd(v)}</span></strong></p>
+       <details><summary>Kết quả đối soát ban đầu</summary>${why}</details>`
+    : why;
+  const amountLabel = updatedBalance && lab === "Còn thiếu" ? "Còn phải thu" : lab;
+  const top = `<section class="card case"><div class="ct">${logo(o.p)}<div><h1>${o.id}${conflict ? ' <span class="chip o">Cần kiểm tra</span>' : ""}</h1><p class="sub">${o.title || "Đã nhận đủ"} · ${CH[o.ch]} · đặt ${o.date}</p></div><div class="amt ${col}"><span>${amountLabel}</span><b class="num">${vnd(amt)}</b></div></div><div class="why">${rcLine(o)}${refundNote}${explanation}</div></section>`;
   const finding = window.API_BRIDGE?.findings[id];
   const proof = finding && finding.merchant_id===S.shop ? `<details class="card evidence"><summary>Chứng từ và mã đối chiếu · ${o.id}</summary>
     <p>${esc(o.p)} · ${CH[o.ch]} · Giá trị đơn ${vnd(finding.gmv_vnd)}</p>
@@ -431,7 +437,13 @@ function detail(id) {
 }
 
 /* due dates: expected date, then the grace period */
-const datesOf = o => o.dates.flatMap(([k, v]) => k === "Hạn thanh toán" ? [[o.state === "wait" ? "Dự kiến tiền về" : k, v], ...(o.grace ? [["Ân hạn", `Đến hết ${o.grace}`]] : [])] : [[k, v]]);
+const datesOf = o => o.dates.flatMap(([label, value]) => {
+  if (label === "Trễ hạn") return [[label, value, "sum"]];
+  if (label !== "Hạn thanh toán") return [[label, value]];
+  const rows = [[o.state === "wait" ? "Dự kiến tiền về" : label, value]];
+  if (o.grace) rows.push(["Ân hạn", `Đến hết ${o.grace}`]);
+  return rows;
+});
 /* fee by contract, fee the partner deducted, fee booked (account 642) */
 function feeCard(o) {
   if (!o.fee3 || !o.calc.length) return "";
@@ -529,7 +541,7 @@ function taskFields(a, k, edit, mf = "") {
   const ai = !a.asg && !a.due && !S.aiDown, who = asgOf(a), due = dueOf(a);
   const hint = t => ai ? `<small class="aih">${ic("spark", 13, 2)} Trợ lý AI gợi ý: ${t}</small>` : "";
   const why = {refund: "khách đã chờ, nên hoàn trong 1 ngày", claim: `đối tác thường trả lời trong 3 ngày`, link: "sửa sớm để sổ công nợ đúng", book: "ghi trước kỳ khóa sổ", loss: "ghi trước kỳ khóa sổ"}[a.kind] || "";
-  if (!edit) return `<dl class="tf">${[["Việc", esc(a.tname || a.name)], ["Người thực hiện", `${WHO[who].title} ${WHO[who].name}`], ["Hạn hoàn thành", dmy(due)]].map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}${mf}</dl>`;
+  if (!edit) return `<dl class="tf">${[["Việc", esc(a.tname || a.name)], ["Người thực hiện", `${WHO[who].title} <strong>${WHO[who].name}</strong>`], ["Hạn hoàn thành", `<strong class="num">${dmy(due)}</strong>`]].map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}${mf}</dl>`;
   return `<div class="tf edit"><p class="tfh"><b>Thông tin việc</b>${ai ? ` <span class="chip g">${ic("spark", 12, 2)} Trợ lý AI điền sẵn</span>` : ""}</p>
     <label class="fld">Tên việc<input class="in" data-tname="${k}" value="${esc(a.tname || a.name)}">${hint("theo nội dung đơn")}</label>
     <div class="tf2"><label class="fld">Người thực hiện<select class="in" data-asg="${k}">${["acc", "own"].map(p => `<option value="${p}" ${p === who ? "selected" : ""}>${WHO[p].title} ${WHO[p].name}</option>`).join("")}</select>${hint(`${WHO[who].title.toLowerCase()}, vì ${a.kind === "refund" ? "kế toán giữ tài khoản cổng thanh toán" : a.kind === "claim" ? "kế toán giữ bảng kê và hợp đồng với đối tác" : "kế toán giữ sổ"}`)}</label>
@@ -552,7 +564,7 @@ function prop(a) {
   else if (a.st === "p2" && S.role === "own") b = `<div class="acts">${B("yes", "Đồng ý tạo việc", "p")}${B("ask", "Hỏi lại kế toán")}${B("no", "Bỏ đề xuất", "x")}</div>`;
   else if (a.st === "back" && acc) b = `<label class="fld">Nội dung bổ sung<textarea class="in" data-ans="${k}" rows="6">${esc(S.aiDown ? "" : answer(o))}</textarea></label><p class="sub small">${S.aiDown ? "Nhập nội dung." : "Kiểm tra trước khi gửi."}</p><div class="acts">${B("reply", "Gửi chủ shop", "p")}</div>`;
   else if (mineToDo) b = (a.kind === "claim" ? `<p class="small">Gửi nội dung trên cho ${a.to}, sau đó bấm Hoàn thành việc và nhập mã yêu cầu.</p>` : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, gửi nội dung trên cho khách, sau đó nhập mã hoàn tiền.</p>` : `<p class="small">${a.entry ? "Chép bút toán vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", "Hoàn thành việc", "p")}</div>`;
-  else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? "Chờ chủ shop đồng ý tạo việc" : a.st === "ok" ? `Chờ ${WHO[doer].name} thực hiện, hạn ${dmy(dueOf(a))}` : a.st === "back" ? "Chờ kế toán trả lời" : "Chờ kế toán tạo việc"}</p>`;
+  else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? "Chờ chủ shop đồng ý tạo việc" : a.st === "ok" ? `Chờ <strong>${WHO[doer].name}</strong> thực hiện, hạn <strong class="num">${dmy(dueOf(a))}</strong>` : a.st === "back" ? "Chờ kế toán trả lời" : "Chờ kế toán tạo việc"}</p>`;
   else if (["no", "part"].includes(a.st) && acc && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${f(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
   if (a.st === "track" || a.st === "part") sim = a.to === "Cửa hàng" ? `<div class="acts">${B("full", "Đã tìm ra")}${B("deny", "Không tìm ra")}</div>` : `<div class="acts">${B("full", "Trả đủ")}${a.st === "track" ? B("half", "Trả một phần") + B("deny", "Từ chối") : ""}${B("mute", "Không phản hồi")}</div>`;
   if (a.st === "wait") sim = `<div class="acts">${B("full", `${o.p} xác nhận đã hoàn`)}</div>`;
