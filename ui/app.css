@@ -538,4 +538,43 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a tile */
 .tiles.money-tiles{grid-template-columns:repeat(4,minmax(0,1fr))} div.tile{cursor:default}
 @media (max-width:1100px){.tiles.money-tiles{grid-template-columns:1fr 1fr} .money-tiles .tile.b{grid-column:auto} .money-tiles .tile b,.money-tiles .tile.b b{font-size:17px}}
+
+/* Order detail: keep the texture in the margins and behind the order header. */
+.shell:has(.case){
+  --line:#dce9e3;
+  min-height:100vh;
+  background:
+    linear-gradient(112deg,#f5faf8 15%,transparent 65%),
+    linear-gradient(transparent,#f0f6f3 490px),
+    repeating-linear-gradient(92deg,#d0ebe1 0,#dff3eb 6px,#c7e6da 9px,#e4f4ed 12px);
+}
+.main:has(.case){max-width:1440px}
+.main:has(.case) .card{border-radius:16px;box-shadow:0 5px 20px #153e3010}
+.case{overflow:hidden}
+.card.case{padding:0}
+.case .ct{
+  padding:26px 22px;
+  color:white;
+  background:
+    linear-gradient(100deg,#063d31,#07543c 54%,#076446de 85%,#0c6347ce),
+    repeating-linear-gradient(105deg,#b0ffcb 0,#1a9260 4px,#084832 7px,#7fd7a5 11px);
+}
+.case .ct .sub{color:#deefe7}
+.case .amt{background:transparent;color:white;padding:0}
+/* live.js styles .amt.info after this file loads, so this needs higher specificity. */
+.case .ct .amt.info,.case .ct .amt.info:hover{background:transparent;color:white}
+.case .amt.neg span,.case .amt.warn span{color:#ffe0bc}
+.case .amt b{font-size:clamp(24px,2vw,30px)}
+.case .why{margin:0;padding:20px 22px;border:0;max-width:none}
+.case .why summary{cursor:pointer;color:var(--green-d);font-weight:600}
+.case .why details p{margin-top:8px}
+.cg:has(.case) .g2>.card:first-child{border-top:3px solid #148056}
+@media (min-width:861px){
+  .shell:has(.case) .nav{background:#ffffffad;border-radius:0 0 18px 0;padding-right:12px}
+  .shell:has(.case) .nav a[aria-current]{background:#d9f1e3}
+}
+@media (max-width:720px){
+  .case .ct,.case .why{padding:18px}
+}
+.cg:has(.case) .tf [data-asg],.cg:has(.case) .tf [data-due]{font-weight:700}
 .ordp,.sheet label.ordp{display:flex;align-items:center;justify-content:flex-start;gap:12px;cursor:pointer} .ordp input{flex:none;width:18px;height:18px;accent-color:var(--green-d)}
