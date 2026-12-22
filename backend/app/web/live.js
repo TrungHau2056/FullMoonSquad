@@ -121,6 +121,8 @@
     S.log = [...S.log.filter(l => l.shop !== shop || !l.live), ...logRows(shop, log)].sort((a, b) => key(b).localeCompare(key(a)));
     const fin = (consent || []).find(c => c.purpose === "FINANCING" && c.active);
     if (fin) S.fin[shop] = { purpose: fin.scope, exp: day(fin.expires_at), at: day(fin.granted_at), id: fin.consent_id }; else delete S.fin[shop];
+    const adv = (consent || []).find(c => c.purpose === "RM_VIEW" && c.active);
+    (S.adv ||= {})[shop] = adv ? { exp: day(adv.expires_at), at: day(adv.granted_at), id: adv.consent_id } : null;
     window.SHOP?.fill(shop, store[shop]);
   }
 
@@ -129,6 +131,7 @@
   const actor = (shop,id) => {
     const user = bridge.actors?.[id];
     if (user?.merchant_id===shop) return {name:user.name,title:user.role_label};
+    if (id === "u-rm") return WHO.rm;
     return /-appr2$/.test(id) ? MGR : /^agent:/.test(id) ? AI : BOT;
   };
   function logRows(shop, events) {
@@ -158,7 +161,8 @@
           out.at(-1).who = BOT; // hệ thống tự thấy tiền, không phải người bấm
         }
         else if (p.event === "write_off_approved") row("Đã ghi lỗ", name, oid);
-      } else if (e.event_type === "CONSENT_RECORDED") row(p.state === "granted" ? "Đồng ý chia sẻ doanh thu" : "Ngừng chia sẻ doanh thu", p.scope || "");
+      } else if (e.event_type === "CONSENT_RECORDED") row(`${p.state === "granted" ? "Đồng ý" : "Ngừng"} chia sẻ với VPBank`, p.purpose === "RM_VIEW" ? "Tư vấn dịch vụ thu tiền" : "Xem xét hạn mức thấu chi, ứng tiền trước");
+      else if (e.event_type === "BANK_LEAD_MOVED") row("VPBank cập nhật tư vấn", `${p.product === "ACCOUNT" ? "Tài khoản nhận tiền" : p.product}: ${{ NEW: "Chưa liên hệ", CONTACTED: "Đã liên hệ", INTERESTED: "Shop quan tâm", PILOT: "Chạy thử", ACTIVE: "Đang dùng", DECLINED: "Shop từ chối" }[p.after]}`);
       else if (e.event_type === "DATA_IMPORTED") row("Nhập file", `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}: ${p.rows_new} dòng mới, bỏ qua ${p.rows_duplicate} dòng trùng, ${p.rows_error} dòng lỗi`, "", p.file_name);
       else if (e.event_type === "SOURCE_SYNCED") row("Đồng bộ dữ liệu", `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}: ${p.rows_new} dòng mới`, "", `API ${(p.partner_names || []).join(", ")}${p.simulated ? ", mô phỏng" : ""}`);
       else if (e.event_type === "SOURCE_CHANGED") row(p.status === "PAUSED" ? "Tạm dừng nguồn dữ liệu" : p.status === "DISCONNECTED" ? "Ngắt nguồn dữ liệu" : "Kết nối nguồn dữ liệu",

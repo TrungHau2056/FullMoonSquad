@@ -330,6 +330,7 @@ File tạo bảng: [schema_v2.sql](../../backend/app/adapters/schema_v2.sql). Ch
 | Thiết lập lần đầu | `shop_setup` | Ai hoàn thành thiết lập và xác nhận biểu phí, lúc nào |
 | Kế toán chấm AI | `ai_reviews` | Bốn câu hỏi có/không cho một câu trả lời hoặc bản nháp |
 | Việc shop tự ghi | `own_tasks` ([schema_v3.sql](../../backend/app/adapters/schema_v3.sql)) | Tên việc, người làm, hạn, đơn nếu có, trạng thái. Không có số tiền, tách khỏi `actions` |
+| Tiến độ tư vấn của VPBank | `bank_leads` ([schema_v4.sql](../../backend/app/adapters/schema_v4.sql)) | Mỗi shop, mỗi dịch vụ một dòng: giai đoạn, người cập nhật, thời điểm. Không có số tiền và ghi chú tự do |
 | Tổng quan theo kênh | view `shop_overview` | Số đơn, đơn khớp, tiền đã về, đang về, còn thiếu |
 
 ```mermaid

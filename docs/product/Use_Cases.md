@@ -94,6 +94,7 @@ US-01 to US-07 keep the numbers and meaning used in BRD V1. US-08 to US-10 are a
 ### US-09 Consent
 
 - **AC-09.1** Given no consent is recorded, then no verified revenue is shared and no financing suggestion is shown.
+- **AC-09.1b** Given consent is recorded for advice only, then the VPBank officer sees shop totals and service suggestions, but no verified revenue for financing.
 - **AC-09.2** Given the owner gives consent, then the purpose, scope, time and expiry date are saved before anything is shared.
 - **AC-09.3** Given the owner refuses, then the rest of the app works as before.
 

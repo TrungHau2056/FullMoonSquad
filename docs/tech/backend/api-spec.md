@@ -201,6 +201,9 @@ Hỏi đáp chỉ đọc: không lập đề xuất, không đổi trạng thái
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `POST /channels/recommend` | `channels` | `{merchant_id?}` | `{advice[{channel, decision KEEP/ADD/CHANGE, headline, reason, vpbank_product, vpbank_condition}], channels[{decision KEEP/CHANGE, rationale, metrics, vpbank_nearest, …}], additions[], vpbank_fee_note, …}`. `advice` là câu hiển thị cho từng kênh bán; `channels` là chi tiết từng đối tác. |
+| `GET /rm/portfolio` | RM | – | `{merchants, shared, sample, revenue{last_vnd, prev_vnd}, statuses{stuck, down, ok}, moments{now, doing, watch}, inflow_vnd, elsewhere_vnd, by_group, rule, data[]}`. Shop chưa có consent `RM_VIEW` chỉ có tên, không có số và không nằm trong số cộng chung |
+| `GET /rm/merchants/{id}` | `bank_view` (RM) | – | Hồ sơ tổng hợp: `revenue` 30 ngày gần nhất và 30 ngày liền trước (không gồm đơn hủy, trả lại), `status[]`, tiền đã về, tỷ lệ khớp, `moment`, `offers[{product, reasons[], stuck_vnd, now, stage, condition}]`, `financing`. Số tiền vướng làm tròn 100.000 ₫. `financing` chỉ có số khi shop có thêm consent `FINANCING`. Thiếu `RM_VIEW` thì `403 consent_missing` |
+| `PUT /rm/merchants/{id}/leads/{product}` | `bank_view` (RM) | `{stage: NEW / CONTACTED / INTERESTED / PILOT / ACTIVE / DECLINED}` | Tiến độ tư vấn. Ghi nhật ký `BANK_LEAD_MOVED`, shop xem được. Dịch vụ không có trong gợi ý: `404 offer_unknown` |
 | `GET /consent` | `consent` | – | `[consent]` |
 | `POST /consent` | owner | `{purpose: FINANCING / RM_VIEW, scope?, days? (1–365)}`. Header `Idempotency-Key`. | `201` consent |
 | `POST /consent/{id}/revoke` | owner | – | consent đã thu hồi. Mọi consent cùng mục đích còn hiệu lực cũng bị thu hồi |

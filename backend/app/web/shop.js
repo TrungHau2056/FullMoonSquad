@@ -81,7 +81,12 @@
 
   /* ---------- thiết lập lần đầu: hồ sơ, nhập dữ liệu, đối soát ---------- */
   const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary>${FMSOnboarding.TERMS}</details>`;
-  const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
+  /* hai mục đích, hai lần đồng ý riêng: cho tư vấn dịch vụ không có nghĩa là cho dùng doanh thu để xét vốn */
+  const PURPOSE = {
+    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, tiền về theo kênh, tỷ lệ khớp, tiền quá hạn, vấn đề đang gặp, ngân hàng nhận tiền (số tổng và số đơn, không có mã đơn)", why: "Cán bộ VPBank gợi ý dịch vụ phù hợp", now: () => (S.adv || {})[S.shop] },
+    fin: { api: "FINANCING", name: "Xem xét vốn", see: "Tổng doanh thu đã xác minh", why: SHARE, now: () => S.fin[S.shop] },
+  };
+  const shared = p => kv([["VPBank được xem", p.see], ["VPBank không được xem", "Mã đơn, người mua, hợp đồng phí"], ["Mục đích", p.why], ["Thời hạn", "12 tháng, rút lại được"]]);
   const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];
   const FILES = `CSV hoặc Excel (.xlsx), tối đa ${MAX_MB} MB`;
 
@@ -108,20 +113,25 @@
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
       : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
+        <h2 class="runh">Chia sẻ với VPBank (không bắt buộc)</h2>
+        ${Object.entries(PURPOSE).map(([k, p]) => `<label class="chk"><input type="checkbox" data-agree="${k}" ${p.now() ? "checked disabled" : (S.pick || {})[S.shop + k] ? "checked" : ""}> <span><b>${p.name}.</b> <span class="sub">${p.why}. VPBank xem: ${p.see.charAt(0).toLowerCase() + p.see.slice(1)}.</span></span></label>`).join("")}
+        <p class="sub small">Không chọn vẫn dùng được đầy đủ. Đổi lại bất cứ lúc nào trong Thiết lập.</p>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
   };
-  const consent = say => async () => { await L.api(bridge.post(L.uid("own"), "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); return say; };
-  CMD.unshare = () => {
-    const fin = S.fin[S.shop]; if (!fin || L.busy()) return;
-    form("Rút lại đồng ý", "<p>VPBank sẽ không xem được doanh thu của shop nữa. Kết quả đối soát và lịch sử duyệt giữ nguyên.</p>", "Rút lại đồng ý", null,
+  document.addEventListener("change", e => { const k = e.target.dataset?.agree; if (k) (S.pick ||= {})[S.shop + k] = e.target.checked; }); // màn vẽ lại vẫn giữ lựa chọn
+  const agree = (p, u = L.uid("own")) => L.api(bridge.post(u, "/consent", { purpose: p.api, scope: p.why, days: 365 }));
+  CMD.unshare = el => {
+    const p = PURPOSE[el.dataset.p || "fin"], fin = p.now(); if (!fin || L.busy()) return;
+    form("Rút lại đồng ý", "<p>VPBank sẽ không xem được số liệu này của shop nữa. Kết quả đối soát và lịch sử duyệt giữ nguyên.</p>", "Rút lại đồng ý", null,
       async () => { await L.api(bridge.post(L.uid("own"), `/consent/${fin.id}/revoke`)); return "Đã rút lại đồng ý."; });
   };
-  CMD.share = () => form("Điều khoản và chia sẻ dữ liệu", `${shared()}${TERMS}`, "Đồng ý", null, consent("Đã lưu đồng ý."));
+  CMD.share = el => { const p = PURPOSE[el?.dataset.p || "fin"]; form(`Chia sẻ với VPBank: ${p.name.toLowerCase()}`, `${shared(p)}${TERMS}`, "Đồng ý", null, async () => { await agree(p); return "Đã lưu đồng ý."; }); };
   CMD.first = () => {
     if (L.busy()) return;
-    document.querySelectorAll(".setup button").forEach(b => { b.disabled = true; });
+    const picked = [...document.querySelectorAll(".setup [data-agree]:checked:not(:disabled)")].map(x => PURPOSE[x.dataset.agree]);
+    document.querySelectorAll(".setup button, .setup [data-agree]").forEach(b => { b.disabled = true; });
     const go = document.querySelector('[data-do="first"]');
     go.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang đối soát…';
     const shop = S.shop, lo = iso(D.shops[shop].from), hi = iso(D.cutoff), u = L.uid("own", shop);
@@ -131,7 +141,7 @@
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
       await L.api(bridge.put(u, "/settings/setup"));
-      if (!S.fin[shop]) await L.api(bridge.post(u, "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); // đã đồng ý điều khoản lúc đăng ký
+      for (const p of picked) await agree(p, u); // chỉ những mục chủ shop tự đánh dấu
       S.ready = true; S.step = 0; S.ckshut[shop] = false;
       open_("#/hom-nay");
       return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;
@@ -424,7 +434,7 @@
   };
 
   /* ---------- Thiết lập: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
-  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
+  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"], ["terms", "Điều khoản và chia sẻ dữ liệu"]]],
     ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
     const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit()), both = free() ? "Cả hai, ai duyệt trước cũng được" : "Kế toán trước, chủ shop sau";
@@ -438,9 +448,9 @@
       <tr><td>Shop không có kế toán</td><td>Chủ shop trước, ${alt ? `<b>${esc(alt.display_name)}</b> sau` : "người duyệt thay sau. Chưa chỉ định"}</td></tr></tbody></table>`;
   };
   const termsTab = mine_ => {
-    const fin = S.fin[S.shop];
-    return `${head("Điều khoản và chia sẻ dữ liệu")}${ro(mine_)}${kv([["Trạng thái", fin ? '<span class="chip g">Đã đồng ý</span>' : '<span class="chip">Chưa đồng ý</span>'], ...(fin ? [["Ngày đồng ý", fin.at], ["Hết hạn", fin.exp]] : []), ["VPBank được xem", fin ? "Doanh thu đã xác minh theo kênh" : "Số lượng đơn"], ["Mục đích", SHARE]])}
-      ${TERMS}${mine_ ? (fin ? '<p class="small"><button class="link" data-do="unshare">Rút lại đồng ý</button></p>' : '<div class="acts"><button class="btn sm p" data-do="share">Đồng ý chia sẻ</button></div>') : ""}
+    const one = ([k, p]) => { const on = p.now(); return `<h3 class="grp">${p.name}</h3>${kv([["Trạng thái", on ? '<span class="chip g">Đã đồng ý</span>' : '<span class="chip">Chưa đồng ý</span>'], ...(on ? [["Ngày đồng ý", on.at], ["Hết hạn", on.exp]] : []), ["VPBank được xem", on ? p.see : "Không có số liệu nào"], ["Mục đích", p.why]])}
+      ${mine_ ? (on ? `<p class="small"><button class="link" data-do="unshare" data-p="${k}">Rút lại đồng ý</button></p>` : `<div class="acts"><button class="btn sm" data-do="share" data-p="${k}">Đồng ý chia sẻ</button></div>`) : ""}`; };
+    return `${head("Điều khoản và chia sẻ dữ liệu")}${ro(mine_)}${Object.entries(PURPOSE).map(one).join("")}${TERMS}
       <h3 class="grp">Dữ liệu người mua</h3><div class="box"><div class="line"><div><b>Ẩn thông tin người mua</b><div class="sub small">Tên, số điện thoại, địa chỉ</div></div><span class="swt on">Luôn bật</span></div></div>`;
   };
   const qaTab = () => {

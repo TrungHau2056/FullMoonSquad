@@ -51,11 +51,12 @@ PERMISSIONS: dict[str, set[str]] = {
     "act": {"owner", "accountant", "approver2", "agent"},  # guard chi tiết nằm ở state machine
     "run_ai": {"owner", "accountant", "approver2"},
     "consent": {"owner", "accountant", "approver2"},
-    "channels": {"owner", "accountant", "rm"},
+    "channels": {"owner", "accountant"},
     "view_settings": {"owner", "accountant"},
     "edit_settings": {"owner"},  # hạn mức duyệt, nhân viên, nguồn dữ liệu, xác nhận và hủy mức phí
     "operate": {"owner", "accountant"},  # nhập mức phí, thêm kênh, đối soát lại
     "financing": {"owner", "rm"},
+    "bank_view": {"rm"},  # hồ sơ tổng hợp của shop đã đồng ý và tiến độ tư vấn
     "review_ai": {"owner", "accountant"},  # chấm câu trả lời của AI
     "audit": {"owner", "accountant", "approver2"},
 }
@@ -160,7 +161,7 @@ class Gate:
             if not m:
                 raise HTTPException(400, detail=dict(code="merchant_required", message="RM phải chọn merchant."))
             if not consent_svc.active(self.c.conn, m, "RM_VIEW"):
-                raise self._deny(403, "consent_missing", "Merchant chưa đồng ý chia sẻ dữ liệu với RM.", p, request, m)
+                raise self._deny(403, "consent_missing", "Shop chưa đồng ý chia sẻ số liệu với VPBank, hoặc đã rút lại đồng ý.", p, request, m)
             p.merchant_id = m
         elif p.role == "agent":
             # Agent chỉ đi qua AI gateway nội bộ; không có merchant nào qua API công khai.

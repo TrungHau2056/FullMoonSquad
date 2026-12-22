@@ -3,14 +3,14 @@
 (function () {
   'use strict';
   const KEY = 'fms.demoMerchantProfile.v1';
-  const CONSENT_VERSION = 'demo-draft-v1';
+  const CONSENT_VERSION = 'demo-draft-v2';
   // One text for the form and for Thiết lập. It states what is shared with VPBank, why and for how long.
   const TERMS = `<ul>
       <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
       <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
       <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
-      <li>Khi đồng ý điều khoản, VPBank nhận tổng doanh thu đã xác minh theo kênh để xem xét hạn mức thấu chi, ứng tiền trước. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
-      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop liên hệ VPBank để rút lại. Rút lại không làm mất kết quả đối soát.</li>
+      <li>Đồng ý điều khoản này chưa chia sẻ gì với VPBank. Chủ shop chọn riêng từng mục đích: để VPBank tư vấn dịch vụ thu tiền, hoặc xem xét hạn mức thấu chi, ứng tiền trước. VPBank chỉ nhận số tổng hợp, không nhận mã đơn, hợp đồng phí hay thông tin người mua.</li>
+      <li>Mỗi đồng ý chia sẻ có hạn 12 tháng. Chủ shop rút lại bất cứ lúc nào trong Thiết lập. Rút lại không làm mất kết quả đối soát.</li>
       <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul>`;
   const ROLES = ['owner','accountant'];
   const validEmail = email => email.length <= 254 && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(email);

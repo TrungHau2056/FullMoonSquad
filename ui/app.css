@@ -651,3 +651,14 @@ body{background:#f0f6f3}
 .ptask>.kv dt{display:flex;align-items:center;gap:8px} .pmeta svg{vertical-align:-2px;margin-right:5px}
 .prop .acts{gap:6px 2px}
 .hi .upd{display:grid;gap:6px;justify-items:center;flex:none}
+
+/* VPBank staff screens: reuse cards, tiles, rows, tabs and tables above; only the pieces below are new */
+a.row{color:inherit;text-decoration:none} .card>.rhd:first-child{margin-top:0} .bkn{margin-top:12px} .bko p{margin-top:4px} .line.bko>select{width:170px;flex:none;text-align:left} .bkd{margin-top:14px} .bkd>summary{cursor:pointer;font-weight:600}
+.bkf{margin-top:14px} .bkf li{grid-template-columns:220px minmax(0,1fr) 120px!important} .bkf li>b{text-align:right}
+.bkk .v1:before{background:#00a14b!important} .bkk .v2:before{background:#a9b3bb!important}
+.bkm{border-left:4px solid var(--red)} .bkm h2{margin:2px 0 8px;font-size:19px}
+.setup label.chk{display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-weight:400} .setup label.chk input{margin-top:4px;flex:none}
+@media (max-width:860px){.bkf li{grid-template-columns:minmax(0,1fr) auto!important} .bkf .trk{grid-column:1/-1;grid-row:2} .bko{flex-direction:column;align-items:stretch!important} .line.bko>select{width:100%}}
+.bkb{grid-template-columns:repeat(5,minmax(196px,1fr))} .bkb .work-lane[data-stage=CONTACTED]{--accent:#415b9d;--tint:#e6edff;--stripe:#839fdf} .bkb .work-lane[data-stage=INTERESTED]{--accent:#74589b;--tint:#efe8f8;--stripe:#ae94ce} .bkb .work-lane[data-stage=PILOT]{--accent:#1f6f86;--tint:#dff1f6;--stripe:#6db4c8} .bkb .work-lane[data-stage=DONE]{--accent:#34735a;--tint:#deefe6;--stripe:#70b497}
+.bkb .work-card .chip{margin-bottom:6px} .bkp{width:100%;border:0;border-top:1px solid var(--line);border-radius:0 0 9px 9px;padding:10px 12px;background:#f6faf7;color:var(--green-d);font:inherit;font-weight:600;font-size:13px;cursor:pointer} .bkc{display:flex;flex-wrap:wrap;gap:4px}
+@media(max-width:860px){.bkb{grid-template-columns:repeat(5,minmax(min(80vw,280px),1fr))}}

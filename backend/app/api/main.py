@@ -298,6 +298,11 @@ class ConsentIn(BaseModel):
     days: int = Field(default=180, ge=1, le=365)
 
 
+class LeadIn(BaseModel):
+    model_config = _example(stage="CONTACTED")
+    stage: Literal["NEW", "CONTACTED", "INTERESTED", "PILOT", "ACTIVE", "DECLINED"]
+
+
 class ChannelsIn(BaseModel):
     model_config = _example()
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
@@ -474,6 +479,39 @@ async def rm_merchants(request: Request, authorization=Depends(bearer)):
             for m in db.rows(c.conn, "SELECT merchant_id, trade_name, business_type FROM merchants ORDER BY merchant_id")]
 
 
+def _no_fees(x):
+    """Bỏ mọi trường về phí: shop đồng ý chia sẻ số tổng, không chia sẻ mức phí trong hợp đồng."""
+    if isinstance(x, dict):
+        return {k: _no_fees(v) for k, v in x.items() if "fee" not in k}
+    return [_no_fees(v) for v in x] if isinstance(x, list) else x
+
+
+@r.get("/rm/portfolio", **doc(CHANNEL, "Danh sách shop cho cán bộ VPBank", validates=False))
+async def rm_portfolio(request: Request, authorization=Depends(bearer)):
+    """Shop đã đồng ý (`RM_VIEW`) có số tổng và gợi ý dịch vụ; shop chưa đồng ý chỉ có tên. Số cộng chung chỉ gồm shop đã đồng ý."""
+    uid = gate().sessions.resolve(_token(request))
+    if USERS[uid]["role"] != "rm":
+        u = USERS[uid]
+        raise gate()._deny(403, "role_forbidden", "Chỉ cán bộ VPBank dùng API này.",
+                           Principal(user_id=uid, name=u["name"], role=u["role"], home_merchant=u["merchant_id"]), request)
+    return C().bank.portfolio()
+
+
+@r.get("/rm/merchants/{merchant_id}", **doc(CHANNEL, "Hồ sơ một shop cho cán bộ VPBank"))
+async def rm_merchant(merchant_id: Annotated[str, PathParam(pattern=MERCHANT)], request: Request, authorization=Depends(bearer)):
+    """Cần consent `RM_VIEW`. Doanh thu để xét vốn chỉ có khi shop đồng ý riêng cho mục đích `FINANCING`."""
+    p = gate().check(request, authorization, "bank_view", merchant_id)
+    return C().bank.detail(p.merchant_id)
+
+
+@r.put("/rm/merchants/{merchant_id}/leads/{product}", **doc(CHANNEL, "Cập nhật tiến độ tư vấn một dịch vụ", {
+    404: "Dịch vụ không có trong gợi ý cho shop (`offer_unknown`)"}))
+async def rm_move_lead(merchant_id: Annotated[str, PathParam(pattern=MERCHANT)], product: Annotated[str, PathParam(max_length=20)],
+                       body: LeadIn, request: Request, authorization=Depends(bearer)):
+    p = gate().check(request, authorization, "bank_view", merchant_id)
+    return C().bank.move(p.merchant_id, p.actor, product, body.stage)
+
+
 # ------------------------------------------------------------------ sơ đồ 2: nạp dữ liệu, đối soát
 SOURCES = ("sales_orders", "payments", "cod_shipments", "settlements", "settlement_lines", "bank_statement",
            "gl_journal", "refunds", "merchant_provider_contracts")
@@ -543,10 +581,10 @@ async def reconcile_merchant(body: ReconcileMerchantIn, request: Request, author
             # Tính lại theo ngày chốt khác: hàm thuần, chỉ đọc, KHÔNG ghi finding/hành động/audit.
             a, findings = c.fees.analysis_at(p.merchant_id, cutoff)
             a |= dict(what_if=True)
-    if p.role == "rm":  # RM chỉ thấy chỉ số tổng hợp + đề xuất kênh
-        return dict(merchant=a["merchant"], summary={k: v for k, v in a["summary"].items() if k != "non_revenue"},
-                    channels=a["channels"], recommendation=a["recommendation"], cutoff_date=a["cutoff_date"],
-                    currency="VND", queue=None, view="aggregate")
+    if p.role == "rm":  # chỉ số tổng hợp, không có mức phí theo hợp đồng
+        return _no_fees(dict(merchant=a["merchant"], summary={k: v for k, v in a["summary"].items() if k != "non_revenue"},
+                    channels=a["channels"], cutoff_date=a["cutoff_date"],
+                    currency="VND", queue=None, view="aggregate"))
     scope = _approver2_scope(c.conn, p)
     fs = [f for f in (findings if findings is not None else repo.findings(c.conn, p.merchant_id)) if scope is None or f["order_id"] in scope]
     queue = sort_queue(fs)
@@ -671,9 +709,10 @@ async def get_overview(request: Request, channel: str | None = ChannelQ, provide
         raise ProblemError(403, "aggregate_only", "Chuyên viên ngân hàng chỉ xem số tổng của cả shop, không lọc.")
     scope = _approver2_scope(C().conn, p)
     rows = [f for f in repo.findings(C().conn, p.merchant_id) if scope is None or f["order_id"] in scope]
-    return dict(merchant_id=p.merchant_id, currency="VND", cutoff_date=cal.CUTOFF_DATE.isoformat(), online_only=config.ONLINE_ONLY) \
+    out = dict(merchant_id=p.merchant_id, currency="VND", cutoff_date=cal.CUTOFF_DATE.isoformat(), online_only=config.ONLINE_ONLY) \
         | overview(C().approvals.settled(p.merchant_id, _filter(rows, channel, provider, date_from, date_to)),
                    C().approvals.handled_orders(p.merchant_id, rows))
+    return _no_fees(out) if p.role == "rm" else out
 
 
 @r.get("/findings", **doc(CASE, "Danh sách ca", {400: BAD_CURSOR}))
@@ -1209,6 +1248,11 @@ async def feedback(body: FeedbackIn):
 @app.get("/shop.js", include_in_schema=False)
 async def ui_shop():
     return Response((WEB_DIR / "shop.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
+@app.get("/bank.js", include_in_schema=False)
+async def bank_js():
+    return Response((WEB_DIR / "bank.js").read_text(encoding="utf-8"), media_type="text/javascript")
 
 
 @app.get("/chat.js", include_in_schema=False)

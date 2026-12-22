@@ -40,7 +40,7 @@ async function check(browser, width, contact) {
   assert(await page.isDisabled("#submit"));
   assert(!await page.isVisible("#terms"));
   await page.click("#readTerms");
-  assert.match(await page.innerText("#terms"), /VPBank nhận tổng doanh thu đã xác minh[\s\S]*12 tháng/);
+  assert.match(await page.innerText("#terms"), /chưa chia sẻ gì với VPBank[\s\S]*12 tháng/);
   assert(!await page.isChecked("#consent")); // reading the terms does not accept them
   await page.click("#readTerms");
   await page.click("#sample");
@@ -80,7 +80,7 @@ async function check(browser, width, contact) {
   assert.equal(await page.inputValue('[data-set="role"]'), "own");
   const stored = await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)), key);
   assert.deepEqual([stored.role, stored.phone, stored.email], ["owner", saved, ""]);
-  if (!live) assert.deepEqual(requests, []); // the server version records the consent given at registration
+  if (!live) assert.deepEqual(requests, []); // the server version loads the reconciliation; sharing with VPBank is a separate choice
   assert(!JSON.stringify(requests).includes(name));
   assert(!JSON.stringify(requests).includes(company));
   assert(!JSON.stringify(requests).includes(saved));

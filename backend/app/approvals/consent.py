@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from .. import db
+from .. import config, db
 from .. import events as ev
 from .. import repository as repo
 from ..audit.log import VN_TZ
@@ -18,8 +18,13 @@ from .fsm import Actor, DomainError
 
 PURPOSES = {
     "FINANCING": "Dùng doanh thu đã xác minh để xét tài trợ vốn lưu động",
-    "RM_VIEW": "Cho RM VPBank xem chỉ số tổng hợp và đề xuất kênh",
+    "RM_VIEW": "Cho cán bộ VPBank xem số tổng hợp để tư vấn dịch vụ thu tiền",
 }
+
+# Bản demo: các shop không có tài khoản đăng nhập nên không ai bấm đồng ý được. 12 shop này coi như đã đồng ý để danh sách của cán bộ
+# VPBank có dữ liệu, và luôn hiện nhãn "đồng ý mẫu". Ba shop có tài khoản (011, 015, 018) phải đồng ý thật. Tắt DEMO_MODE là hết.
+SAMPLE_SHOPS = frozenset(f"MCH-{n:03}" for n in (3, 5, 8, 12, 16, 20, 24, 25, 28, 30, 32, 36))
+SAMPLE_BY = "demo-sample"
 
 
 def _now() -> datetime:
@@ -31,8 +36,26 @@ def is_active(c: dict, at: datetime | None = None) -> bool:
     return not c.get("revoked_at") and datetime.fromisoformat(c["expires_at"]) > at
 
 
+def _sample(merchant_id: str, purpose: str) -> dict | None:
+    if not config.DEMO_MODE or purpose != "RM_VIEW" or merchant_id not in SAMPLE_SHOPS:
+        return None
+    t = _now()
+    return dict(consent_id=f"SAMPLE-{merchant_id}", merchant_id=merchant_id, purpose=purpose, scope="Đồng ý mẫu cho bản demo", granted_by=SAMPLE_BY,
+                granted_at=t.isoformat(timespec="seconds"), expires_at=(t + timedelta(days=180)).isoformat(timespec="seconds"), revoked_at=None)
+
+
+def is_sample(c: dict) -> bool:
+    return c["granted_by"] == SAMPLE_BY
+
+
 def active(conn, merchant_id: str, purpose: str) -> dict | None:
-    return next((c for c in repo.consents(conn, merchant_id) if c["purpose"] == purpose and is_active(c)), None)
+    return next((c for c in repo.consents(conn, merchant_id) if c["purpose"] == purpose and is_active(c)), None) or _sample(merchant_id, purpose)
+
+
+def active_shops(conn, purpose: str) -> dict[str, dict]:
+    """Shop đang đồng ý cho một mục đích, đọc bằng một câu lệnh."""
+    out = {m: c for m in SAMPLE_SHOPS if (c := _sample(m, purpose))}
+    return out | {c["merchant_id"]: c for c in repo.consents(conn) if c["purpose"] == purpose and is_active(c)}
 
 
 def require(conn, merchant_id: str, purpose: str) -> dict:
