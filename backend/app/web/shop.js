@@ -78,13 +78,7 @@
   const post = (path, body) => L.api(bridge.post(me(), path, body));
 
   /* ---------- thiết lập lần đầu: hồ sơ, nhập dữ liệu, đối soát ---------- */
-  const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary><ul>
-      <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
-      <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
-      <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
-      <li>Khi đồng ý điều khoản, VPBank nhận tổng doanh thu đã xác minh theo kênh. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
-      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop liên hệ VPBank để rút lại. Rút lại không làm mất kết quả đối soát.</li>
-      <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul></details>`;
+  const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary>${FMSOnboarding.TERMS}</details>`;
   const shared = () => `${kv([["VPBank được xem", "Doanh thu đã xác minh theo kênh"], ["VPBank không được xem", "Đơn hàng, người mua, hợp đồng phí"], ["Mục đích", SHARE], ["Thời hạn", "12 tháng, rút lại được"]])}`;
   const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];
   const FILES = `CSV hoặc Excel (.xlsx), tối đa ${MAX_MB} MB`;
@@ -408,7 +402,7 @@
   CMD.invite = () => form("Mời nhân viên", `<label>Họ tên<input class="in" name="n" maxlength="60" autocomplete="off"></label><label>Số điện thoại hoặc email<input class="in" name="c" maxlength="80" autocomplete="off"></label>
       <label>Vai trò<select class="in" name="r">${Object.entries(STAFF).map(([k, [t, d]]) => `<option value="${k}">${t}: ${d.toLowerCase()}</option>`).join("")}</select></label><p class="sub small">Bản demo chỉ lưu lời mời, không gửi tin nhắn.</p>`, "Lưu lời mời",
     q => (q.get("n").trim().length < 2 ? "Nhập họ tên." : !/^(\+?\d[\d ]{8,18}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(q.get("c").trim()) ? "Nhập số điện thoại hoặc email hợp lệ." : ""),
-    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); inviteLogin(q.get("n").trim(), q.get("c").trim(), q.get("r")); return "Đã lưu lời mời."; });
+    async q => { await L.api(bridge.post(L.uid("own"), "/staff/invitations", { name: q.get("n").trim(), contact: q.get("c").trim(), role: q.get("r") })); return "Đã lưu lời mời."; });
   CMD.limedit = () => {
     const a = data().settings.approval, alt = (S.mem[S.shop] || []).filter(m => m.role === "approver2");
     form("Quy tắc duyệt", `<fieldset class="pick"><legend>Ai được duyệt việc?</legend><div class="box">${ordPick(a.approval_order, false, true)}</div></fieldset><label>Một người duyệt đến (VND)<input class="in num" name="l" inputmode="numeric" value="${f(a.single_approver_limit_vnd)}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Áp dụng cho yêu cầu lập sau khi lưu.</p>
@@ -450,15 +444,14 @@
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
     const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
-    return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}
-      ${acc ? '<h3 class="grp">Khác</h3><button class="out" data-do="logout">Đăng xuất</button>' : ""}</nav><section class="card stab">${body}</section></div>`;
+    return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
   };
 
   /* ---------- tài khoản: bản demo chưa có đăng nhập thật, nên không báo là đã làm ---------- */
   const soon = html => html.replace("</header>", '</header><p class="note">Bản demo chưa có đăng nhập và gửi tin thật. Các mục dưới đây để xem trước, chưa thay đổi được.</p>');
   const securityTab0 = securityTab, notiTab0 = notiTab, later = what => () => toast(`Bản demo chưa hỗ trợ ${what}.`);
   window.securityTab = () => soon(securityTab0()); window.notiTab = () => soon(notiTab0());
-  Object.assign(CMD, { mfa: later("xác thực 2 bước"), devout: later("đăng xuất thiết bị"), devall: later("đăng xuất thiết bị"), pwd: later("đổi mật khẩu"), noti: later("gửi thông báo") });
+  Object.assign(CMD, { mfa: later("xác thực 2 bước"), devout: later("đăng xuất thiết bị"), devall: later("đăng xuất thiết bị"), noti: later("gửi thông báo") });
 
   /* ---------- 👍/👎 dưới câu trả lời và bản nháp của AI. 👎 mở hộp nhỏ hỏi sai ở đâu ---------- */
   const THUMB = d => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"${d ? ' style="transform:scaleY(-1)"' : ""}><path d="M7 10v11H4a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h3zm0 0 4-8a2.5 2.5 0 0 1 2.5 2.5V9h5.6a2 2 0 0 1 2 2.3l-1.4 8A2 2 0 0 1 17.7 21H7"/></svg>`;

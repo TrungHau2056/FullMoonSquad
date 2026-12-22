@@ -114,7 +114,7 @@
   }
 
   function draw() {
-    const u = user(), hide = !u || !S.auth || ["bat-dau", "dang-nhap"].includes(route()[0]) || !bridge.ok;
+    const u = user(), hide = !u || route()[0] === "bat-dau" || !bridge.ok;
     const account = document.querySelector("#head .who");
     if (account && !btn.isConnected) account.before(btn);
     btn.hidden = hide || !box.hidden;

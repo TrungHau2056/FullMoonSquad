@@ -53,10 +53,10 @@ Mức độ: **P0** người dùng không hiểu hoặc không làm tiếp đư�
 | UX-32 | AU | Cài đặt | Không có chỗ xem biểu phí mà app dùng để tính số tiền dự kiến | P1 | Cài đặt › Biểu phí đối tác, nút "Xác nhận biểu phí" | Đã sửa |
 | UX-33 | AU | Toàn app | Thiếu đăng nhập, đăng xuất, tài khoản; giao diện dải màu trông như AI làm | P1 | Thêm đăng nhập, menu avatar, Cài đặt kiểu Sapo, Shopify; giao diện phẳng | Đã sửa |
 | UX-34 | NG | Đơn hàng, Việc cần làm | Hai mục chồng nhau | P1 | Duyệt chuyển hết sang Đơn hàng, tab "Chờ duyệt". Việc cần làm chỉ còn việc đã duyệt và theo dõi đối tác (hãng vận chuyển, sàn), việc trễ hạn lên đầu | Đã sửa |
-| UX-35 | NG | Kênh bán | Chưa làm rõ công dụng chính | P1 | Biểu đồ doanh thu theo kênh ở đầu trang, đề xuất xếp theo doanh thu (bản của Quỳnh); phần tiền chuyển sang Dòng tiền | Đã sửa |
-| UX-36 | NG | Dòng tiền (mới) | Merchant quan tâm quản lý dòng tiền, nên có mục riêng | P1 | Thêm mục Dòng tiền: đã về, đang về, quá hạn, phải hoàn khách, ai đang giữ tiền. Chưa có so sánh theo tháng | Đã sửa |
-| UX-37 | NG | Đăng ký | Merchant có thể chưa có email; phải đăng ký lại nhiều lần | P1 | Đăng ký bằng số điện thoại, không hỏi email; chuyển qua lại Đăng ký, Đăng nhập. Chưa có mã xác thực thật | Đã sửa |
-| UX-38 | NG | Đăng ký, Nhân viên | Chọn vai trò lúc đăng ký gây rối, chủ shop nên phân quyền | P1 | Người đăng ký là chủ shop. Kế toán đăng nhập bằng số điện thoại hoặc email được mời | Đã sửa |
+| UX-35 | NG | Kênh bán | Chưa làm rõ công dụng chính | P1 | Biểu đồ doanh thu theo kênh ở đầu trang, đề xuất xếp theo doanh thu (bản của Quỳnh); tiền theo kênh nằm ở Tổng quan | Đã sửa |
+| UX-36 | NG | Tổng quan | Merchant quan tâm quản lý dòng tiền, nên có mục riêng | P1 | Đã thử mục Dòng tiền riêng nhưng trùng nhiều với Tổng quan, nên gộp lại: Tổng quan có đã về, đang về, còn thiếu theo từng kênh. Chưa có so sánh theo tháng | Đã sửa |
+| UX-37 | NG | Onboarding | Merchant có thể chưa có email; phải đăng ký lại nhiều lần | P1 | Hồ sơ shop hỏi số điện thoại thay cho email, có nút điền thông tin mẫu. Bản demo bỏ hẳn màn đăng ký, đăng nhập, vào thẳng onboarding | Đã sửa |
+| UX-38 | NG | Onboarding, Nhân viên | Chọn vai trò lúc đăng ký gây rối, chủ shop nên phân quyền | P1 | Người làm onboarding là chủ shop, mời và phân quyền nhân viên ở mục Hệ thống | Đã sửa |
 | UX-39 | NG | Đăng ký | Shop chưa đăng ký kinh doanh: cần yêu cầu giấy tờ gì | P2 | Chưa làm, cần chốt yêu cầu pháp lý | Mở, cần team chốt |
 
 ## Tổng hợp
