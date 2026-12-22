@@ -562,6 +562,8 @@ table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a 
 }
 .case .ct .sub{color:#deefe7}
 .case .amt{background:transparent;color:white;padding:0}
+/* live.js styles .amt.info after this file loads, so this needs higher specificity. */
+.case .ct .amt.info,.case .ct .amt.info:hover{background:transparent;color:white}
 .case .amt.neg span,.case .amt.warn span{color:#ffe0bc}
 .case .amt b{font-size:clamp(24px,2vw,30px)}
 .case .why{margin:0;padding:20px 22px;border:0;max-width:none}
