@@ -88,6 +88,7 @@ async function check(browser, width) {
   await p.waitForSelector("#list");
   assert.equal(await p.getAttribute("[role=tab][data-tab=apv]","aria-selected"),"true");
   assert.equal(await p.locator("#list [data-go='ORD-00373']:visible").count(),1);
+  assert(await p.evaluate(()=>[...document.querySelectorAll(".ordt tr")].every(r=>r.cells.length===document.querySelector(".ordt thead tr").cells.length)));
   assert(await p.evaluate(()=>inShop().filter(asking).every(o=>rowsNow().includes(o)) && rowsNow().every(asking)));
   await fits();
   await go("kenh");
