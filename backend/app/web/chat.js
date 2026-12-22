@@ -31,7 +31,7 @@
 .cp-q{align-self:flex-end;max-width:80%;background:var(--green-d);color:#fff;border-radius:18px 18px 4px 18px;padding:9px 15px;overflow-wrap:anywhere}
 .cp-r{display:flex;align-items:flex-start;gap:8px;max-width:94%} .cp-r>div:last-child{min-width:0}
 .cp-a,.cp-wait,.cp-off{background:#fff;border-radius:4px 18px 18px 18px;padding:11px 15px;box-shadow:0 1px 3px rgba(25,35,45,.1)}
-.cp-a{display:grid;gap:8px;overflow-wrap:anywhere} .cp-a ul{display:grid;gap:6px;padding-left:18px;list-style:disc} .cp-a a{color:var(--green-d);font-weight:600} .cp-a strong{font-weight:700;color:#11202b}
+.cp-a{display:grid;gap:8px;overflow-wrap:anywhere} .cp-a ul{display:grid;gap:6px;padding-left:18px;list-style:disc} .cp-a a{color:var(--green-d);font-weight:600} .cp-a strong{font-weight:700;color:#11202b} .cp-a .m,.cp-a .m strong{font-weight:700;color:#11202b;white-space:nowrap} .cp-a .m.neg,.cp-a .m.neg strong{color:#b3261e} .cp-a .m.pos,.cp-a .m.pos strong{color:var(--green-d)} .cp-a .m.wait,.cp-a .m.wait strong{color:#8a5a00}
 .cp-n{font-size:13px;color:var(--sub);border-top:1px solid var(--line);padding-top:7px}
 .cp-off{display:grid;gap:8px;justify-items:start;background:#e8ecef;color:#4d555d}
 .cp-wait{display:flex;align-items:center;gap:5px;min-height:44px} .cp-wait i{width:8px;height:8px;border-radius:50%;background:var(--green-d);animation:cpd 1.2s ease-in-out infinite} .cp-wait i:nth-child(2){animation-delay:.16s} .cp-wait i:nth-child(3){animation-delay:.32s} .cp-wait span{margin-left:7px;font-size:14px;color:var(--sub)}
@@ -75,8 +75,19 @@
   const money = s => s.replace(/(\d{1,3}(?:\.\d{3})+|\d+)\s?₫/g, (_, n) => n.replace(/\./g, ",") + " VND");
   const mine = o => bridge.findings[o]?.merchant_id === S.shop;
 
+  /* Màu theo ý nghĩa, do code tô: đỏ là thiếu hoặc trễ, xanh là đã về, vàng nâu là đang về. Không rõ thì chỉ in đậm. */
+  const TONE = [["neg", /thiếu|nợ|đòi|chưa (?:nộp|trả|chuyển|về|thu)|bị trừ/gi], ["pos", /đã (?:về|nhận|thu|trả|chuyển|nộp)|thu đủ|trả đủ|không thiếu/gi], ["wait", /đang về|sắp về|dự kiến/gi]];
+  function tone(before) {
+    const clause = before.replace(/<[^>]*>/g, "").split(/[.;:!?]\s|,\s|\s(?:nhưng|còn lại)\s/).pop();
+    let best = "", at = -1;
+    for (const [k, rx] of TONE) for (const m of clause.matchAll(rx)) if (m.index > at) { at = m.index; best = k; }
+    return best;
+  }
+  const paintMoney = h => h.replace(/(?:<strong>)?\d[\d,]* VND(?:<\/strong>)?/g, (m, i) => `<span class="m ${tone(h.slice(0, i))}">${m}</span>`)
+    .replace(/((?:trễ|quá hạn)\s+(?:<strong>)?)(\d+ ngày)/gi, '$1<span class="m neg">$2</span>');
+
   function answer(text) {
-    const line = s => esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/ORD-\d{5}/g, o => (mine(o) ? `<a href="#/don/${o}">${o}</a>` : o));
+    const line = s => paintMoney(esc(s).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replace(/ORD-\d{5}/g, o => (mine(o) ? `<a href="#/don/${o}">${o}</a>` : o)));
     let out = "", list = false;
     for (const raw of text.split("\n").map(s => s.trim()).filter(s => s && s !== "-")) {
       const item = /^[-•*] /.test(raw);
@@ -87,7 +98,7 @@
   }
   const day = iso => `${iso.slice(11, 16)} ngày ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
-  const hello = o => `<div class="cp-a"><p>Chào ${esc(WHO[S.role].name)}, tôi là trợ lý AI của ${esc(D.shops[S.shop].name)}.</p><p>${o ? `Bạn đang xem đơn ${o}. Bạn muốn biết gì về đơn này?` : "Bạn có thể hỏi tôi về tiền thiếu, tiền sắp về, chứng từ hoặc phí."}</p></div>`;
+  const hello = o => `<div class="cp-a"><p>Chào ${esc(WHO[S.role].name)}, tôi là trợ lý AI của ${esc(D.shops[S.shop].name)}.</p><p>${o ? `Bạn đang xem đơn ${o}. Bạn muốn biết gì về đơn này?` : "Tôi tìm đơn thiếu tiền, giải thích lý do và chuẩn bị việc để bạn duyệt."}</p></div>`;
   const view = (m, i) => (m.q ? `<div class="cp-q">${esc(m.q)}</div>` : bot(reply(m, i), m.live));
   const bot = (html, live) => `<div class="cp-r${live ? " cp-live" : ""}"><div class="cp-av">${BOT}</div>${html}</div>`;
 
@@ -99,7 +110,8 @@
   }
 
   /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Tạo việc" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
-  const task = (t, i, j) => `<div class="cp-task"><b>${esc(t.label)}</b><span>${t.order_id}, ${t.amount_vnd.toLocaleString("en-US")} VND${t.partner ? `, ${esc(t.partner)}` : ""}. Cần ${t.approvals_needed} người duyệt.</span>${t.done
+  const task = (t, i, j) => `<div class="cp-task"><b>${esc(t.label)}</b><span>${t.order_id}, ${t.amount_vnd.toLocaleString("en-US")} VND${t.partner ? `, ${esc(t.partner)}` : ""}. ${t.step ? `Việc ${esc(t.step)}.` : `Cần ${t.approvals_needed} người duyệt.`}</span>${t.step
+    ? `<a class="btn sm" href="#/don/${t.order_id}">Mở việc</a>` : t.done
     ? `<a href="#/don/${t.order_id}">Đã tạo việc, mở để duyệt</a>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
   async function create(key, b) {
     const [i, j] = key.split("."), t = thread().items[i].tasks[j], u = user();

@@ -12,6 +12,7 @@ from typing import Callable
 
 from .. import db
 from .. import repository as repo
+from ..approvals import fsm
 from ..approvals.service import finding_status
 from ..rules import calendar as cal
 from ..rules.channels import PROVIDER_NAMES as PARTNERS
@@ -25,6 +26,8 @@ STATUS = {"MATCHED": "Đã khớp", "WAIT": "Tiền đang về, chưa quá hạn
 ACTION_STATUS = {"PROPOSED": "Chờ duyệt lần 1", "REVIEWED": "Chờ duyệt lần 2", "APPROVED": "Đã duyệt, chờ người làm",
                  "REJECTED": "Đã từ chối", "CANCELLED": "Đã hủy", "COMPLETED_EXTERNALLY": "Đã làm, chờ kết quả",
                  "PARTLY_RECOVERED": "Đã thu một phần", "CLOSED": "Hoàn tất"}
+NEXT_STEP = {"PROPOSED": "đang chờ duyệt lần 1", "REVIEWED": "đang chờ duyệt lần 2", "APPROVED": "đã duyệt, chờ người làm",
+             "COMPLETED_EXTERNALLY": "đã làm, chờ kết quả", "PARTLY_RECOVERED": "đã thu một phần, theo dõi phần còn lại"}
 STATUS_FILTER = {"can_xu_ly": ("OPEN", "NEEDS_REVIEW", "DATA_MISSING"), "dang_ve": ("WAIT",), "da_khop": ("MATCHED",)}
 MAX_ROWS = 20
 CUSTOMER_MONEY = ("DUPLICATE_CAPTURE", "CANCEL_NOT_REFUNDED")  # shop đang giữ tiền của khách: xử lý trước (đề 6.2)
@@ -40,9 +43,22 @@ class ToolContext:
 
     def findings(self) -> list[dict]:
         if self._findings is None:
-            self._findings = [f for f in self.approvals.settled(self.merchant_id, repo.findings(self.conn, self.merchant_id))
+            raw = repo.findings(self.conn, self.merchant_id)
+            self._findings = [self._with_result(f, g) for f, g in zip(raw, self.approvals.settled(self.merchant_id, raw))
                               if self.order_scope is None or f["order_id"] in self.order_scope]
         return self._findings
+
+    @staticmethod
+    def _with_result(raw: dict, now: dict) -> dict:
+        """Ghi thêm phần đã xử lý xong trong app. Hết tiền thiếu thì không còn là đơn trễ hạn."""
+        done = abs(raw["open_exposure_vnd"]) - abs(now["open_exposure_vnd"])
+        if not done:
+            return now
+        return now | dict(settled_vnd=done) | (dict(days_overdue=0) if not now["open_exposure_vnd"] else {})
+
+    def open_tasks(self, order_id: str) -> list[dict]:
+        """Việc đã lập của đơn mà chưa xong."""
+        return [a for a in repo.actions(self.conn, self.merchant_id, order_id) if a["status"] in NEXT_STEP and not fsm.finished(a)]
 
     def handled(self) -> set[str]:
         return self.approvals.handled_orders(self.merchant_id, self.findings())
@@ -132,13 +148,19 @@ def _holds_customer_money(f: dict) -> bool:
     return f["root_cause_code"] in CUSTOMER_MONEY and f["open_exposure_vnd"] < 0
 
 
-def brief(f: dict, causes: dict) -> dict:
+def _money_done(f: dict) -> bool:
+    """Tiền của đơn đã xử lý xong, chỉ còn việc sổ sách: xếp sau đơn còn thiếu tiền."""
+    return bool(f.get("settled_vnd")) and not f["open_exposure_vnd"]
+
+
+def brief(ctx: ToolContext, f: dict, causes: dict) -> dict:
+    tasks = [dict(label=_label(a["label"], f), amount_vnd=a["amount_vnd"], step=NEXT_STEP[a["status"]]) for a in ctx.open_tasks(f["order_id"])]
     c = causes.get(f["root_cause_code"]) or {}
     return dict(order_id=f["order_id"], status=finding_status(f), status_label=STATUS[finding_status(f)],
                 partner=PARTNERS.get(f["provider"], f["provider"]), channel=CHANNELS.get(f["channel"], f["channel"]),
                 cause=c.get("name_vi"), **_money(f), customer_money_first=_holds_customer_money(f),
                 refund_to_customer_vnd=(f.get("extra") or {}).get("refund_amount"), due_date=f.get("expected_payout_date"),
-                days_overdue=f.get("days_overdue") or 0)
+                days_overdue=f.get("days_overdue") or 0, settled_vnd=f.get("settled_vnd", 0), open_tasks=tasks)
 
 
 # ------------------------------------------------------------------ đơn hàng
@@ -154,7 +176,7 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
     c, nb, ex = causes.get(f["root_cause_code"]) or {}, f.get("net_breakdown") or {}, f.get("extra") or {}
     related = sorted({x for m in ex.get("mapping", []) for x in m[1:]} - {oid})
     return dict(
-        found=True, **brief(f, causes), cause_code=f["root_cause_code"], cause_meaning=c.get("description"),
+        found=True, **brief(ctx, f, causes), cause_code=f["root_cause_code"], cause_meaning=c.get("description"),
         suggested_handling=c.get("default_action_vi"), order_date=(f.get("order_time") or "")[:10], gmv_vnd=f["gmv_vnd"],
         calculation=dict(customer_paid_vnd=nb.get("customer_paid"), platform_subsidy_vnd=nb.get("platform_subsidy"),
                          processing_fee_vnd=nb.get("processing_fee"), commission_vnd=nb.get("commission"),
@@ -197,7 +219,7 @@ def search_orders(ctx: ToolContext, a: dict) -> dict:
         fs = [f for f in fs if (f.get("expected_payout_date") or "") >= a["due_from"]]
     if a.get("due_to"):
         fs = [f for f in fs if f.get("expected_payout_date") and f["expected_payout_date"] <= a["due_to"]]
-    sort = {"priority": lambda f: (not _holds_customer_money(f), PRIORITY_ORDER.get(f["priority"], 4), -abs(f["open_exposure_vnd"])),
+    sort = {"priority": lambda f: (not _holds_customer_money(f), _money_done(f), PRIORITY_ORDER.get(f["priority"], 4), -abs(f["open_exposure_vnd"])),
             "missing": lambda f: -abs(f["open_exposure_vnd"]), "overdue": lambda f: -(f.get("days_overdue") or 0),
             "due": lambda f: f.get("expected_payout_date") or "9999", "newest": lambda f: f.get("order_time") or ""}
     key = a.get("sort") if a.get("sort") in sort else "priority"
@@ -208,7 +230,7 @@ def search_orders(ctx: ToolContext, a: dict) -> dict:
     return dict(order_count=len(fs), **_totals(fs), by_partner=_group(fs, lambda f: PARTNERS.get(f["provider"], f["provider"])),
                 by_cause=_group([f for f in fs if finding_status(f) != "MATCHED"],
                                 lambda f: (causes.get(f["root_cause_code"]) or {}).get("name_vi") or "Chưa rõ"),
-                orders=[brief(f, causes) for f in rows[:limit]], not_listed_count=max(0, len(rows) - limit))
+                orders=[brief(ctx, f, causes) for f in rows[:limit]], not_listed_count=max(0, len(rows) - limit))
 
 
 def _totals(fs: list[dict]) -> dict:
@@ -305,6 +327,8 @@ def prepare_task(ctx: ToolContext, a: dict) -> dict:
     status = finding_status(f)
     if status in ("MATCHED", "WAIT"):
         return dict(ready=False, order_id=oid, reason=f"{STATUS[status]}: đơn này chưa có việc gì phải làm.")
+    if oid in ctx.handled():
+        return dict(ready=False, order_id=oid, reason="Mọi việc của đơn này đã làm xong.")
     live = {x["action_type"]: x for x in repo.actions(ctx.conn, ctx.merchant_id, oid) if x["status"] not in ("REJECTED", "CANCELLED")}
     recs = ctx.approvals.recommendations(f)
     todo = [r for r in recs if r["action_type"] not in live]

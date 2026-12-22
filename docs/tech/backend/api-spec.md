@@ -187,7 +187,7 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 |---|---|---|---|
 | `POST /ai/{agent}/run`, `agent` là `investigator` hoặc `advisor` | `run_ai` | `{order_id, action_id?, simulate?}` | Lượt chạy `{run_id, agent, kind, prompt_version, provider, model, fields_sent[], attempts[{validation}], output (null nếu trượt), status: VALID / NEEDS_REVIEW / BLOCKED}`. Không tạo hành động. |
 | `GET /questions` | `view_orders` | – | `{usage: {limit, used, remaining, resets_at}, reads[{key, label, includes}]}`: lượt hỏi còn lại và nhóm dữ liệu chatbot được đọc |
-| `POST /findings/{id}/questions` | `run_ai` | `{question (2–500 ký tự), conversation_id?}` | Hỏi về một đơn: `{turn_id, conversation_id, status, answer, order_ids[], looked_up[], model, duration_ms, usage}` |
+| `POST /findings/{id}/questions` | `run_ai` | `{question (2–500 ký tự), conversation_id?}` | Hỏi về một đơn: `{turn_id, conversation_id, status, answer, order_ids[], looked_up[], tasks[], model, duration_ms, usage}`. `tasks[]`: việc chưa lập có `action_type` (nút Tạo việc), việc đã lập có `step` (nút Mở việc) |
 | `POST /questions` | `run_ai` | như trên | Hỏi về cả shop, output như trên |
 
 Hai endpoint hỏi đáp tách theo phạm vi: `/findings/{id}/questions` hỏi về đúng một đơn (ngữ cảnh là đơn đó), `/questions` hỏi về cả shop.
