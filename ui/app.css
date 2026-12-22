@@ -24,10 +24,11 @@ svg{flex:none}
 :focus-visible{outline:2px solid var(--green-d);outline-offset:2px}
 .work-heading{align-items:center}
 .work-board{display:grid;grid-template-columns:repeat(4,minmax(215px,1fr));gap:12px;min-width:0;overflow-x:auto;padding:2px 2px 14px;scroll-snap-type:x proximity}
-.work-lane{--accent:#ac711c;--tint:#fff0d9;--stripe:#e6aa58;min-width:0;min-height:320px;border:1px solid #dfe4e8;border-top:3px solid var(--stripe);border-radius:12px;background:#edf0f3;padding:0 10px 12px;scroll-snap-align:start;scroll-margin-top:84px}
-.work-lane[data-lane=lam]{--accent:#415b9d;--tint:#e6edff;--stripe:#839fdf}
-.work-lane[data-lane=cho]{--accent:#74589b;--tint:#efe8f8;--stripe:#ae94ce}
-.work-lane[data-lane=xong]{--accent:#34735a;--tint:#deefe6;--stripe:#70b497}
+.work-lane,.tlane{--accent:#ac711c;--tint:#fff0d9;--stripe:#e6aa58}
+.work-lane{min-width:0;min-height:320px;border:1px solid #dfe4e8;border-top:3px solid var(--stripe);border-radius:12px;background:#edf0f3;padding:0 10px 12px;scroll-snap-align:start;scroll-margin-top:84px}
+.work-lane[data-lane=lam],.tlane[data-lane=lam]{--accent:#415b9d;--tint:#e6edff;--stripe:#839fdf}
+.work-lane[data-lane=cho],.tlane[data-lane=cho]{--accent:#74589b;--tint:#efe8f8;--stripe:#ae94ce}
+.work-lane[data-lane=xong],.tlane[data-lane=xong]{--accent:#34735a;--tint:#deefe6;--stripe:#70b497}
 .work-lane>header{display:flex;align-items:center;gap:8px;padding:15px 2px}
 .work-lane h2{font-size:15px}
 .lane-icon,.lane-count{display:grid;place-items:center;color:var(--accent);background:var(--tint)}
@@ -168,7 +169,7 @@ tbody tr[data-go]{cursor:pointer} tbody tr[data-go]:hover{background:#f7f9fa}
 .kv div{display:flex;justify-content:space-between;gap:18px;padding:9px 0;border-top:1px solid var(--line);font-size:14.5px}
 .kv div:first-child{border-top:0} .kv dt{color:var(--sub)} .kv dd{font-weight:500;text-align:right} .kv .sum dt,.kv .sum dd{font-weight:700;color:var(--ink)}
 
-.tasks{display:grid;gap:10px} .tasks h2{display:flex;gap:8px;font-size:15px;margin:0} .tasks h2:not(:first-child){margin-top:10px} .tasks h2 span{color:var(--sub);font-weight:500}
+.tasks{display:grid;gap:10px} .tasks h2,.tgh{display:flex;align-items:center;gap:8px;margin:0} .tasks h2{font-size:18px} .tasks h2 svg{color:var(--green-d)} .tasks h2 span{margin-left:auto;font-size:14px;color:var(--sub);font-weight:500}
 .ph{display:flex;justify-content:space-between;gap:12px;align-items:baseline} .ph h3{font-size:16px} .ph b{font-size:18px}
 .path{display:flex;gap:6px;margin:14px 0}
 .path li{flex:1;border-top:4px solid #e1e6ea;padding-top:6px;font-size:13px;color:var(--sub)}
@@ -315,7 +316,7 @@ details.who summary:hover{background:#f0f3f5}
 .card>.wrap+.sub{margin-top:10px}
 .demo-n{font-size:13px;color:var(--sub);margin:2px 0 4px}
 .chain .na i{background:#fff;border:2px dashed #b8c0c8} .chain .na span{color:var(--sub)}
-.prop.focus{outline:2px solid #00a14b;outline-offset:10px;border-radius:4px}
+.prop.focus{outline:2px solid #00a14b;outline-offset:0}
 .aid{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:14px;color:#3d454d}
 .thread{display:grid;gap:10px;margin:12px 0 4px;list-style:none;padding:0} .thread .q{justify-self:end;background:#eef1f3;border-radius:12px 12px 4px 12px;padding:8px 12px;font-size:14px;max-width:85%}
 .thread .a{background:var(--green-l);border-radius:12px 12px 12px 4px;padding:8px 12px;font-size:14px;max-width:94%;line-height:1.5} .thread .a p{margin-top:2px}
@@ -644,3 +645,8 @@ body{background:#f0f6f3}
 .ordt td{font-size:14.5px;line-height:1.4;padding:14px 8px} .ordt th{padding:10px 8px} .ordt td:first-child,.ordt .chip{white-space:nowrap} .ordt tr>:first-child{padding-left:0} .ordt tr>:last-child{padding-right:0}
 @media (max-width:1200px){.wrap.list:has(.ordt){display:none} .list+.cards{display:block;margin-top:4px}}
 .work-card.own .work-priority{background:#e8edf1;color:#46535e} .work-card.own .work-meta a{color:var(--green-d)} .work-card.own .work-open{cursor:grab} .work-heading .acts0{display:flex;flex-wrap:wrap;gap:8px}
+/* tasks of one order: a small vertical board, same lane colours as Việc cần làm */
+.tlane{display:grid;gap:8px;min-width:0;padding:10px 8px 8px;border:1px solid color-mix(in srgb,var(--stripe) 45%,#fff);border-top:3px solid var(--stripe);border-radius:14px;background:color-mix(in srgb,var(--tint) 65%,#fff)}
+.tgh{padding:0 4px 2px;font-size:15px;color:var(--accent)} .tlane .prop.card{box-shadow:none}
+.ptask>.kv dt{display:flex;align-items:center;gap:8px} .pmeta svg{vertical-align:-2px;margin-right:5px}
+.prop .acts{gap:6px 2px}
