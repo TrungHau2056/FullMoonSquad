@@ -35,7 +35,8 @@ const port = Number(process.env.OWNER_PORT || 8000);
     await box(k).fill("Nhờ J&T kiểm tra đơn ORD-00047."); await p.click(`[data-act=did][data-k="${k}"]`);
     await p.fill("#sheet [name=r]", "JT-1"); assert(await p.isDisabled("#sheet form button.btn.p")); // the receiver must be confirmed first
     await p.check("#sheet [name=c]"); await p.click("#sheet form button.btn.p"); await p.waitForFunction(k => S.acts[k].st === "track", k); await idle();
-    await p.reload(); await start(); await p.waitForSelector(".prop"); assert.match(await p.innerText(".prop"), /Nhờ J&T kiểm tra đơn ORD-00047\./); // the text that was sent is kept
+    await p.reload(); await start(); await p.waitForSelector(".prop");
+    await p.click(".ptask>summary"); await p.click(".pmore>summary"); assert.match(await p.innerText(".prop"), /Nhờ J&T kiểm tra đơn ORD-00047\./); // the text that was sent is kept
     assert.equal(ai.length, 1);
 
     // a refund: the customer message is a fixed sample, no AI

@@ -183,8 +183,8 @@ Our own choice of case. MCH-015 is a household business.
 | Expected result | ORDER_MAPPING_ERROR, P1, exposure 0, team payment_ops |
 
 1. The app shows the two orders side by side with the provider evidence.
-2. It proposes to link the payment to ORD-00220. One named approver.
-3. If the books must change, that is a separate action with two approvers.
+2. It proposes to link the payment to ORD-00220. Two named approvers, because the link changes the books.
+3. Any other book correction is a separate action, also with two approvers.
 4. ORD-00219 now has no payment record of its own. The accountant checks how it was paid before anyone calls it a loss.
 
 **Accepted when**

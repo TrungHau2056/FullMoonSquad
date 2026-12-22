@@ -56,11 +56,16 @@ async function check(browser, width) {
   assert.equal(await p.locator(".prog .pgs button").count(),4);
   await click(".prog .pgs [data-wt=cho]");
   await p.waitForFunction(()=>route()[0]==="viec");
-  await p.waitForSelector("[role=tab][data-wt=cho][aria-selected=true]");
+  await p.waitForSelector("#lane-cho");
+  assert.equal(await p.locator(".work-lane").count(),4);
+  assert(await p.locator("#lane-cho").evaluate(el=>{
+    const lane=el.getBoundingClientRect(), board=el.parentElement.getBoundingClientRect();
+    return lane.left>=board.left-1 && lane.right<=board.right+1;
+  }));
+  await fits();
   await go("hom-nay");
   await click(".prog .pgf a");
-  await p.waitForSelector("[role=tab][data-wt]");
-  await p.evaluate(()=>{S.wt="";});
+  await p.waitForSelector(".work-board");
   await go("hom-nay");
   assert.equal(await p.locator(".aibar").count(),0);
   await fits();
@@ -77,8 +82,9 @@ async function check(browser, width) {
   assert.match(await p.innerText(".case"),/931,000/);
   assert.equal(await p.locator("[data-act=yes]").count(),2); // by default the owner may approve first
   await go("viec");
-  assert.equal(await p.locator("[data-wt=duyet],[data-wt=other]").count(),0);
-  await click(".note [data-tab=apv]");
+  assert(await p.locator("#lane-duyet .work-card").count()>0);
+  assert.equal(await p.locator(".work-card").count(),await p.locator(".work-card .pic").count());
+  await click(".work-heading [data-tab=apv]");
   await p.waitForSelector("#list");
   assert.equal(await p.getAttribute("[role=tab][data-tab=apv]","aria-selected"),"true");
   assert.equal(await p.locator("#list [data-go='ORD-00373']:visible").count(),1);

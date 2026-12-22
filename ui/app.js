@@ -36,7 +36,6 @@ const ADVICE = {
   "MCH-018": {POS: {kind: "KEEP", vp: "SmartPOS"}, WEB: {kind: "ADD", vp: "MerchantQR"}},
   "MCH-011": {WEB: {kind: "ADD", vp: "EcomPay"}, TIKTOK: {kind: "KEEP"}, SHOPEE: {kind: "KEEP"}},
   "MCH-015": {POS: {kind: "ADD", vp: "MerchantQR"}}};
-
 const P = {
   plus: '<path d="M12 5v14M5 12h14"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
   spark: '<path d="M12 3.5l2.100 6.400L20.500 12l-6.400 2.100L12 20.500l-2.100-6.400L3.500 12l6.400-2.100z"/>', send: '<path d="M5 12h13M13 6l6 6-6 6"/>',
@@ -55,7 +54,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, pick: {}, lf: "all", chg: {}, jump: ""};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, pick: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, tpl: a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -188,7 +187,9 @@ function render(keep) {
   if (!S.profile) return showProfile();
   frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", route()[0] === "bat-dau" || S.role === "rm");
   const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
+  const boardLeft = keep && a === "viec" && $(".work-board")?.scrollLeft;
   $("#main").innerHTML = a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
+  if (boardLeft && $(".work-board")) $(".work-board").scrollLeft = boardLeft;
   if (!keep) scrollTo(0, 0);
   /* opened from a task: bring that action card into view */
   if (!keep && a === "don" && c) { const el = document.getElementById("act-" + c); if (el) { el.classList.add("focus"); el.scrollIntoView({block: "center"}); } }
@@ -280,7 +281,7 @@ function setupView() {
     <section class="card big">${body}</section></div>`;
 }
 /* ---------- home ---------- */
-const actRow = a => { const o = byId(a.oid); return `<button class="row" data-go="${o.id}" data-a="${a.id}">${logo(o.p)}<span class="t">${a.name}${o.pr === "P0" && a.kind !== "book" ? '<span class="chip r">Ưu tiên</span>' : ""}${lateTask(a) ? '<span class="chip r">Trễ hạn</span>' : ""}</span><span class="a num">${f(a.amt)}</span><span class="d">${o.id} · ${["p1", "p2", "back", "rej"].includes(a.st) ? (o.short || o.p) : `${WHO[asgOf(a)].name} · hạn ${dmy(dueOf(a))}`}</span><span class="e">${chip([stepChip(a), ST[a.st][1]])}</span></button>`; };
+
 /* owner's setup checklist on the home screen, like Sapo's: one open item at a time, hidden when all done */
 function checklist() {
   if (S.role !== "own") return "";
@@ -369,15 +370,74 @@ function chTable() {
   return `<section class="card"><header><h2>Theo kênh bán</h2><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Tiền còn thiếu</th><th class="num">Tỷ lệ khớp</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
-/* ---------- work list: approved tasks to carry out and partners to follow up; approving happens on the order (Đơn hàng › Chờ duyệt) ---------- */
-const WT = {lam: ["Cần làm", a => a.st === "ok"], cho: ["Chờ kết quả", a => ["track", "part", "no", "wait"].includes(a.st)], xong: ["Đã xong", a => END.includes(a.st)]};
-function work() {
-  const A = shopActs().sort((a, b) => Number(lateTask(b)) - Number(lateTask(a)) || arank(a, b)), n = k => A.filter(WT[k][1]).length, t = WT[S.wt] ? S.wt : !n("lam") && n("cho") ? "cho" : "lam", r = A.filter(WT[t][1]), ap = whole().filter(asking).length;
-  const none = {lam: "Không có việc cần làm.", cho: "Chưa có yêu cầu nào được gửi.", xong: "Chưa có việc nào xong."}[t];
-  return `<div class="hi"><h1>Việc cần làm</h1><span class="sub small">Đơn vị: VND</span></div>${ap ? `<div class="note w noteline">${ap} đơn đang chờ duyệt, duyệt xong mới thành việc.<button class="link" data-tab="apv">Xem đơn chờ duyệt</button></div>` : ""}
-    <section class="card"><div class="tabs" role="tablist">${Object.keys(WT).map(k => `<button role="tab" aria-selected="${t === k}" data-wt="${k}">${WT[k][0]}<em>${n(k)}</em></button>`).join("")}</div>
-    <div class="rows">${r.map(actRow).join("") || `<div class="empty"><p>${none}</p></div>`}</div></section>`;
+/* ---------- work board ---------- */
+const WORK_LANES = [
+  {id: "duyet", title: "Chờ duyệt", states: ASK, icon: "todo", empty: "Chưa có đề xuất chờ duyệt."},
+  {id: "lam", title: "Cần làm", states: ["ok"], icon: "list", empty: "Việc được duyệt sẽ xuất hiện ở đây."},
+  {id: "cho", title: "Chờ kết quả", states: ["track", "part", "no", "wait"], icon: "clock", empty: "Các yêu cầu đã gửi sẽ xuất hiện ở đây."},
+  {id: "xong", title: "Đã xong", states: ["closed", "cancel"], icon: "mark", empty: "Chưa có việc hoàn tất."}
+];
+const workDestination = a => a.st === "ok" && asgOf(a) === S.role
+  ? (["claim", "refund"].includes(a.kind) ? "cho" : "xong") : "";
+
+/* person in charge, shown as initials; the full name is in the tooltip and for screen readers */
+const pic = a => { const p = asgOf(a), t = esc(`Người làm: ${WHO[p].name} (${WHO[p].title.toLowerCase()})`); return `<i class="pic ${p}" role="img" title="${t}" aria-label="${t}">${esc(WHO[p].ini)}</i>`; };
+function workCard(a, lane) {
+  const o = byId(a.oid), key = esc(a.oid + a.id), next = workDestination(a);
+  const flag = o.pr === "P0" && lane !== "xong" ? "Khẩn cấp" : "", state = ["no", "part"].includes(a.st) ? ST[a.st][0] : "";
+  const date = lane === "cho" && a.rem ? "Nhắc " + a.rem : "Hạn " + dmy(dueOf(a));
+  return `<article class="work-card" ${next ? `draggable="true" data-task="${key}"` : ""}>
+    <a class="work-open" draggable="false" href="#/don/${o.id}/${a.id}">
+      ${flag ? `<span class="work-priority P0">${flag}</span>` : ""}<h3>${esc(a.tname || a.name)}</h3>
+      <div class="work-foot"><div><span class="work-value num">${vnd(a.amt)}</span>
+        <span class="work-meta">${lane === "xong" ? "" : `<span class="work-date ${lateTask(a) ? "late" : ""}">${lateTask(a) ? "Trễ hạn · " : ""}${esc(date)}</span>`}<span>${o.id}</span>${state ? `<span>${esc(state)}</span>` : ""}</span></div>${pic(a)}</div>
+    </a>${next ? `<button class="work-record" data-act="did" data-k="${key}">Ghi nhận kết quả ${ic("go", 14)}</button>` : ""}
+  </article>`;
 }
+
+function work() {
+  const actions = shopActs().sort((a, b) => Number(lateTask(b)) - Number(lateTask(a)) || arank(a, b));
+  const approvals = whole().filter(asking).length;
+  return `<div class="hi work-heading"><h1>Việc cần làm</h1>${approvals ? `<button class="btn sm" data-tab="apv">Xem ${approvals} đơn chờ duyệt ${ic("go", 14)}</button>` : ""}</div>
+    <div class="work-board" role="region" aria-label="Bảng tiến độ công việc" tabindex="0">${WORK_LANES.map(lane => {
+      const cards = actions.filter(a => lane.states.includes(a.st));
+      return `<section class="work-lane" data-lane="${lane.id}" id="lane-${lane.id}" aria-labelledby="lane-title-${lane.id}">
+        <header><span class="lane-icon">${ic(lane.icon, 16)}</span><h2 id="lane-title-${lane.id}">${lane.title}</h2><span class="lane-count">${cards.length}</span></header>
+        ${cards.map(a => workCard(a, lane.id)).join("") || `<p class="lane-empty">${lane.empty}</p>`}</section>`;
+    }).join("")}</div>`;
+}
+
+// Dropping opens the same confirmation as the button, including the live API validation.
+let draggedTask = "";
+function endWorkDrag() {
+  draggedTask = "";
+  document.querySelector(".work-lane.drop-target")?.classList.remove("drop-target");
+  document.querySelector(".work-card.dragging")?.classList.remove("dragging");
+}
+document.addEventListener("dragstart", e => {
+  const card = e.target.closest(".work-card[data-task]");
+  if (!card || !workDestination(S.acts[card.dataset.task])) return;
+  draggedTask = card.dataset.task;
+  e.dataTransfer.effectAllowed = "move";
+  e.dataTransfer.setData("text/plain", draggedTask);
+  card.classList.add("dragging");
+  document.getElementById("lane-" + workDestination(S.acts[draggedTask])).classList.add("drop-target");
+});
+function validWorkDrop(target) {
+  const a = S.acts[draggedTask], lane = target.closest("[data-lane]");
+  return a && lane && byId(a.oid).shop === S.shop && workDestination(a) === lane.dataset.lane;
+}
+document.addEventListener("dragover", e => {
+  if (validWorkDrop(e.target)) { e.preventDefault(); e.dataTransfer.dropEffect = "move"; }
+});
+document.addEventListener("drop", e => {
+  if (!validWorkDrop(e.target)) return;
+  e.preventDefault();
+  const a = S.acts[draggedTask];
+  endWorkDrag();
+  DO.did(a, byId(a.oid));
+});
+document.addEventListener("dragend", endWorkDrag);
 
 /* ---------- orders ---------- */
 const TABS = {
@@ -447,7 +507,7 @@ function detail(id) {
     <section class="card cols">${o.calc.length ? `<div><h2>Số tiền</h2>${kv([...o.calc.map(([k, n], i) => [k, sg(n), i === o.calc.length - 1 ? "sum" : ""]), [cashOrder(o)?"Thu tại quầy":"Đã về tài khoản", cashOrder(o)?"Theo kiểm quỹ":sg(o.got + (OWED.includes(o.rc) ? S.rec[o.id] || 0 : 0))]])}</div>` : `<div><h2>Số tiền</h2><p class="sub">Không phát sinh phí.</p></div>`}
       <div><h2>Hạn thanh toán</h2>${o.dates.length ? kv(datesOf(o)) + (o.terms ? `<p class="sub small terms">${o.terms}</p>` : "") : '<p class="sub">Không có hạn thanh toán.</p>'}</div></section>`;
   const A = actsOf(o), side = o.state === "wait" ? `<section class="card"><h2>Tiền đang về</h2>${kv([["Dự kiến tiền về", o.due], ["Ân hạn", `Đến hết ${o.grace}`], ["Rủi ro", "0 VND"], ["Kiểm tra lại", o.review]])}<p class="sub small">Chưa quá hạn, không cần liên hệ ${o.p}.</p></section>${askBox(o)}`
-    : `<section class="card"><h2>Việc cần làm</h2>${o.same ? `<p class="note">Xử lý chung với đơn <a class="link" href="#/don/${o.same}">${o.same}</a>.</p>` : ""}${A.map(prop).join("")}</section>${askBox(o)}`;
+    : `${taskPanel(A, o.same ? `<p class="note">Xử lý chung với đơn <a class="link" href="#/don/${o.same}">${o.same}</a>.</p>` : "")}${askBox(o)}`;
   return `${back}<div class="cg"><div class="g1">${top}</div><div class="g2">${side}</div><div class="g3">${proof}${calc}${feeCard(o)}</div></div>`;
 }
 
@@ -537,11 +597,10 @@ const toWho = a => a.to === "Cửa hàng" ? "ca thu ngân" : a.to === "Khách h�
 /* who a drafted message goes to, taken from the profiles the shop allowed */
 const RCPT = (a, o) => a.kind === "refund" || a.to === "Khách hàng" ? [`Khách hàng đơn ${o.id}`, "Số điện thoại đã lưu (đã ẩn)", "Phần mềm bán hàng"] : a.to === "Cửa hàng" ? ["Ca thu ngân", "Nhóm Zalo cửa hàng", "Hồ sơ cửa hàng"] : [`${a.to}, bộ phận đối soát`, `Kênh hỗ trợ người bán theo hợp đồng ${o.ct}`, "Hồ sơ đối tác"];
 const VERB = a => a.rcpt ? "ghi sổ" : a.kind === "claim" ? (a.to === "Cửa hàng" ? "kiểm tra" : `gửi yêu cầu cho ${a.to}`) : a.kind === "refund" ? "hoàn tiền" : a.kind === "link" ? "gắn lại đơn" : "sửa sổ kế toán";
-/* one progress model for every task: Tạo việc → Thực hiện → Hoàn thành. Waiting for a partner is still "Thực hiện". */
-const STEPS = ["Tạo việc", "Thực hiện", "Hoàn thành"];
+/* one progress model for every task: 0 Tạo việc, 1 Thực hiện, 3 Hoàn thành. Waiting for a partner is still "Thực hiện". */
 const stepOf = a => ({p1: 0, p2: 0, back: 0, ok: 1, track: 1, part: 1, no: 1, wait: 1, closed: 3, cancel: 3, rej: -1})[a.st];
-const doWhat = a => a.kind === "claim" ? (a.to === "Cửa hàng" ? "Kiểm tra tại cửa hàng" : `Gửi ${a.to}, chờ ${a.to} trả`) : a.kind === "refund" ? "Hoàn tiền cho khách" : a.kind === "link" ? "Gắn lại đơn" : a.rcpt ? "Nhờ kế toán ghi sổ" : "Nhờ kế toán sửa sổ";
-const stepChip = a => { const n = stepOf(a); return n < 0 ? ST.rej[0] : n > 2 ? "Hoàn thành" : `${n + 1}/3 ${STEPS[n]} · ${stOf(a)[0]}`; };
+
+
 /* contact channel for the message: options by recipient; the first is Trợ lý AI's pick */
 const CHANS = (a, o) => a.kind === "refund" || a.to === "Khách hàng" ? [["Tin nhắn SMS", "số điện thoại khách đã lưu, đã ẩn"], ["Zalo", "nếu khách đã nhắn shop qua Zalo"], ["Email", "nếu khách để lại email"]]
   : a.to === "Cửa hàng" ? [["Nhóm Zalo cửa hàng", "ca thu ngân đọc trong ngày"], ["Gọi điện", "khi cần trả lời ngay"]]
@@ -567,44 +626,57 @@ const plusDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCD
 const asgOf = a => a.asg || "acc", dueOf = a => a.due || plusDays(isoOf(D.cutoff), DAYS[a.kind] || 2);
 function taskFields(a, k, edit, mf = "") {
   const sug = !a.asg && !a.due, who = asgOf(a), due = dueOf(a);
-  const hint = t => sug ? `<small class="aih">Gợi ý: ${t}</small>` : "";
-  const why = {refund: "khách đã chờ, nên hoàn trong 1 ngày", claim: `đối tác thường trả lời trong 3 ngày`, link: "sửa sớm để sổ công nợ đúng", book: "ghi trước kỳ khóa sổ", loss: "ghi trước kỳ khóa sổ"}[a.kind] || "";
-  if (!edit) return `<dl class="tf">${[["Việc", esc(a.tname || a.name)], ["Người thực hiện", `${WHO[who].title} <strong>${WHO[who].name}</strong>`], ["Hạn hoàn thành", `<strong class="num">${dmy(due)}</strong>`]].map(([t, v]) => `<div><dt>${t}</dt><dd>${v}</dd></div>`).join("")}${mf}</dl>`;
-  return `<div class="tf edit"><p class="tfh"><b>Thông tin việc</b>${sug ? ' <span class="chip g">Hệ thống điền sẵn</span>' : ""}</p>
-    <label class="fld">Tên việc<input class="in" data-tname="${k}" value="${esc(a.tname || a.name)}">${hint("theo nội dung đơn")}</label>
-    <div class="tf2"><label class="fld">Người thực hiện<select class="in" data-asg="${k}">${["acc", "own"].map(p => `<option value="${p}" ${p === who ? "selected" : ""}>${WHO[p].title} ${WHO[p].name}</option>`).join("")}</select>${hint(`${WHO[who].title.toLowerCase()}, vì ${a.kind === "refund" ? "kế toán giữ tài khoản cổng thanh toán" : a.kind === "claim" ? "kế toán giữ bảng kê và hợp đồng với đối tác" : "kế toán giữ sổ"}`)}</label>
-    <label class="fld">Hạn hoàn thành<input class="in" type="date" data-due="${k}" value="${due}">${hint(why)}</label></div></div>`;
+  if (!edit) return mf ? `<dl class="tf">${mf}</dl>` : "";
+  return `<div class="tf edit">${sug ? '<p class="aih">Hệ thống điền sẵn, sửa được</p>' : ""}
+    <label class="fld">Tên việc<input class="in" data-tname="${k}" value="${esc(a.tname || a.name)}"></label>
+    <label class="fld">Người thực hiện<select class="in" data-asg="${k}">${["acc", "own"].map(p => `<option value="${p}" ${p === who ? "selected" : ""}>${WHO[p].title} ${WHO[p].name}</option>`).join("")}</select></label>
+    <label class="fld">Hạn hoàn thành<input class="in" type="date" data-due="${k}" value="${due}"></label></div>`;
+}
+/* what the viewer opened or closed, kept across renders; anything untouched follows its default */
+const FOLD = new Map();
+document.addEventListener("click", e => { const d = e.target.closest("summary")?.parentElement; if (d?.dataset.fold) FOLD.set(d.dataset.fold, !d.open); });
+/* a card you just acted on stays open, even when the task moves to another group */
+document.addEventListener("click", e => { const d = e.target.closest("[data-act]")?.closest(".ptask"); if (d) FOLD.set(d.dataset.fold, true); });
+const folded = (k, dflt) => `data-fold="${k}" ${FOLD.has(k) ? (FOLD.get(k) ? "open" : "") : dflt ? "open" : ""}`;
+/* tasks of one order, grouped by who has to move next; one card per task */
+const needsMe = a => mine(a) || (a.st === "ok" && asgOf(a) === S.role) || (a.st === "no" && S.role === "acc");
+function taskPanel(A, note = "") {
+  const G = [["Cần bạn làm", A.filter(needsMe)], ["Đang chờ", A.filter(a => !needsMe(a) && !END.includes(a.st))], ["Đã xong", A.filter(a => !needsMe(a) && END.includes(a.st))]].filter(g => g[1].length);
+  return `<section class="tasks" aria-label="Việc cần làm">${note}${G.map(([t, l]) => `<h2>${t}<span>${l.length}</span></h2>${l.map(a => prop(a)).join("")}`).join("")}</section>`;
 }
 function prop(a) {
   const o = byId(a.oid), r = rule(a), k = a.oid + a.id, acc = S.role === "acc", own = S.role === "own", sign = canSign(a), B = (d, t, c = "") => `<button class="btn sm ${c}" data-act="${d}" data-k="${k}">${t}</button>`;
-  const at = {p1: 0, p2: 0, back: 0, ok: 1, track: 2, part: 2, no: 2, wait: 2, closed: 9, cancel: 9, rej: -1}[a.st];
-  const line = p => { const y = a.by.includes(p), z = a.rejBy === p && a.st === "rej"; return `<li class="${y ? "y" : z ? "z" : ""}"><i>${y ? ic("ok", 11, 4) : z ? ic("x", 11, 4) : ""}</i>${y ? `${WHO[p].name} đã đồng ý tạo việc` : z ? `${WHO[p].name} bỏ đề xuất: ${esc(a.why2)}` : `${WHO[p].title} ${WHO[p].name} · chưa đồng ý`}</li>`; };
   let b = "", sim = "";
   const doer = asgOf(a), mineToDo = a.st === "ok" && (S.role === doer || own), edit = sign && a.st !== "back";
   const sent = !a.msg || mineToDo || edit ? "" : `<div><dt>Kênh gửi</dt><dd>${chanOf(a, o)}</dd></div><div class="full"><dt>Tin nhắn gửi ${toWho(a)}</dt><dd class="msgro">${esc(a.msg).replace(/\n+/g, "<br>")}</dd></div>`;
-  const askNo = `${own && a.st !== "back" ? B("ask", "Hỏi lại kế toán") : ""}${B("no", "Bỏ đề xuất", "x")}`;
+  const askNo = `${own && a.st !== "back" ? B("ask", "Hỏi lại", "ln") : ""}${B("no", "Bỏ", "ln")}`;
   if (a.st === "p1" && sign) b = `<div class="acts">${B("yes", r.two ? `Tạo việc, gửi ${own ? "kế toán" : "chủ shop"} đồng ý` : "Tạo việc", "p")}${askNo}</div>`;
-  else if (a.st === "p1" && own && a.mk !== "own") b = `<p class="sub small wt">${ic("clock", 15, 2)} Chờ kế toán tạo việc</p><div class="acts">${askNo}</div>`;
+  else if (a.st === "p1" && own && a.mk !== "own") b = `<div class="acts">${askNo}</div>`;
   else if (a.st === "p2" && sign) b = `<div class="acts">${B("yes", "Đồng ý tạo việc", "p")}${askNo}</div>`;
-  else if (a.st === "back" && own && sign) b = `<p class="sub small wt">${ic("clock", 15, 2)} Chờ kế toán trả lời. Bạn vẫn có thể tạo việc ngay.</p><div class="acts">${B("yes", r.two ? "Tạo việc, gửi kế toán đồng ý" : "Tạo việc")}${askNo}</div>`;
+  else if (a.st === "back" && own && sign) b = `<div class="acts">${B("yes", r.two ? "Tạo việc, gửi kế toán đồng ý" : "Tạo việc")}${askNo}</div>`;
   else if (a.st === "back" && acc) b = `<label class="fld">Nội dung bổ sung<textarea class="in" data-ans="${k}" rows="6">${esc(S.aiDown ? "" : answer(o))}</textarea></label><p class="sub small">${S.aiDown ? "Nhập nội dung." : "Kiểm tra trước khi gửi."}</p><div class="acts">${B("reply", r.two ? "Trả lời, gửi chủ shop đồng ý" : "Trả lời và tạo việc", "p")}</div>`;
   else if (mineToDo) b = (hasMsg(a) ? msgStep(a, o, k) : "") + (a.kind === "claim" ? `<p class="small">Gửi tin cho ${toWho(a)}, sau đó bấm Hoàn thành việc và nhập mã yêu cầu.</p>` : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, báo cho khách, sau đó nhập mã hoàn tiền.</p>` : `<p class="small">${a.entry ? "Ứng dụng không ghi sổ. Kế toán kiểm tra gợi ý, tự ghi vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", "Hoàn thành việc", "p")}</div>`;
-  else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? `${stOf(a)[0]} tạo việc` : a.st === "ok" ? `Chờ <strong>${WHO[doer].name}</strong> thực hiện, hạn <strong class="num">${dmy(dueOf(a))}</strong>` : a.st === "back" ? "Chờ kế toán trả lời" : "Chờ kế toán tạo việc"}</p>`;
-  else if (["no", "part"].includes(a.st) && (acc || own) && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${f(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
-  if (a.st === "track" || a.st === "part") sim = a.to === "Cửa hàng" ? `<div class="acts">${B("full", "Đã tìm ra")}${B("deny", "Không tìm ra")}</div>` : `<div class="acts">${B("full", "Trả đủ")}${a.st === "track" ? B("half", "Trả một phần") + B("deny", "Từ chối") : ""}${B("mute", "Không phản hồi")}</div>`;
-  if (a.st === "wait") sim = `<div class="acts">${B("full", `${o.p} xác nhận đã hoàn`)}</div>`;
+  else if (["no", "part"].includes(a.st) && (acc || own) && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${vnd(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
+  if (a.st === "track" || a.st === "part") sim = a.to === "Cửa hàng" ? B("full", "Đã tìm ra", "ln") + B("deny", "Không tìm ra", "ln") : B("full", "Trả đủ", "ln") + (a.st === "track" ? B("half", "Trả một phần", "ln") + B("deny", "Từ chối", "ln") : "") + B("mute", "Không phản hồi", "ln");
+  if (a.st === "wait") sim = B("full", `${o.p} xác nhận đã hoàn`, "ln");
   const up = ["chủ shop", "cán bộ VPBank", "bộ phận hỗ trợ của " + a.to];
-  return `<article class="prop" id="act-${a.id}"><div class="ph"><h3>${a.name}</h3><b class="num">${f(a.amt)}</b></div>${a.note ? `<p class="sub small">${a.note}</p>` : ""}
-    ${at === 0 ? `<p class="small sug"><b>Hệ thống gợi ý, chưa có trong Việc cần làm.</b> Kiểm tra các trường bên dưới, sửa nếu cần, rồi bấm Tạo việc.${hasMsg(a) ? " Soạn tin nhắn là bước sau, khi việc đã tạo." : ""}</p>`
-      : at > 0 ? `<p class="small added">${ic("ok", 14, 2.5)} <b>Đã thêm vào Việc cần làm</b>${a.made ? ` lúc ${a.made}` : ""} · <a class="link" href="#/viec">Mở Việc cần làm</a></p>` : ""}
-    ${a.st === "rej" ? "" : taskFields(a, k, edit, sent)}
-    ${r.two && (a.st === "rej" || a.by.length || at === 0) ? `<div class="ap"><p class="sub small">Cần kế toán và chủ shop cùng đồng ý tạo việc vì ${r.why}.${free() ? " Ai đồng ý trước cũng được." : ""}</p><ul>${line("acc")}${line("own")}</ul></div>` : a.st === "rej" ? `<div class="ap"><ul>${line(a.rejBy || "acc")}</ul></div>` : ""}
+  /* reading order: status and task, labelled facts, details on demand, then the one thing the viewer has to do */
+  const cur = stOf(a), live = !END.includes(a.st);
+  const both = r.two && stepOf(a) === 0, late = live && lateTask(a);
+  const facts = a.st === "rej" ? [["Người bỏ", WHO[a.rejBy || "acc"].name], ["Lý do", esc(a.why2 || "")]] : [["Người làm", `${WHO[doer].name} (${WHO[doer].title.toLowerCase()})`],
+    ...(a.ref ? [[a.kind === "claim" ? "Mã yêu cầu" : "Mã chứng từ", esc(a.ref)], ...(a.sent !== a.amt ? [["Số tiền đã gửi", vnd(a.sent)]] : [])] : []), ...(a.ref && a.rem && live ? [["Nhắc lại", a.rem]] : [])];
+  const signed = WHO[a.by[0]]?.name, todo = sign && a.st === "p1" ? `Kiểm tra rồi tạo việc.${r.two ? ` ${own ? "Kế toán" : "Chủ shop"} sẽ đồng ý sau.` : ""}` : sign && a.st === "p2" ? `${signed ? `${signed} đã đồng ý, còn chờ bạn.` : "Còn chờ bạn đồng ý."}`
+    : a.st === "back" ? (own && sign ? "Chờ kế toán trả lời. Bạn vẫn có thể tạo việc ngay." : acc ? "Trả lời câu hỏi của chủ shop." : "") : a.st === "no" && a.to !== "Cửa hàng" && b ? "Bổ sung chứng từ hoặc ghi lỗ." : "";
+  const more = [a.note ? ["Nguồn", a.note] : 0, both ? ["Cần 2 người đồng ý", `Vì ${r.why}.${free() ? " Ai đồng ý trước cũng được." : ""}`] : 0, a.esc && live ? ["Đã báo", up.slice(0, a.esc).join(", ")] : 0].filter(Boolean);
+  const open_t = a.entry ? `Xem gợi ý bút toán${edit ? ", sửa việc" : ""}` : edit ? "Xem và sửa chi tiết" : sent ? `Xem tin gửi ${toWho(a)}` : "Xem chi tiết";
+  const body = a.st === "rej" ? "" : `${more.length ? kv(more) : ""}${entry(a)}${taskFields(a, k, edit, sent)}`;
+  return `<article class="prop card" id="act-${a.id}"><details class="ptask" ${folded(k + ":t", needsMe(a) || route()[2] === a.id)}><summary><span class="ph"><h3>${esc(a.tname || a.name)}</h3><b class="num">${f(a.amt)} <small>VND</small></b></span>
+      <span class="pmeta">${live ? `<span class="${late ? "late" : ""}">${late ? "Trễ hạn" : `Hạn ${dmy(dueOf(a))}`}</span>` : ""}<span>${cur[0]}</span>${pic(a)}</span></summary>
+    ${kv(facts)}
+    ${a.st === "cancel" ? '<p class="sub small">Tiền đã về trước khi gửi. Yêu cầu đã tự hủy.</p>' : ""}
+    ${body ? `<details class="pmore" ${folded(k)}><summary>${open_t}</summary>${body}</details>` : ""}
     ${a.ques ? `<div class="qa"><p><b>Chủ shop:</b> ${esc(a.ques)}</p>${a.ans ? `<p><b>Kế toán:</b> ${esc(a.ans).replace(/\n+/g, "<br>")}</p>` : ""}</div>` : ""}
-    ${a.ref ? `<p class="sentl">${ic("ok", 15, 2.5)} ${a.kind === "claim" ? "Đã gửi" : "Đã ghi"} ${f(a.sent)} VND, mã ${esc(a.ref)}${a.rem && !END.includes(a.st) ? `. Nhắc ngày ${a.rem}` : ""}</p>` : ""}
-    ${a.st === "cancel" ? '<p class="note g">Tiền đã về trước khi gửi. Yêu cầu đã tự hủy.</p>' : ""}${a.esc && !END.includes(a.st) ? `<p class="note w">Quá hạn phản hồi. Đã báo ${up.slice(0, a.esc).join(", ")}.</p>` : ""}${a.st === "no" ? `<p class="note">${a.to === "Cửa hàng" ? "Chưa xác định được nguyên nhân." : a.to + " từ chối. Bổ sung chứng từ hoặc ghi lỗ."}</p>` : ""}
-    ${a.st === "rej" ? "" : entry(a)}
-    ${stepOf(a) >= 0 ? `<p class="pathh small sub">Tiến độ</p><ol class="path">${STEPS.map((t, i) => `<li class="${i < stepOf(a) ? "y" : i === stepOf(a) ? "now" : ""}">${t}${i === 1 ? `<small>${doWhat(a)}</small>` : ""}</li>`).join("")}</ol><p class="small sub pnow">${stepOf(a) > 2 ? "Việc đã xong." : `Bước ${stepOf(a) + 1}/3 · ${stOf(a)[0]}`}</p>` : ""}
-    ${b}${sim ? `<div class="sim"><span>Giả lập</span>${sim}</div>` : ""}</article>`;
+    ${b ? `<div class="todo">${todo ? `<p class="small">${todo}</p>` : ""}${b}</div>` : ""}${sim ? `<details class="sim"><summary>Demo: giả lập phản hồi</summary>${sim}</details>` : ""}</details></article>`;
 }
 /* journal entry drafted from the books and the bank line */
 const entryText = a => a.entry.map(([s, c, , id, n]) => `${s} ${c} (${id}): ${f(n)}`).join("\n") + (a.later ? "\n" + a.later : "");
@@ -831,7 +903,6 @@ function receipt(o, n) {
     entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, n], ["Có", "131", "Phải thu khách hàng", o.id, n]], st: "p1", by: []};
   say("Gợi ý bút toán ghi sổ", `${f(n)} VND`, o.id, BOT, "Báo Có ngân hàng"); return true;
 }
-
 const DO = {
   yes(a, o) {
     const r = rule(a), me = WHO[S.role], last = a.by.length > 0, other = S.role === "own" ? "Kế toán" : "Chủ shop";
@@ -1121,7 +1192,7 @@ const CMD = {
   },
   unshare() { delete S.fin[S.shop]; say("Ngừng chia sẻ doanh thu", ""); render(true); }};
 
-function setShop(v) { S.shop = v; S.tab = "issue"; S.q = S.ch = S.p = S.wt = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
+function setShop(v) { S.shop = v; S.tab = "issue"; S.q = S.ch = S.p = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
 document.addEventListener("submit", e => {
   if (e.target.classList.contains("askf")) { e.preventDefault(); const q = e.target.elements.q.value.trim(), o = byId(e.target.dataset.oid); if (q) askAI(o, q, topic(o, q)); return; }
 });
@@ -1142,7 +1213,7 @@ document.addEventListener("click", e => {
     else { const s = S.off[S.shop] = S.off[S.shop] || {}; s[d.src] = !s[d.src]; say(s[d.src] ? "Tắt nguồn dữ liệu" : "Đồng ý nguồn dữ liệu", SRC[d.src][0]); }
     render(true); const b = $(`[data-src="${d.src}"]`); if (b) b.focus();
   }
-  else if (d.wt) { S.wt = d.wt; if (route()[0] !== "viec") open_("#/viec"); else render(true); }
+  else if (d.wt) { S.jump = "lane-" + d.wt; open_("#/viec"); }
   else if (d.ask) { const o = byId(route()[1]); askAI(o, QS(o).find(x => x[1] === d.ask)[0], d.ask); }
   else if (d.chf) { e.preventDefault(); S.ch = d.chf; S.tab = "all"; S.q = S.p = ""; open_("#/don-hang"); }
   else if (d.lf) { S.lf = d.lf; render(true); }
@@ -1164,7 +1235,7 @@ document.addEventListener("change", e => {
   if (d.msg) { S.acts[d.msg].msg = v; return; }
   if (!d.set || d.set === "q") return;
   if (d.set === "ai") { S.aiDown = e.target.checked; render(true); }
-  else if (d.set === "role") { S.role = v; S.wt = ""; render(true); }
+  else if (d.set === "role") { S.role = v; render(true); }
   else if (d.set === "shop") setShop(v);
   else if (d.set === "alt") { S.alt[S.shop] = v; say("Chỉ định người duyệt thứ hai", v || "Bỏ chỉ định", "", null, "Áp dụng khi shop không có kế toán"); toast("Đã lưu."); render(true); }
   else if (d.set === "ord") { if (route()[0] === "bat-dau") { S.pick[S.shop] = v; return; } S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
