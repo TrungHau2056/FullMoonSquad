@@ -61,7 +61,7 @@
       <style>
         :host {font-family:"Be Vietnam Pro",system-ui,sans-serif;color:#202724;line-height:1.5}
         * {box-sizing:border-box}
-        .screen {min-height:100%;min-height:100dvh;display:flex;flex-direction:column;background:#f4f6f5}
+        .screen {min-height:100%;min-height:100dvh;display:flex;flex-direction:column;background:var(--mint,#f4f6f5)}
         .bar {background:#fff;border-bottom:1px solid #e4eae7;padding:0 32px;min-height:68px;display:flex;align-items:center;justify-content:space-between;gap:12px}
         .brand {display:flex;align-items:center;gap:10px;color:#126d42;font-size:15px;font-weight:750}
         .brand-icon {width:32px;height:32px;border:2px solid #078347;border-radius:50%;display:grid;place-items:center;font-size:20px;font-weight:800;line-height:1}
@@ -70,9 +70,9 @@
         .progress {display:flex;justify-content:space-between;gap:8px;font-size:14px;margin-bottom:8px}
         .progress span {color:#5d656e}
         .track {height:6px;border-radius:3px;background:linear-gradient(to right,#007a37 33.333%,#e6e9ed 33.333%);margin-bottom:20px}
-        .heading {margin-bottom:18px}
+        .heading {margin-bottom:18px;padding:16px 22px;border-radius:16px;color:#fff;background:var(--band,#07543c)}
         h1 {font-size:29px;line-height:1.25;letter-spacing:-.6px;margin:0 0 8px;font-weight:700;outline:none}
-        .subtitle {font-size:14px;margin:0;color:#66736c}
+        .subtitle {font-size:14px;margin:0;color:#deefe7}
         .card {background:#fff;padding:22px 26px;border:1px solid #e2e8e4;border-radius:16px;box-shadow:0 6px 24px rgba(25,55,35,.035)}
         h2 {font-size:17px;font-weight:700;margin:0 0 16px}
         label.field {display:block;font-size:14px;font-weight:600;margin:0 0 16px}
@@ -115,7 +115,8 @@
           .content {padding:12px 16px 0;flex:1}
           .progress {font-size:12px}
           .input {font-size:16px;height:44px;margin-top:6px}
-          h1 {font-size:25px;margin-bottom:6px}
+          h1 {font-size:22px;margin-bottom:4px}
+          .heading {padding:12px 16px;border-radius:12px}
           .track,.heading,h2,label.field {margin-bottom:8px}
           .card {padding:12px 16px;border-radius:12px}
           .footer,.action {margin:0 -16px;background:#fff;padding:12px 16px 0}
