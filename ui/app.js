@@ -55,7 +55,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, auth: true, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, lf: "all", chg: {}, jump: ""};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -126,7 +126,6 @@ function showProfile() {
     force: !!S.profile,
     initialProfile: S.profile,
     onFeedback() { sheet.inert = false; CMD.fb(); }, // the onboarding overlay makes the page inert; keep the feedback sheet usable
-    onLogin() { open_("#/dang-nhap"); },
     onComplete(profile) {
       enter(profile);
       render();
@@ -141,7 +140,7 @@ function displayUser() {
 }
 
 /* ---------- frame ---------- */
-const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng", "Đơn"], ["viec", "todo", "Việc cần làm", "Việc"], ["kenh", "shop", "Kênh bán", "Kênh"], ["dong-tien", "cash", "Dòng tiền"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
+const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng"], ["viec", "todo", "Việc cần làm"], ["kenh", "shop", "Kênh bán"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
 const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b, c]; };
 const queue = () => shopActs().filter(mine).sort(arank);
 const todoN = () => shopActs().filter(a => a.st === "ok" && S.role === asgOf(a)).length;
@@ -160,24 +159,23 @@ function frame() {
   $("#demo").innerHTML = `<b>Bản demo, số liệu giả lập</b>
     ${setup ? "" : `<label>Vai trò <select data-set="role">${Object.entries(WHO).map(([k, w]) => opt(k, w.title, S.role)).join("")}</select></label>`}
     <label>Shop <select data-set="shop">${Object.entries(D.shops).map(([k, s]) => opt(k, s.name, S.shop)).join("")}</select></label>
-    ${setup || route()[0] === "dang-nhap" ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
+    ${setup ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
     ${setup ? '<button data-do="skip">Bỏ qua thiết lập</button>' : ""}<button data-do="reset">Đặt lại demo</button>`;
-  const login = !S.auth || route()[0] === "dang-nhap", w = displayUser(), s = D.shops[S.shop], cur = route()[0], N = {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || login || S.role === "rm";
-  $("#head").innerHTML = `<a class="brand" href="#/${login ? "dang-nhap" : setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a>${login ? "" : `<div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>`}
-    ${login ? "" : `<details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
+  const w = displayUser(), s = D.shops[S.shop], cur = route()[0], N = {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || S.role === "rm";
+  $("#head").innerHTML = `<a class="brand" href="#/${setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a><div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>
+    <details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
       <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
-      <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Cài đặt cửa hàng</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div>
-      <div class="msec"><button role="menuitem" data-do="logout">${ic("out", 18)}Đăng xuất</button></div></details>`}`;
+      <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Cài đặt cửa hàng</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div></details>`;
   $("#shell").classList.toggle("bare", bare);
   $("#nav").hidden = bare;
   $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
 }
 function render(keep) {
-  if (S.auth && !S.profile && route()[0] !== "dang-nhap") return showProfile();
-  frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", ["bat-dau", "dang-nhap"].includes(route()[0]) || S.role === "rm");
-  const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "dong-tien": cashflow, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
-  $("#main").innerHTML = a === "dang-nhap" || !S.auth ? loginView() : a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
+  if (!S.profile) return showProfile();
+  frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", route()[0] === "bat-dau" || S.role === "rm");
+  const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
+  $("#main").innerHTML = a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
   if (!keep) scrollTo(0, 0);
   /* opened from a task: bring that action card into view */
   if (!keep && a === "don" && c) { const el = document.getElementById("act-" + c); if (el) { el.classList.add("focus"); el.scrollIntoView({block: "center"}); } }
@@ -287,6 +285,7 @@ const actionable = o => o.state === "issue" && !noData(o) && !ended(o);
 const missingMoney = o => actionable(o) && openAmt(o) > 0;
 const activeRefund = a => a.kind === "refund" && !END.includes(a.st);
 const cashOrder = o => o.p === "Tiền mặt";
+const atCounter = o => cashOrder(o) || (!o.p && o.src === "oms"); // never reaches the bank account
 const sumOf = (rows, value) => rows.reduce((sum, row) => sum + value(row), 0);
 const onlineScope = () => window.API_BRIDGE?.system?.online_only;
 function scopeText() {
@@ -324,13 +323,14 @@ function home() {
     return row ? row.contractual_net_vnd : o.net;
   };
   const confirmed = noncash.filter(o=>netByOrder(o)!=null);
-  const received = sumOf(noncash,o=>o.got || 0);
+  const received = sumOf(checked.filter(o=>!atCounter(o)),o=>o.got || 0), extra = nonSales(D.shops[S.shop]);
   const waiting = sumOf(wait,o=>o.net || 0);
   return `<div class="hi"><div><h1>Tổng quan</h1><p class="sub">${scopeText()} · Đến hết ${D.cutoff}</p></div><button class="btn sm" data-do="upd">${ic("sync",16,2)}Cập nhật dữ liệu</button></div>
     ${miss?`<div class="note w">${miss} đơn thiếu dữ liệu, chưa tính vào kết quả. <a class="link" href="#/ket-noi">Kiểm tra nguồn</a></div>`:""}
     <section class="card balance">
       <header><h2>${cnt(checked)} đơn đã đối soát</h2><button class="link" data-tab="all">Xem tất cả đơn →</button></header>
       <div class="tiles money-tiles">
+        <div class="tile"><span>Đã về tài khoản</span><b class="num">${vnd(received)}</b><small>Sau phí, không gồm tiền mặt</small></div>
         ${refunds.length?`<button class="tile refund" data-tab="refund"><span>Hoàn tiền khách</span><b class="num">${vnd(totalRefund)}</b><small>${refunds.length} yêu cầu chưa hoàn tất · Giữ thừa sau phí ${vnd(over)}</small></button>`:""}
         <button class="tile b" data-tab="${short ? "short" : "issue"}"><span>${summary}</span><b class="num">${amount}</b><small>${short?`${cnt(L.filter(missingMoney))} đơn thiếu${owedByCustomers?" · Khách còn nợ "+vnd(owedByCustomers):""}`:hasReview?"Tiền đã về, cần kiểm tra mã đơn":"Xem chi tiết từng đơn"}</small></button>
         <button class="tile c" data-tab="wait"><span>Đang về trong hạn</span><b class="num">${vnd(waiting)}</b><small>${cnt(wait)} đơn · Chưa cần đòi tiền</small></button>
@@ -342,15 +342,16 @@ function home() {
         ${kv([["Phải nhận sau phí · "+confirmed.length+" đơn xác định được",vnd(sumOf(confirmed,netByOrder))],["Đã nhận theo dữ liệu nguồn",vnd(received)],["Đơn trả tiền mặt · theo dõi qua kiểm quỹ",cnt(checked.filter(cashOrder))+" đơn"],["Đã khớp hoặc xử lý xong",ok+" đơn"]])}
         <p class="sub small">Hai tổng trên không gồm tiền mặt. Số đã nhận có thể gồm khoản thu trùng. Các khoản đang về, tiền của khách và tiền thiếu được kiểm tra riêng từng đơn.</p>
       </details>`:""}
+      ${extra.length ? `<details class="breakdown"><summary>Giao dịch khác trên tài khoản</summary>${kv(extra)}<p class="sub small">Không phải tiền bán hàng, không tính vào các số ở trên.</p></details>` : ""}
     </section>
     ${progress()}
     ${chTable()}${checklist()}`;
 }
-/* per channel: match rate, fee, payout time, receivables; a row opens the orders of that channel */
+/* per channel: money received, on the way and missing, match rate, payout time (fees are on Kênh bán); a row opens the orders of that channel */
 function chTable() {
   const s = D.shops[S.shop], all = whole().filter(o => !noData(o));
-  const rows = Object.entries(s.ch).map(([c, m]) => { const r = all.filter(o => o.ch === c), n = cnt(r), ok = cnt(r.filter(fine)), debt = r.filter(o => o.state === "issue" && !ended(o) && openAmt(o) > 0).reduce((t, o) => t + openAmt(o), 0); return `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${n}</td><td class="num">${n ? pct(ok / n) : "Chưa có"}</td><td class="num">${pct(m.fee)}</td><td class="num">${String(m.days).replace(".", ",")} ngày</td><td class="num${debt ? " neg" : ""}">${f(debt)}</td></tr>`; }).join("");
-  return `<section class="card"><header><h2>Theo kênh bán</h2><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đơn</th><th class="num">Tỷ lệ khớp</th><th class="num">Phí</th><th class="num">Tiền về sau</th><th class="num">Tiền còn thiếu</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  const rows = Object.entries(s.ch).map(([c, m]) => { const r = all.filter(o => o.ch === c), n = cnt(r), ok = cnt(r.filter(fine)), debt = r.filter(o => o.state === "issue" && !ended(o) && openAmt(o) > 0).reduce((t, o) => t + openAmt(o), 0); return `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${f(sumOf(r.filter(o => !atCounter(o)), o => o.got || 0))}</td><td class="num">${f(sumOf(r.filter(o => o.state === "wait"), o => o.net || 0))}</td><td class="num${debt ? " neg" : ""}">${f(debt)}</td><td class="num">${n ? pct(ok / n) : "Chưa có"}</td><td class="num">${String(m.days).replace(".", ",")} ngày</td></tr>`; }).join("");
+  return `<section class="card"><header><h2>Theo kênh bán</h2><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Tiền còn thiếu</th><th class="num">Tỷ lệ khớp</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
 /* ---------- work list: approved tasks to carry out and partners to follow up; approving happens on the order (Đơn hàng › Chờ duyệt) ---------- */
@@ -500,7 +501,7 @@ function botSay(k, txt) {
 const botTopic = q => /ORD-\d/i.test(q) ? "ord" : /thiếu|nợ|chưa thu|mất/i.test(q) ? "short" : /phí|kênh/i.test(q) ? "fee" : /về|hạn|khi nào|bao giờ/i.test(q) ? "due" : /duyệt|việc|xử lý|làm gì/i.test(q) ? "todo" : "";
 function botPanel() {
   let el = $("#bot"); if (!el) { el = document.createElement("div"); el.id = "bot"; document.body.appendChild(el); }
-  const can = S.ready && !["bat-dau", "dang-nhap"].includes(route()[0]) && S.role !== "rm"; el.hidden = !can; if (!can) return;
+  const can = S.ready && route()[0] !== "bat-dau" && S.role !== "rm"; el.hidden = !can; if (!can) return;
   const c = (S.botc[S.shop] = S.botc[S.shop] || []);
   const launcher = `<button class="botl" data-do="bot" aria-expanded="${!!S.bot}" aria-label="${S.bot ? "Thu nhỏ trợ lý" : "Mở trợ lý AI"}">${ic("spark", 24, 1.8)}</button>`;
   if (!S.bot) { el.className = "botw"; el.innerHTML = launcher; return; }
@@ -620,7 +621,7 @@ function channels() {
   </div>`;
   const RULES = esc(`<b>Cách tính</b><ul><li>Doanh thu: tổng giá trị đơn hàng.</li><li>Tiền còn thiếu: chênh lệch cần kiểm tra theo đối tác, khách nợ hoặc quỹ tiền mặt. Đơn còn trong hạn được tách riêng.</li><li>Phí: phí thanh toán, hoa hồng sàn, phí thu hộ, trên tổng tiền trước phí.</li><li>COD: 7 ngày làm việc từ ngày đặt, ân hạn 1 ngày.</li><li>Tiền còn trong ví sàn: không tính là thiếu.</li></ul>`);
   const body = tab === "phi" ? feeBlock(own)
-    : `${viz}<p class="dpad sub small">Tiền đã về, đang về và quá hạn theo từng kênh: <a class="link" href="#/dong-tien">Dòng tiền</a></p>
+    : `${viz}
       ${recCards(BY, adv, all)}`;
   return `<div class="hi"><div><h1>Kênh bán</h1><p class="sub">Đến hết ${D.cutoff} · VND</p></div><div class="acts0"><button class="btn sm p" data-do="chadd">${ic("plus", 16, 2.2)}Thêm kênh bán</button></div></div>
     <section class="card dash"><div class="dtop"><div class="tabs" role="tablist">${[["kenh", "Hiệu quả"], ["phi", "Biểu phí"]].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-kt="${k}">${l}</button>`).join("")}</div>
@@ -674,29 +675,8 @@ function checks(x) {
 }
 /* money in the bank that is not sales: shown apart so it never counts as revenue */
 const NONSALE = {interest: "Lãi tiền gửi", owner_or_related_topup: "Chủ hoặc người liên quan nạp thêm", bank_fee: "Phí ngân hàng"};
-function nonSales(s) {
-  const L = Object.entries(s.other || {}).filter(([k, v]) => NONSALE[k] && v); // direct transfers, chargebacks and negative payouts belong to orders, already in "Đã về"
-  return L.length ? `<section class="card"><h2>Giao dịch khác trên tài khoản</h2><p class="sub small">Không phải tiền bán hàng, không tính vào các số ở trên.</p>${kv(L.map(([k, v]) => [`${NONSALE[k]}${k === "owner_or_related_topup" ? ' <span class="chip o">Cần phân loại</span>' : ""}`, sg(v)]))}</section>` : "";
-}
-/* ---------- cash flow: received, on the way, overdue. Cash at the counter never reaches the bank, so it is kept apart. ---------- */
-const atCounter = o => cashOrder(o) || (!o.p && o.src === "oms");
-function cashflow() {
-  const s = D.shops[S.shop], all = whole().filter(o => !noData(o)), bank = all.filter(o => !atCounter(o)), miss = cnt(whole().filter(noData));
-  const got = r => sumOf(r, o => o.got || 0), waits = r => r.filter(o => o.state === "wait"), due = r => sumOf(waits(r), o => o.net || 0), owe = r => sumOf(r.filter(missingMoney), openAmt);
-  const back = sumOf(shopActs().filter(activeRefund), a => a.amt), till = all.filter(atCounter), who = new Map();
-  for (const o of bank.filter(missingMoney)) { const k = o.cust ? "Khách còn nợ" : o.p || "Đơn chưa có chi tiết"; who.set(k, (who.get(k) || 0) + openAmt(o)); }
-  const kpi = [["Đã về tài khoản", got(bank), "", "Sau phí, tính cả khoản thu trùng"], ["Đang về", due(bank), "", `${cnt(waits(bank))} đơn, còn trong hạn`], ["Quá hạn chưa về", owe(bank), "neg", `${cnt(bank.filter(missingMoney))} đơn`], ["Phải hoàn khách", back, "neg", back ? "Chưa hoàn xong" : "Không có"]];
-  const rows = Object.entries(s.ch).map(([c, m]) => [c, m, bank.filter(o => o.ch === c)]).sort((a, b) => got(b[2]) - got(a[2]));
-  const soon = waits(bank).filter(o => o.id && o.due).sort((a, b) => iso(a.due).localeCompare(iso(b.due))), rest = cnt(waits(bank)) - soon.length;
-  return `<div class="hi"><div><h1>Dòng tiền</h1><p class="sub">Đến hết ${D.cutoff} · VND</p></div></div>
-    ${miss ? `<div class="note w">${miss} đơn thiếu dữ liệu, chưa tính vào kết quả. <a class="link" href="#/ket-noi">Kiểm tra nguồn</a></div>` : ""}
-    <section class="card dash"><div class="kpis">${kpi.map(([k, v, c, d]) => `<div><span>${k}</span><b class="num ${v ? c : ""}">${f(v)}</b><small>${d}</small></div>`).join("")}</div></section>
-    <section class="card"><h2>Theo kênh</h2><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Quá hạn chưa về</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows.map(([c, m, r]) => `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${f(got(r))}</td><td class="num">${f(due(r))}</td><td class="num${owe(r) ? " neg" : ""}">${f(owe(r))}</td><td class="num">${dd(m.days)} ngày</td></tr>`).join("")}</tbody></table></div>
-      ${till.length ? `<p class="sub small">Không gồm ${cnt(till)} đơn trả tiền mặt, theo dõi qua kiểm quỹ${owe(till) ? `. Quỹ đang thiếu ${vnd(owe(till))}` : ""}.</p>` : ""}</section>
-    ${who.size ? `<section class="card"><header><h2>Ai đang giữ tiền quá hạn</h2><button class="link" data-tab="short">Xem đơn thiếu tiền →</button></header>${kv([...who].sort((a, b) => b[1] - a[1]).map(([k, n]) => [esc(k), vnd(n)]))}</section>` : ""}
-    ${soon.length ? `<section class="card"><header><h2>Tiền sắp về</h2><button class="link" data-tab="wait">Xem tất cả →</button></header>${kv(soon.slice(0, 5).map(o => [`<a class="link" href="#/don/${o.id}">${o.id}</a> · ${esc(o.p)} · dự kiến ${o.due.slice(0, 5)}`, vnd(o.net || 0)]))}${rest + Math.max(0, soon.length - 5) ? `<p class="sub small">Còn ${rest + Math.max(0, soon.length - 5)} đơn khác đang về.</p>` : ""}</section>` : ""}
-    ${nonSales(s)}`;
-}
+const nonSales = s => Object.entries(s.other || {}).filter(([k, v]) => NONSALE[k] && v) // direct transfers, chargebacks and negative payouts belong to orders, already in "Đã về"
+  .map(([k, v]) => [`${NONSALE[k]}${k === "owner_or_related_topup" ? ' <span class="chip o">Cần phân loại</span>' : ""}`, sg(v)]);
 /* orders of one partner in a date range, for the impact of a fee change */
 const aff = (p, a, b) => (D.days[S.shop] || []).filter(d => d[2] === p && d[0] >= a && (!b || d[0] <= b)).length;
 function feeBlock(own) {
@@ -768,8 +748,7 @@ const CONTACT = {acc: ["lan.phuong@•••••.vn", "09•• ••• 218"
 function profileTab() {
   const w = displayUser(), c = CONTACT[S.role] || ["", ""];
   return `${head("Hồ sơ")}<div class="prof"><i class="av lg">${w.ini}</i><div><b>${w.name}</b><div class="sub small">${w.title} · ${esc(S.profile.companyName)}</div></div></div>
-    ${kv([["Họ tên", w.name], ["Vai trò", w.title], ["Email", w.email || c[0]], ["Số điện thoại", w.phone || c[1]]])}
-    <h3 class="grp">Mật khẩu</h3><div class="box"><div class="line"><div><b>Mật khẩu</b><div class="sub small">Đổi lần cuối 12/11/2026</div></div><button class="btn sm" data-do="pwd">Đổi mật khẩu</button></div></div>`;
+    ${kv([["Họ tên", w.name], ["Vai trò", w.title], ["Email", w.email || c[0]], ["Số điện thoại", w.phone || c[1]]])}`;
 }
 const devs = () => S.dev[S.role] = S.dev[S.role] || [{id: 1, d: "Chrome · macOS", t: "Thiết bị này", cur: true}, {id: 2, d: "Ứng dụng di động · iPhone", t: "Hoạt động 2 giờ trước"}, {id: 3, d: "Safari · iPad", t: "Hoạt động 28/11/2026"}];
 function securityTab() {
@@ -795,14 +774,7 @@ function settings(kind, force) {
   if (force) S[key] = force;
   const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
   const body = {profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, share: shareTab, log: logTab}[t](own);
-  return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}
-    ${kind === "acc" ? '<h3 class="grp">Khác</h3><button class="out" data-do="logout">Đăng xuất</button>' : ""}</nav><section class="card stab">${body}</section></div>`;
-}
-function loginView() {
-  return `<div class="setup login"><section class="card big"><div class="tabs"><button data-do="signup">Đăng ký</button><button aria-selected="true">Đăng nhập</button></div><h1>Đăng nhập</h1>
-    <form id="login" novalidate><label>Số điện thoại hoặc email<input class="in" name="u" autocomplete="username"></label>
-    <p class="err" role="alert" hidden></p><p class="sub small">Nhân viên dùng số điện thoại hoặc email chủ shop đã mời. Bản demo chưa gửi mã xác thực.</p>
-    <button class="btn p wide">Đăng nhập</button></form></section></div>`;
+  return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
 }
 function bankView() {
   const s = D.shops[S.shop], all = whole(), ok = all.filter(o => o.state === "ok" && !noData(o)), fin = S.fin[S.shop], t = y => y.reduce((q, o) => q + o.got, 0);
@@ -978,7 +950,7 @@ function wizard(k0, choose) {
   draw(); sheet.classList.add("wide"); if (!sheet.open) sheet.showModal();
 }
 const CMD = {
-  reset() { FMSOnboarding.clearProfile(true); reset(); open_("#/bat-dau"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
+  reset() { FMSOnboarding.clearProfile(); reset(); open_("#/bat-dau"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
   allon() { S.how = S.how || {}; used().forEach(k => { if (!S.on[k]) { S.on[k] = true; S.how[k] = k === "bank" ? {kind: isVP() ? "neo" : "file"} : {kind: "api", name: pick(k)[0]}; } }); render(true); },
   link(el) {
     const k = el.dataset.s; S.how = S.how || {};
@@ -1078,18 +1050,9 @@ const CMD = {
   stab(el) { S[el.dataset.g] = el.dataset.t; route()[0] === "nhat-ky" ? open_("#/he-thong") : render(true); },
   shopsw(el) { if (el.dataset.s !== S.shop) { setShop(el.dataset.s); toast(`Đã chuyển sang ${D.shops[S.shop].name}`); } else $("details.who").open = false; },
   goset() { $("details.who").open = false; open_("#/cai-dat"); },
-  logout() { FMSOnboarding.clearProfile(); S.profile = null; S.auth = false; open_("#/dang-nhap"); },
-  signup() { S.auth = true; S.profile = null; FMSOnboarding.clearProfile(); open_("#/bat-dau"); },
   mfa() { S.mfa[S.role] = !S.mfa[S.role]; say(S.mfa[S.role] ? "Bật xác thực 2 bước" : "Tắt xác thực 2 bước", ""); render(true); },
   devout(el) { S.dev[S.role] = devs().filter(x => x.id !== +el.dataset.n); say("Đăng xuất thiết bị", ""); toast("Đã đăng xuất thiết bị."); render(true); },
   devall() { S.dev[S.role] = devs().filter(x => x.cur); say("Đăng xuất thiết bị khác", ""); toast("Đã đăng xuất các thiết bị khác."); render(true); },
-  pwd() {
-    ask("Đổi mật khẩu", `<label>Mật khẩu hiện tại<input class="in" type="password" name="a" autocomplete="off"></label><label>Mật khẩu mới<input class="in" type="password" name="b" autocomplete="off"></label><label>Nhập lại mật khẩu mới<input class="in" type="password" name="c" autocomplete="off"></label><p class="sub small">Tối thiểu 8 ký tự, gồm chữ và số.</p>`, "Lưu", q => {
-      const a = q.get("a"), b = q.get("b");
-      if (!a) return "Nhập mật khẩu hiện tại."; if (b.length < 8 || !/\d/.test(b) || !/[a-zA-Z]/.test(b)) return "Mật khẩu mới chưa đủ mạnh."; if (b !== q.get("c")) return "Mật khẩu nhập lại không khớp."; if (a === b) return "Mật khẩu mới phải khác mật khẩu hiện tại.";
-      say("Đổi mật khẩu", ""); toast("Đã đổi mật khẩu.");
-    });
-  },
   pause(el) { const k = el.dataset.s; (S.off[S.shop] = S.off[S.shop] || {})[k] = true; say("Tạm dừng nguồn dữ liệu", SRC[k][0]); toast("Đã tạm dừng."); render(true); },
   resume(el) { const k = el.dataset.s; delete offSrc()[k]; say("Tiếp tục nguồn dữ liệu", SRC[k][0]); toast("Đã bật lại."); render(true); },
   noti(el) { const n = notiOf(), k = el.dataset.n; n[k] = !n[k]; render(true); const b = $(`[data-n="${k}"]`); if (b) b.focus(); },
@@ -1121,21 +1084,14 @@ const CMD = {
       <label>Vai trò<select class="in" name="r"><option value="acc">Kế toán</option><option value="mgr">Quản lý</option><option value="view">Người xem</option></select></label>`, "Gửi lời mời", q => {
       const n = q.get("n").trim(), c = q.get("c").trim();
       if (n.length < 2) return "Nhập họ tên."; if (!/^(\+?\d[\d ]{8,}|[^@\s]+@[^@\s]+\.[^@\s]+)$/.test(c)) return "Nhập số điện thoại hoặc email hợp lệ.";
-      (S.mem[S.shop] = S.mem[S.shop] || []).push({name: n, role: q.get("r")}); inviteLogin(n, c, q.get("r")); say("Mời nhân viên", `${n}, ${{acc: "Kế toán", mgr: "Quản lý", view: "Người xem"}[q.get("r")]}`); toast("Đã gửi lời mời.");
+      (S.mem[S.shop] = S.mem[S.shop] || []).push({name: n, role: q.get("r")}); say("Mời nhân viên", `${n}, ${{acc: "Kế toán", mgr: "Quản lý", view: "Người xem"}[q.get("r")]}`); toast("Đã gửi lời mời.");
     });
   },
   unshare() { delete S.fin[S.shop]; say("Ngừng chia sẻ doanh thu", ""); render(true); }};
 
 function setShop(v) { S.shop = v; S.tab = "issue"; S.q = S.ch = S.p = S.wt = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
-/* an invited accountant can sign in with the invited contact and lands in the role the owner chose */
-const inviteLogin = (name, contact, role) => { if (["acc", "accountant"].includes(role)) FMSOnboarding.addStaff({companyName: S.profile.companyName, fullName: name, contact, role: "accountant"}); };
-function signin() { S.auth = true; say("Đăng nhập", ""); open_(S.ready ? "#/hom-nay" : "#/bat-dau"); }
 document.addEventListener("submit", e => {
   if (e.target.classList.contains("askf")) { e.preventDefault(); const q = e.target.elements.q.value.trim(), o = byId(e.target.dataset.oid); if (q) askAI(o, q, topic(o, q)); return; }
-  if (e.target.id !== "login") return; e.preventDefault(); const q = new FormData(e.target), err = $(".err", e.target);
-  const u = q.get("u").trim(), p = u && FMSOnboarding.login(u);
-  if (!p) { err.textContent = u ? "Chưa có tài khoản với thông tin này. Đăng ký, hoặc nhờ chủ shop mời bạn." : "Nhập số điện thoại hoặc email."; err.hidden = false; return; }
-  enter(p); if (p.role !== "owner") S.ready = true; signin();
 });
 /* ---------- events ---------- */
 document.addEventListener("click", e => { const m = $("details.who[open]"); if (m && (!m.contains(e.target) || e.target.closest(".menu [role^=menuitem]"))) m.open = false; });
@@ -1183,6 +1139,6 @@ document.addEventListener("change", e => {
   else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức kế toán tự duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
   else { S[d.set] = v; $("#list").innerHTML = listHtml(); }
 });
-addEventListener("hashchange", () => { if (!["bat-dau", "dang-nhap"].includes(route()[0])) S.ready = true; render(); $("#main").focus({preventScroll: true}); });
-if (!["bat-dau", "dang-nhap"].includes(route()[0])) S.ready = true;
+addEventListener("hashchange", () => { if (route()[0] !== "bat-dau") S.ready = true; render(); $("#main").focus({preventScroll: true}); });
+if (route()[0] !== "bat-dau") S.ready = true;
 render();

@@ -4,18 +4,20 @@
   'use strict';
   const KEY = 'fms.demoMerchantProfile.v1';
   const CONSENT_VERSION = 'demo-draft-v1';
-  const ACCOUNTS = 'fms.demoAccounts.v1';
+  // One text for the form and for Hệ thống. It states what is shared with VPBank, why and for how long.
+  const TERMS = `<ul>
+      <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
+      <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
+      <li>AI giải thích và soạn nháp. Mọi yêu cầu đều do người của shop duyệt.</li>
+      <li>Khi đồng ý điều khoản, VPBank nhận tổng doanh thu đã xác minh theo kênh để xem xét hạn mức thấu chi, ứng tiền trước. VPBank không nhận đơn hàng, hợp đồng phí hay thông tin người mua.</li>
+      <li>Đồng ý chia sẻ có hạn 12 tháng. Chủ shop liên hệ VPBank để rút lại. Rút lại không làm mất kết quả đối soát.</li>
+      <li>Mọi lần đồng ý và rút lại đều ghi vào nhật ký.</li></ul>`;
   const ROLES = ['owner','accountant'];
   const validEmail = email => email.length <= 254 && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(email);
   // Vietnamese phone number in one form: 0xxxxxxxxx. Empty string when it is not one.
   const phoneOf = value => {
     const digits = String(value || '').replace(/[\s.()-]/g, '').replace(/^(\+?84)(?=\d{9}$)/, '0');
     return /^0\d{9}$/.test(digits) ? digits : '';
-  };
-  // Registration asks for a phone number; staff may also be invited, and sign in, by email.
-  const contactOf = value => {
-    const text = String(value || '').trim(), phone = phoneOf(text);
-    return {phone, email: !phone && validEmail(text) ? text : ''};
   };
   let inMemory;
   function normalize(value, allowMissingContact = false) {
@@ -37,30 +39,9 @@
     if (inMemory !== undefined) return inMemory;
     try { return normalize(JSON.parse(sessionStorage.getItem(KEY)), allowMissingContact); } catch { return null; }
   }
-  // Accounts known in this browser tab, so signing out and in again does not mean registering again. No password is kept.
-  let accounts;
-  function known() {
-    if (!accounts) { try { accounts = JSON.parse(sessionStorage.getItem(ACCOUNTS)); } catch {} }
-    return accounts = Array.isArray(accounts) ? accounts.map(a => normalize(a)).filter(Boolean) : [];
-  }
-  const same = (a, b) => (!!a.phone && a.phone === b.phone) || (!!a.email && a.email.toLowerCase() === b.email.toLowerCase());
-  function remember(profile) {
-    accounts = [profile, ...known().filter(a => !same(a, profile))];
-    try { sessionStorage.setItem(ACCOUNTS, JSON.stringify(accounts)); } catch {}
-  }
-  function login(contact) {
-    const profile = known().find(a => same(a, contactOf(contact)));
-    if (profile) saveProfile(profile);
-    return profile || null;
-  }
-  function addStaff({companyName, fullName, contact, role}) {
-    const profile = normalize({companyName, fullName, role, ...contactOf(contact)});
-    if (profile && profile.role !== 'owner' && !known().some(a => same(a, profile))) remember(profile);
-  }
-  function clearProfile(all) {
+  function clearProfile() {
     inMemory = null;
     try { sessionStorage.removeItem(KEY); } catch {}
-    if (all === true) { accounts = []; try { sessionStorage.removeItem(ACCOUNTS); } catch {} }
   }
   function saveProfile(profile) {
     inMemory = profile;
@@ -99,10 +80,14 @@
         .input {margin-top:8px;display:block;width:100%;height:48px;padding:0 14px;border:1px solid #cfd9d3;border-radius:9px;font:inherit;font-size:15px;font-weight:400;color:#202724;background:#fff;outline:none}
         .input::placeholder {color:#8b9690}
         .input:focus {border-color:#087d47;box-shadow:0 0 0 3px #e0f2e7}
-        .switch {display:flex;gap:4px;padding:4px;margin-bottom:16px;background:#e6ebe8;border-radius:10px}
-        .switch button {flex:1;min-height:44px;border:0;border-radius:7px;background:none;font:inherit;font-size:14px;font-weight:600;color:#4d5b54;cursor:pointer}
-        .switch button[aria-pressed=true] {background:#fff;color:#08783f}
-        .switch button:focus-visible {outline:3px solid #91d9ad}
+        .cardhead {display:flex;align-items:center;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;margin-bottom:10px}
+        .cardhead h2 {margin:0}
+        .text {border:0;background:none;padding:6px 0;font:inherit;font-size:14px;font-weight:600;color:#08783f;cursor:pointer}
+        .text:hover {text-decoration:underline}
+        .text:focus-visible {outline:3px solid #91d9ad;border-radius:6px}
+        .consent .text {padding:0;font-size:inherit;line-height:inherit;text-align:left}
+        .terms {margin:0 0 14px;padding:12px 16px;border:1px solid #e2e8e4;border-radius:10px;background:#fff;font-size:13px;color:#38473f}
+        .terms ul {margin:0 0 10px;padding-left:18px}.terms li {margin-bottom:6px}.terms .note {margin:0}
         .hint {font-size:13px;color:#66736c;margin:0}
         .error {font-size:13px;color:#ae2727;min-height:0;margin:12px 0 0}
         .error:empty {display:none}
@@ -133,7 +118,6 @@
           h1 {font-size:25px;margin-bottom:6px}
           .track,.heading,h2,label.field {margin-bottom:8px}
           .card {padding:12px 16px;border-radius:12px}
-          .switch {margin-bottom:10px}
           .footer,.action {margin:0 -16px;background:#fff;padding:12px 16px 0}
           .footer {border-top:1px solid #e2e8e4;margin-top:12px}
           .consent {margin-bottom:8px;line-height:1.5}
@@ -150,13 +134,12 @@
           <span class="demo">Bản demo</span>
         </header>
         <main class="content">
-          <div class="switch" id="switch"><button type="button" aria-pressed="true">Đăng ký</button><button type="button" aria-pressed="false" id="toLogin">Đăng nhập</button></div>
           <div class="progress"><b>Thiết lập cửa hàng</b><span>Bước 1/3: Hồ sơ</span></div>
           <div class="track" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"></div>
           <section class="heading"><h1 id="title">Thiết lập hồ sơ</h1><p class="subtitle">Nhập thông tin để bắt đầu quản lý và đối soát doanh thu.</p></section>
           <form id="profile-form">
             <section class="card">
-              <h2>Thông tin kinh doanh</h2>
+              <div class="cardhead"><h2>Thông tin kinh doanh</h2><button type="button" class="text" id="sample">Điền thông tin mẫu</button></div>
               <label class="field">Tên công ty / cửa hàng <span class="required" aria-hidden="true">*</span>
                 <input class="input" id="companyName" name="companyName" placeholder="Ví dụ: Organic Góc Bếp" autocomplete="organization" maxlength="120" required>
               </label>
@@ -166,12 +149,12 @@
               <label class="field">Số điện thoại <span class="required" aria-hidden="true">*</span>
                 <input class="input" id="phone" name="phone" type="tel" inputmode="tel" placeholder="Ví dụ: 0912 345 678" autocomplete="tel" maxlength="20" required>
               </label>
-              <p class="hint">Bạn đăng ký với vai trò chủ shop. Kế toán và nhân viên được mời, phân quyền sau ở mục Hệ thống.</p>
+              <p class="hint">Bạn là chủ shop. Kế toán, nhân viên được mời sau ở mục Hệ thống.</p>
               <p class="error" role="alert" id="error"></p>
             </section>
             <footer class="footer">
-              <label class="consent"><input id="consent" type="checkbox" name="consent" required><span>Tôi đã đọc, hiểu và đồng ý với <strong>Điều khoản sử dụng</strong> và <strong>Chính sách bảo mật của VPBank</strong> đối với dịch vụ đối soát doanh thu, đồng thời đồng ý cho phép xử lý thông tin cần thiết để cung cấp dịch vụ và chia sẻ tổng doanh thu đã xác minh với VPBank (không gồm đơn hàng và thông tin người mua).</span></label>
-              <p class="note">Điều khoản minh họa cho bản demo, chưa phải văn bản chính thức của VPBank.</p>
+              <label class="consent"><input id="consent" type="checkbox" name="consent" required><span>Tôi đồng ý với <button type="button" class="text" id="readTerms" aria-expanded="false" aria-controls="terms">Điều khoản sử dụng và Chính sách bảo mật</button>.</span></label>
+              <div class="terms" id="terms" hidden>${TERMS}<p class="note">Bản minh họa, chưa phải văn bản chính thức của VPBank.</p></div>
             </footer>
             <div class="action"><button id="submit" type="submit" class="continue" disabled>Tiếp tục</button></div>
           </form>
@@ -186,9 +169,20 @@
       fb.addEventListener('click', () => opts.onFeedback());
       shadow.querySelector('.screen').append(fb);
     }
-    if (typeof opts.onLogin === 'function') shadow.querySelector('#toLogin').addEventListener('click', () => { unmount(); opts.onLogin(); });
-    else shadow.querySelector('#switch').remove();
     const consentInput = shadow.querySelector('#consent');
+    shadow.querySelector('#readTerms').addEventListener('click', event => {
+      const box = shadow.querySelector('#terms');
+      box.hidden = !box.hidden;
+      event.currentTarget.setAttribute('aria-expanded', String(!box.hidden));
+    });
+    // Same shop and owner as the demo data. The terms are left for the user to accept.
+    shadow.querySelector('#sample').addEventListener('click', () => {
+      form.elements.companyName.value = 'Organic Góc Bếp';
+      form.elements.fullName.value = 'Hoàng Nam';
+      form.elements.phone.value = '0912 345 678';
+      error.textContent = '';
+      consentInput.focus();
+    });
     let submitting = false;
     consentInput.addEventListener('change', () => {submit.disabled = submitting || !consentInput.checked;});
     const priorFocus = document.activeElement;
@@ -234,7 +228,6 @@
       try {
         await opts.onComplete(profile);
         saveProfile(profile);
-        remember(profile);
         unmount();
       } catch {
         error.textContent = 'Chưa thể hoàn tất. Vui lòng thử lại.';
@@ -246,5 +239,5 @@
     title.focus({preventScroll:true});
     return {unmount, host};
   }
-  window.FMSOnboarding = Object.freeze({mount,getProfile,clearProfile,login,addStaff});
+  window.FMSOnboarding = Object.freeze({mount,getProfile,clearProfile,TERMS});
 })();

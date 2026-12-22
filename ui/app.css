@@ -251,9 +251,7 @@ details.who summary:hover{background:#f0f3f5}
 .ro{font-size:13px;color:var(--sub);background:#f1f3f5;border-radius:8px;padding:8px 12px;margin:10px 0 4px}
 .prof{display:flex;align-items:center;gap:14px;margin:14px 0 8px} .av.lg{width:56px;height:56px;font-size:18px}
 /* login */
-.login .card{max-width:420px;margin:24px auto 0} .login form{display:grid;gap:14px;margin-top:18px} .login label{display:grid;gap:6px;font-weight:500}
 .lrow{display:flex;justify-content:flex-end;margin-top:-6px} .btn.wide{width:100%}
-.or{display:flex;align-items:center;gap:12px;color:var(--sub);font-size:13px;margin:16px 0} .or:before,.or:after{content:"";flex:1;height:1px;background:var(--line)}
 @media (max-width:860px){
   .setl{grid-template-columns:minmax(0,1fr)} .snav{position:static;display:flex;overflow-x:auto;gap:6px;padding:8px} .snav .grp{display:none}
   .snav button,.snav a{white-space:nowrap;flex:none;background:#eef1f3} details.who summary div{display:none} .menu{right:-6px}
@@ -538,7 +536,8 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 @media (max-width:720px){.pgs{grid-template-columns:1fr 1fr}}
 
 table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a tile */
-.login .tabs{margin-bottom:18px}
+.tiles.money-tiles{grid-template-columns:repeat(4,minmax(0,1fr))} div.tile{cursor:default}
+@media (max-width:1100px){.tiles.money-tiles{grid-template-columns:1fr 1fr} .money-tiles .tile.b{grid-column:auto} .money-tiles .tile b,.money-tiles .tile.b b{font-size:17px}}
 
 /* Order detail: keep the texture in the margins and behind the order header. */
 .shell:has(.case){

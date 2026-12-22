@@ -89,10 +89,12 @@ async function check(browser, width) {
   await click(".chl .chr");
   assert.match(await p.innerText(".chl .on"),/EcomPay/);
   await fits();
-  await go("dong-tien");
-  assert(await p.evaluate(()=>{ // each column adds up to its total above
-    const top=[...document.querySelectorAll(".kpis b")].map(b=>int(b.textContent)), rows=[...document.querySelectorAll(".cht tbody tr")];
-    return [0,1,2].every(i=>rows.reduce((t,r)=>t+int(r.cells[i+1].textContent),0)===top[i]);
+  assert.equal(await p.locator("#nav [data-k=dong-tien]").count(),0);
+  await go("hom-nay");
+  assert(await p.evaluate(()=>{ // the channel table adds up to the money tiles
+    const tile=i=>int(document.querySelectorAll(".money-tiles .tile b")[i].textContent), rows=[...document.querySelectorAll("table.cht tbody tr")];
+    const sum=i=>rows.reduce((t,r)=>t+int(r.cells[i].textContent),0);
+    return rows.length===3 && sum(1)===tile(0) && sum(2)===int(document.querySelector(".money-tiles [data-tab=wait] b").textContent) && sum(3)===int(document.querySelector(".money-tiles [data-tab=short] b").textContent);
   }));
   await fits();
   await go("hom-nay");
