@@ -284,3 +284,7 @@ Sửa trên code mới nhất của team (`main`, commit `512d430`). Đã lên f
 ## File đã sửa
 
 `hackathon-h4b/ui/app.js`, `app.css`, `build_data.py`, `data.js` (tạo lại từ `build_data.py`).
+
+## 16. Sửa khung trắng che cột Việc cần làm (22/12)
+
+Đã lên full-moon-squad-ui.vercel.app và nhánh `feat/channel-page`, chưa có trên `main` và link MVP. Tạo việc xong ở ORD-00047, nút "Sao chép nội dung" bị phóng thành khung trắng che cột Việc cần làm, vì trùng tên lớp CSS `.cp` với khung Trợ lý AI. Đổi lớp của nút thành `.copy` trong `ui/app.js` và `ui/app.css`.
