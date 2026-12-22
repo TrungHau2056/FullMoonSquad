@@ -288,7 +288,7 @@
   const prop0 = prop;
   window.prop = a => {
     let h = prop0(a);
-    if (a.aid && a.ai && a.msg) h = h.replace(/<\/article>$/, `${rateBar("draft", a.aid)}</article>`);
+    if (a.aid && a.ai && a.msg) h = h.replace(/<\/details><\/article>$/, `${rateBar("draft", a.aid)}</details></article>`);
     return h;
   };
   const home1 = home;
@@ -302,7 +302,7 @@
     const h = detail0(id), o = byId(id), A = o && o.state === "ok" && o.shop === S.shop && !noData(o) ? actsOf(o) : [];
     if (!A.length) return h;
     const open = A.some(a => !["rej", "cancel", "closed"].includes(a.st));
-    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}<section class="card"><h2>Việc cần làm</h2>${A.map(prop).join("")}</section>`;
+    return `${open ? h.replace("Đơn hàng, sao kê và sổ kế toán đã khớp.", "Tiền đã về đủ. Còn bút toán ghi tiền về chưa làm xong.") : h}${taskPanel(A)}`;
   };
   const logTab0 = logTab;
   window.logTab = () => logTab0() + ((store[S.shop] || {}).logMore ? '<p class="sub small">Chỉ hiện 200 sự kiện mới nhất của cửa hàng.</p>' : "");
