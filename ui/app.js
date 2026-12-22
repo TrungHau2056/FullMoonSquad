@@ -31,15 +31,11 @@ const CH = {WEB: "Website", POS: "Tại quầy", SHOPEE: "Shopee", TIKTOK: "TikT
 const SRC = {oms: ["Phần mềm bán hàng", "Đơn hàng, vận đơn, hoàn hủy", "KiotViet, Sapo, POS365"], bank: ["Tài khoản ngân hàng", "Sao kê tiền vào, tiền ra", ""], books: ["Sổ kế toán", "Doanh thu, phí, công nợ", "MISA, Fast, file Excel"],
   gateway: ["Cổng thanh toán, ví điện tử", "Giao dịch, phí", "VNPAY, MoMo, ZaloPay, VietQR"], carrier: ["Hãng giao hàng", "Tiền thu hộ (COD), phí giao hàng", "J&T, GHN, GHTK"], market: ["Sàn thương mại điện tử", "Đơn hàng, hoa hồng, thanh toán", "Shopee, TikTok Shop"]};
 
-/* Channel advice: BRD V1 section 12. MCH-015 has none yet. */
+/* Channel decision and nearest VPBank service, used when the backend is not reachable; the wording is in recFor */
 const ADVICE = {
-  "MCH-018": {
-    POS: {kind: "KEEP", rec: "Giữ nguyên", why: "Không có đơn cần xử lý.", vp: "SmartPOS", cmp: "Chỉ đổi nếu phí thấp hơn, báo cáo đầy đủ hơn và máy ổn định hơn máy đang dùng."},
-    WEB: {kind: "ADD", rec: "Giữ COD, thử thêm QR trả trước", why: "Cả 8 đơn cần xử lý đều thuộc website, trong đó 2 đơn chưa về tiền COD. Nên thử QR trả trước với một nhóm khách để so sánh.", vp: "MerchantQR", cmp: "Phù hợp nếu có mã QR riêng cho từng đơn và phí thấp hơn phí COD."}},
-  "MCH-011": {
-    WEB: {kind: "KEEP", rec: "Giữ cổng hiện tại, chặn thanh toán trùng", why: "1 đơn bị thanh toán trùng, 1 đơn COD giá trị lớn chưa về tiền.", vp: "EcomPay", cmp: "Cần chạy thử để so sánh phí, thời gian tiền về, tra soát và hoàn tiền trước khi đổi."},
-    TIKTOK: {kind: "KEEP", rec: "Giữ nguyên", why: "18/20 đơn đã khớp. Sàn tự thanh toán theo lịch, không đổi được cổng."},
-    SHOPEE: {kind: "KEEP", rec: "Giữ nguyên", why: "1 khoản phạt 15,000 cần khiếu nại. Sàn tự thanh toán theo lịch, không đổi được cổng."}}};
+  "MCH-018": {POS: {kind: "KEEP", vp: "SmartPOS"}, WEB: {kind: "ADD", vp: "MerchantQR"}},
+  "MCH-011": {WEB: {kind: "ADD", vp: "EcomPay"}, TIKTOK: {kind: "KEEP"}, SHOPEE: {kind: "KEEP"}},
+  "MCH-015": {POS: {kind: "ADD", vp: "MerchantQR"}}};
 
 const P = {
   plus: '<path d="M12 5v14M5 12h14"/>', info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>',
@@ -539,7 +535,7 @@ function prop(a) {
   const chf = !a.msg || END.includes(a.st) ? "" : edit ? `<label class="fld">Kênh gửi<select class="in" data-chan="${k}">${CH0.map(([c]) => `<option ${c === ch ? "selected" : ""}>${c}</option>`).join("")}</select>${!a.asg && !S.aiDown ? `<small class="aih">${ic("spark", 13, 2)} Trợ lý AI gợi ý: ${CH0[0][0].toLowerCase()}, vì ${CH0[0][1]}</small>` : ""}</label>`
     : `<div><dt>Kênh gửi</dt><dd>${ch}</dd></div>`;
   const mf = !a.msg || END.includes(a.st) ? "" : S.aiDown ? `<p class="aid"><span class="chip">AI tạm ngừng</span> Chưa soạn được nội dung. Soạn tay hoặc thử lại sau.</p>`
-    : edit || mineToDo ? `<label class="fld">${mh}${rcp}<textarea class="in" data-msg="${k}" rows="7">${esc(a.msg)}</textarea>${edit && !a.asg ? `<small class="aih">${ic("spark", 13, 2)} Trợ lý AI soạn từ chứng từ của đơn</small>` : ""}${mineToDo ? `<button class="link cp" data-act="copy" data-k="${k}">${ic("copy", 15, 2)} Sao chép nội dung</button>` : ""}</label>`
+    : edit || mineToDo ? `<label class="fld">${mh}${rcp}<textarea class="in" data-msg="${k}" rows="7">${esc(a.msg)}</textarea>${edit && !a.asg ? `<small class="aih">${ic("spark", 13, 2)} Trợ lý AI soạn từ chứng từ của đơn</small>` : ""}${mineToDo ? `<button class="link copy" data-act="copy" data-k="${k}">${ic("copy", 15, 2)} Sao chép nội dung</button>` : ""}</label>`
     : `<div class="full"><dt>${mh}</dt><dd class="msgro">${rcp}${esc(a.msg).replace(/\n+/g, "<br>")}</dd></div>`;
   if (a.st === "p1" && acc) b = `<div class="acts">${B("yes", r.two ? "Tạo việc, gửi chủ shop đồng ý" : "Tạo việc", "p")}${B("no", "Bỏ đề xuất", "x")}</div>`;
   else if (a.st === "p2" && S.role === "own") b = `<div class="acts">${B("yes", "Đồng ý tạo việc", "p")}${B("ask", "Hỏi lại kế toán")}${B("no", "Bỏ đề xuất", "x")}</div>`;
@@ -573,48 +569,75 @@ const answer = o => `${o.why}\n\nChứng từ: ${o.chain.map(c => `${c[0]}: ${c[
 /* channel measures, shared by the comparison chart and the channel cards */
 function chStat(c, m, all) {
   const r = all.filter(o => o.ch === c), is = r.filter(o => o.state === "issue" && !ended(o)), t = y => y.reduce((q, o) => q + Math.abs(openAmt(o)), 0), sh = is.filter(o => openAmt(o) > 0), ov = is.filter(o => openAmt(o) < 0);
-  return {n: cnt(r), ok: cnt(r.filter(fine)), wait: cnt(r.filter(o => o.state === "wait")), iss: cnt(is), debt: t(sh), late: t(sh.filter(o => o.age > 60)), cust: t(sh.filter(o => o.cust)), over: t(ov), gmv: m.gmv, ded: m.ded, fee: m.fee, days: m.days};
+  return {n: cnt(r), ok: cnt(r.filter(fine)), wait: cnt(r.filter(o => o.state === "wait")), iss: cnt(is), debt: t(sh), late: t(sh.filter(o => o.age > 60)), cust: t(sh.filter(o => o.cust)), over: t(ov), gmv: m.gmv, ded: m.ded, paid: m.paid || 0, fee: m.fee, days: m.days};
 }
 const mil = n => (n / 1e6).toFixed(1).replace(".", ",") + " tr";
 const dd = n => String(n).replace(".", ",");
-/* channel dashboard: KPI strip, one row per channel (revenue, order status, fee, advice), tabs for fees and non-sales money; figures on hover */
+/* one ring: parts = [value, colour, tooltip] */
+function donut(parts, big, small) {
+  const L = parts.filter(p => p[0] > 0), sum = L.reduce((q, p) => q + p[0], 0), C = 2 * Math.PI * 46, gap = L.length > 1 ? 3 : 0; let at = 0;
+  return `<div class="donut"><svg viewBox="0 0 112 112" aria-hidden="true"><g transform="rotate(-90 56 56)">${L.map(([v, col, tip]) => { const w = v / sum * C, h = `<circle cx="56" cy="56" r="46" fill="none" stroke="${col}" stroke-width="14" stroke-dasharray="${Math.max(w - gap, 1)} ${C}" stroke-dashoffset="${-at}" data-tip="${tip}"/>`; at += w; return h; }).join("")}</g></svg><p><b>${big}</b><small>${small}</small></p></div>`;
+}
+const CHC = {WEB: "#1d4f9f", POS: "#12a594", SHOPEE: "#8b5cf6", TIKTOK: "#c2417f"};
+/* channel page: four charts, then one row per channel that opens to its problems and advice */
 function channels() {
   const s = D.shops[S.shop], all = whole().filter(o => !noData(o)), adv = ADVICE[S.shop] || {}, own = S.role === "own", tab = S.kt === "phi" ? "phi" : "kenh";
   const R = Object.entries(s.ch).map(([c, m]) => [c, chStat(c, m, all)]), T = k => R.reduce((q, [, x]) => q + x[k], 0), N = T("n"), G = T("gmv");
-  const kpi = [["Doanh thu", f(G)], ["Tiền quá hạn chưa về", f(T("debt")), T("debt") ? "neg" : ""], ["Phí", `${f(T("ded"))} <small>${pct(G ? T("ded") / G : 0)}</small>`], ["Đã khớp", `${N ? Math.round(T("ok") / N * 100) : 0}% <small>${T("ok")}/${N} đơn</small>`]];
-  const tip = (c, x) => { const a = adv[c]; return esc(`<b>${CH[c]}</b><dl><dt>Doanh thu</dt><dd>${f(x.gmv)}</dd><dt>Đã khớp</dt><dd>${x.ok}/${x.n} đơn</dd><dt>Đang về</dt><dd>${x.wait} đơn</dd><dt>Cần xử lý</dt><dd>${x.iss} đơn</dd><dt>Tiền còn thiếu</dt><dd>${f(x.debt)}</dd>${x.over ? `<dt>Thu thừa</dt><dd>${f(x.over)}</dd>` : ""}<dt>Phí</dt><dd>${f(x.ded)} (${pct(x.fee)})</dd><dt>Tiền về sau</dt><dd>${dd(x.days)} ngày</dd></dl>${a ? `<p>${a.why}</p>${a.vp ? `<p>VPBank ${a.vp}: ${a.cmp}</p>` : ""}` : ""}`); };
-  const rows = R.map(([c, x]) => { const young = x.debt - x.late, w = Math.max(...checks(x).map(k => k[1]));
-    return `<div class="cgr" role="row" tabindex="0" data-tip="${tip(c, x)}"><span class="cgn" role="cell"><b><i class="hdot h${w}" role="img" aria-label="${HL[w][1]}"></i>${CH[c]}</b><small>${x.n} đơn · ${HL[w][1]}</small></span>
-      <span class="cgc cv" role="cell" data-l="Doanh thu"><b class="num">${f(x.gmv)}</b></span>
-      <span class="cgc cst" role="cell" data-l="Đơn"><span class="cst1"><i class="sb">${[["k1", x.ok], ["k2", x.wait], ["k3", x.iss]].filter(([, v]) => v).map(([k, v]) => `<i class="${k}" style="flex:${v}"></i>`).join("")}</i><em>${x.n ? Math.round(x.ok / x.n * 100) : 0}% khớp</em></span>
-        <small class="cnt"><span class="k1">${x.ok} khớp</span>${x.wait ? `<span class="k2">${x.wait} đang về</span>` : ""}${x.iss ? `<span class="k3">${x.iss} cần xử lý</span>` : ""}</small></span>
-      <span class="cgc cv" role="cell" data-l="Tiền về sau"><b class="num">${dd(x.days)}</b><small>ngày</small></span>
-      <span class="cgc cst" role="cell" data-l="Phí"><span class="cst1"><b class="num">${f(x.ded)}</b></span><small class="cnt">${pct(x.fee)} số tiền khách trả</small></span>
-      <span class="cgc cst" role="cell" data-l="Tiền quá hạn chưa về">${x.debt ? `<span class="cst1"><b class="num neg">${f(x.debt)}</b></span><i class="age">${young ? `<i class="a1" style="flex:${young}"></i>` : ""}${x.late ? `<i class="a2" style="flex:${x.late}"></i>` : ""}</i><small class="cnt">${young ? `<span class="a1">${f(young)} quá hạn ≤ 60 ngày</span>` : ""}${x.late ? `<span class="a2">${f(x.late)} quá hạn > 60 ngày</span>` : ""}</small>` : `<span class="sub">Không có</span>`}${x.over ? `<small class="cnt ovr">Thu thừa của khách ${f(x.over)}, cần hoàn</small>` : ""}</span></div>`; }).join("")
-    + (S.newch[S.shop] || []).map(y => `<div class="cgr new" role="row"><span class="cgn" role="cell"><b>${esc(y.c)}</b><small>${esc(y.s)}</small></span><span class="cgx" role="cell"><span class="chip o">Chưa có dữ liệu</span><a class="link" href="#/ket-noi">Kết nối dữ liệu</a></span></div>`).join("");
+  const tip = (c, x) => { const a = adv[c]; return esc(`<b>${CH[c]}</b><dl><dt>Doanh thu</dt><dd>${f(x.gmv)}</dd><dt>Đã khớp</dt><dd>${x.ok}/${x.n} đơn</dd><dt>Đang về</dt><dd>${x.wait} đơn</dd><dt>Cần xử lý</dt><dd>${x.iss} đơn</dd><dt>Tiền còn thiếu</dt><dd>${f(x.debt)}</dd>${x.over ? `<dt>Thu thừa</dt><dd>${f(x.over)}</dd>` : ""}<dt>Phí</dt><dd>${f(x.ded)} (${pct(x.fee)})</dd><dt>Tiền về sau</dt><dd>${dd(x.days)} ngày</dd></dl><p>${recFor(c, all, a).t}</p>`); };
+  const lg = r => `<ul class="vlg">${r.map(([col, l, v, w]) => `<li><i style="background:${col}"></i><span>${l}</span><b class="num">${v}</b><em>${w}</em></li>`).join("")}</ul>`, share = (a, b) => (b ? Math.round(a / b * 100) : 0) + "%";
+  const bar = (l, v, segs, max, tp) => `<li data-tip="${tp}"><span>${l}</span><i class="trk"><i style="width:${max ? Math.max(segs.reduce((q, y) => q + y[0], 0) / max * 100, 1.5) : 0}%">${segs.filter(y => y[0]).map(([n, col]) => `<i style="flex:${n};background:${col}"></i>`).join("")}</i></i><b class="num">${v}</b></li>`;
+  const card = (h, n, sub, inner) => `<article class="vz"><header><h2>${h}</h2><p><b class="num">${n}</b>${sub ? ` <span class="sub small">${sub}</span>` : ""}</p></header>${inner}</article>`;
+  const ST3 = [["#00a14b", "Đã khớp", T("ok")], ["#4a9fd8", "Đang về", T("wait")], ["#e0892b", "Cần xử lý", T("iss")]], top = [...R].sort((a, b) => b[1].gmv - a[1].gmv)[0];
+  const owe = new Map(); for (const o of all) if (actionable(o) && openAmt(o) > 0) { const w = o.cust ? "Khách còn nợ" : cashOrder(o) ? "Lệch quỹ" : o.p || "Cần xác minh", q = owe.get(w) || [0, 0, 0]; q[o.age > 60 ? 1 : 0] += openAmt(o); q[2] += cnt([o]); owe.set(w, q); }
+  const OW = [...owe].sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]), omax = OW.length ? OW[0][1][0] + OW[0][1][1] : 0, fmax = Math.max(...R.map(([, x]) => x.fee));
+  const BY = [...R].sort((a, b) => b[1].gmv - a[1].gmv), viz = `<div class="vzs">
+    ${card("Doanh thu", f(G), "", `<div class="vzd">${donut(BY.map(([c, x]) => [x.gmv, CHC[c], tip(c, x)]), top ? share(top[1].gmv, G) : "0%", top ? CH[top[0]] : "")}${lg(BY.map(([c, x]) => [CHC[c], CH[c], f(x.gmv), share(x.gmv, G)]))}</div>`)}
+    ${card("Đơn hàng", N, "", `<div class="vzd">${donut(ST3.map(([col, l, v]) => [v, col, esc(`<b>${l}</b><p>${v}/${N} đơn</p>`)]), share(T("ok"), N), "đã khớp")}${lg(ST3.map(([col, l, v]) => [col, l, v, share(v, N)]))}</div>`)}
+    ${card("Phí", f(T("ded")), `${pct(T("paid") ? T("ded") / T("paid") : G ? T("ded") / G : 0)} số tiền khách trả`, `<ul class="vbs">${[...R].sort((a, b) => b[1].fee - a[1].fee).map(([c, x]) => bar(CH[c], pct(x.fee), [[x.fee * 1000, CHC[c]]], fmax * 1000, tip(c, x))).join("")}</ul>`)}
+    ${card("Tiền quá hạn chưa về", f(T("debt")), "", OW.length ? `<ul class="vbs">${OW.map(([w, [a, b, n]]) => bar(esc(w), f(a + b), [[a, "#f0a37a"], [b, "#c81410"]], omax, esc(`<b>${esc(w)}</b><dl><dt>Số đơn</dt><dd>${n}</dd><dt>Đến 60 ngày</dt><dd>${f(a)}</dd><dt>Trên 60 ngày</dt><dd>${f(b)}</dd></dl>`))).join("")}</ul><p class="vkey"><span class="a1">Đến 60 ngày</span><span class="a2">Trên 60 ngày</span></p>` : '<p class="sub small">Không có khoản quá hạn.</p>')}
+  </div>`;
   const RULES = esc(`<b>Cách tính</b><ul><li>Doanh thu: tổng giá trị đơn hàng.</li><li>Tiền còn thiếu: chênh lệch cần kiểm tra theo đối tác, khách nợ hoặc quỹ tiền mặt. Đơn còn trong hạn được tách riêng.</li><li>Phí: phí thanh toán, hoa hồng sàn, phí thu hộ, trên tổng tiền trước phí.</li><li>COD: 7 ngày làm việc từ ngày đặt, ân hạn 1 ngày.</li><li>Tiền còn trong ví sàn: không tính là thiếu.</li></ul>`);
   const body = tab === "phi" ? feeBlock(own)
-    : `<div class="kpis">${kpi.map(([k, v, c]) => `<div><span>${k}</span><b class="num ${c || ""}">${v}</b></div>`).join("")}</div>
-      ${nonSales(s)}<div class="lgb"><span class="k1">Đã khớp</span><span class="k2">Đang về, còn trong hạn, chưa phải mất tiền</span><span class="k3">Cần xử lý</span></div>
-      <div class="cg" role="table" aria-label="Theo kênh"><div class="cgh" role="row"><span role="columnheader">Kênh</span><span role="columnheader">Doanh thu</span><span role="columnheader">Đơn</span><span role="columnheader">Tiền về sau</span><span role="columnheader">Phí đã trả</span><span role="columnheader">Tiền quá hạn chưa về</span></div>${rows}</div>
+    : `${viz}${nonSales(s)}
       ${recCards(R, adv, all)}`;
   return `<div class="hi"><div><h1>Kênh bán</h1><p class="sub">Đến hết ${D.cutoff} · VND</p></div><div class="acts0"><button class="btn sm p" data-do="chadd">${ic("plus", 16, 2.2)}Thêm kênh bán</button></div></div>
     <section class="card dash"><div class="dtop"><div class="tabs" role="tablist">${[["kenh", "Hiệu quả"], ["phi", "Biểu phí"]].map(([k, l]) => `<button role="tab" aria-selected="${tab === k}" data-kt="${k}">${l}</button>`).join("")}</div>
       ${tab === "phi" ? `<button class="btn sm" data-do="feeedit">Sửa biểu phí</button>` : tab === "kenh" ? `<button class="info" data-tip="${RULES}" aria-label="Cách tính">${ic("info", 18, 1.8)}</button>` : ""}</div>${body}</section>`;
 }
-/* keep / change / add / drop comes with the advice (backend: decision), never read from its wording */
-const KIND = k => ({CHANGE: ["Đổi nhà cung cấp", "o"], ADD: ["Thêm kênh", "s"], DROP: ["Bỏ kênh", "r"]})[k] || ["Giữ kênh", "g"];
-/* advice, one card per channel: the problems found (only checks that are not good), then keep / change / add / drop and the VPBank alternative. Figures stay in the table above. */
+/* the sentence opens with the decision itself; change and drop come from the backend, the next step comes from the orders still open */
+const COD = ["J&T", "GHN", "GHTK"];
+function recFor(c, all, a) {
+  if (a && (a.kind === "CHANGE" || a.kind === "DROP")) return {t: esc(a.rec), w: a.why};
+  const r = all.filter(o => o.ch === c), is = r.filter(actionable), rc = (...k) => is.filter(o => k.includes(o.rc)), sum = l => f(l.reduce((q, o) => q + openAmt(o), 0));
+  const dup = rc("DUPLICATE_CAPTURE"), link = r.filter(o => o.state === "issue" && !ended(o) && ["TRANSFER_UNMATCHED", "ORDER_MAPPING_ERROR"].includes(o.rc)), cod = r.filter(o => COD.includes(o.p)), late = cod.filter(o => actionable(o) && openAmt(o) > 0);
+  if (dup.length) return {t: "Giữ kênh, chặn thanh toán trùng", w: `${cnt(dup)} đơn ${[...new Set(dup.map(o => o.p))].join(", ")} trừ tiền khách 2 lần`};
+  if (link.length) return {t: "Giữ kênh, tạo mã QR riêng cho từng đơn", w: `${cnt(link)} đơn chuyển khoản chưa khớp đúng mã đơn`};
+  if (late.length) return {t: "Giữ kênh, khuyến khích khách thanh toán trước", w: `${cnt(cod)}/${cnt(r)} đơn thu COD, ${cnt(late)} đơn quá hạn ${sum(late)} VND`};
+  return {t: "Giữ kênh", w: (is.length ? `${cnt(is)} đơn cần xử lý` : "Không có đơn cần xử lý") + (c === "SHOPEE" || c === "TIKTOK" ? ". Sàn tự thanh toán theo lịch" : "")};
+}
+/* nearest VPBank service beside the ones in use. What it accepts: organisers' snapshot of VPBank's public pages, read 07/12/2026. No fee or payout time is published there, so none is shown. */
+const VPB = {
+  MerchantQR: {h: "Phương thức chuyển khoản", use: ["VietQR"], when: "cần mã QR riêng cho từng đơn", get: "VietQR, Visa, Mastercard, UnionPay"},
+  SmartPOS: {h: "Máy thanh toán thẻ", use: ["Thẻ nội địa", "Thẻ quốc tế"], when: "phí thấp hơn, báo cáo có đủ mã đơn", get: "Thẻ, mã QR theo từng đơn"},
+  EcomPay: {h: "Cổng thanh toán", use: ["VNPAY", "Thẻ nội địa", "Thẻ quốc tế", "MoMo", "ZaloPay"], when: "phí, thời gian tiền về và hoàn tiền tốt hơn cổng đang dùng", get: "Thẻ, ví điện tử"}};
+function altRow(vp, k) {
+  const v = VPB[vp]; if (!v) return "";
+  const now = v.use.map(p => D.shops[S.shop].fees.find(r => r.p === p)).filter(Boolean), clean = x => x === "Không mất phí" ? "Miễn phí" : x.replace(/^Phí /, "");
+  const on = !!(S.chalt || {})[k];
+  return `<div class="alt"><p class="sub">Tham khảo thêm: <b>VPBank ${vp}</b> · Phù hợp khi ${v.when} <button class="link" data-do="chalt" data-k="${k}" aria-expanded="${on}">${on ? "Thu gọn" : "Xem chi tiết"}</button></p>${on ? `
+    <table><thead><tr><th scope="col">${v.h}</th><th scope="col">Phí</th><th scope="col">Tiền về</th></tr></thead><tbody>
+      ${now.map(r => `<tr><th scope="row">${r.p.startsWith("Thẻ") ? `OnePay, ${r.p.toLowerCase()}` : esc(r.p)}<small>Đang dùng</small></th><td>${esc(clean(r.fee))}</td><td>${esc(r.pay.replace(/^Về (sau )?/, "").replace(/, chốt.*/, ""))}</td></tr>`).join("")}
+      <tr><th scope="row">VPBank ${vp}<small>${v.get}</small></th><td class="sub">Chưa có biểu phí</td><td class="sub">Chưa có số liệu</td></tr></tbody></table>
+    <p class="sub src">Nguồn: thông tin VPBank công bố, 07/12/2026</p>` : ""}</div>`;
+}
+/* one row per channel: verdict and advice; open it for the problems found (only checks that are not good), the reason and the nearest VPBank service */
 function recCards(R, adv, all) {
-  return `<div class="dpad hl"><h2>Đề xuất theo kênh</h2><div class="hlg">${R.map(([c, x]) => {
-    const K = checks(x), w = Math.max(...K.map(k => k[1])), a = adv[c], bad = K.filter(k => k[1]).sort((p, q) => q[1] - p[1]), kd = KIND(a && a.kind), debt = new Map();
-    for (const o of all.filter(o => o.ch === c && actionable(o) && openAmt(o) > 0)) { const who = o.cust ? "Khách còn nợ" : cashOrder(o) ? "Lệch quỹ" : o.p || "Cần xác minh"; debt.set(who, (debt.get(who) || 0) + openAmt(o)); }
-    return `<article class="hc"><header><b>${CH[c]}</b><span class="chip ${HL[w][0]}">${HL[w][1]}</span></header>
-      <div><span class="hsub">Vấn đề</span>${bad.length ? `<ul class="hck">${bad.map(([n, l, v, rule]) => `<li class="h${l}" data-tip="${esc(rule)}"><i></i><span><b>${n}:</b> ${v}</span></li>`).join("")}</ul>` : '<p class="sub small">Không có điểm nào chưa tốt.</p>'}</div>
-      <div class="hrec"><span class="hsub">Đề xuất</span><p><span class="chip ${kd[1]}">${kd[0]}</span> <b>${a ? esc(a.rec) : "Giữ nguyên"}</b></p>${a ? `<p>${a.why}</p>` : ""}
-        ${a && a.vp ? `<p class="vpb"><b>Phương án VPBank: ${a.vp}.</b> ${a.cmp} <span class="sub">Phí và thời gian tiền về của VPBank là giả định, cần đối chiếu biểu phí VPBank trước khi đổi.</span></p>` : ""}</div>
-      <div class="hft">${debt.size ? `<details><summary>Tiền quá hạn theo bên phải trả</summary>${kv(Array.from(debt, ([who, n]) => [esc(who), vnd(n)]))}</details>` : ""}<button class="link" data-chf="${c}">Xem đơn ${CH[c]} →</button></div></article>`;
-  }).join("")}${(S.newch[S.shop] || []).map(y => `<article class="hc"><header><b>${esc(y.c)}</b><span class="chip o">Chưa có dữ liệu</span></header><p class="sub small">${esc(y.s)}</p><a class="link" href="#/ket-noi">Kết nối dữ liệu →</a></article>`).join("")}</div></div>`;
+  return `<div class="dpad hl"><h2>Đề xuất theo kênh</h2><ul class="chl">${R.map(([c, x]) => {
+    const K = checks(x), w = Math.max(...K.map(k => k[1])), a = adv[c], bad = K.filter(k => k[1]).sort((p, q) => q[1] - p[1]), rec = recFor(c, all, a), k = S.shop + c, on = !!(S.chop || {})[k];
+    return `<li class="${on ? "on" : ""}"><button class="chr" data-do="chop" data-k="${k}" aria-expanded="${on}"><span class="chn"><b>${CH[c]}</b><small>${x.n} đơn · khớp ${x.n ? Math.round(x.ok / x.n * 100) : 0}%</small></span><span class="cht1">${rec.t}</span><span class="chip ${HL[w][0]}">${HL[w][1]}</span>${ic("go", 16, 2)}</button>
+      ${on ? `<div class="chp"><div><span class="hsub">Vấn đề</span>${bad.length ? `<ul class="hck">${bad.map(([n, l, v, rule]) => `<li class="h${l}" data-tip="${esc(rule)}"><i></i><span><b>${n}:</b> ${v}</span></li>`).join("")}</ul>` : '<p class="sub small">Không có</p>'}<button class="link" data-chf="${c}">Xem đơn ${CH[c]} →</button></div>
+      <div class="hrec"><span class="hsub">Đề xuất</span><p><b>${rec.t}</b></p><p class="sub">${rec.w}</p>${altRow(a && a.vp, k)}</div></div>` : ""}</li>`;
+  }).join("")}${(S.newch[S.shop] || []).map(y => `<li><div class="chr"><span class="chn"><b>${esc(y.c)}</b><small>${esc(y.s)}</small></span><span class="cht1"><a class="link" href="#/ket-noi">Kết nối dữ liệu</a></span><span class="chip o">Chưa có dữ liệu</span></div></li>`).join("")}</ul></div>`;
 }
 /* channel health: four checks with stated thresholds, the worst one sets the verdict; the advice follows from the problems found */
 const HL = [["g", "Tốt"], ["o", "Cần chú ý"], ["r", "Có vấn đề"]];
@@ -1003,6 +1026,8 @@ const CMD = {
       S.fin[S.shop] = {purpose: q.get("p"), exp: dmy(x), at: D.cutoff}; say("Đồng ý chia sẻ doanh thu", `${q.get("p")}, tới ${dmy(x)}`); toast("Đã lưu.");
     });
   },
+  chop(el) { const d = el.dataset; (S.chop = S.chop || {})[d.k] = !S.chop[d.k]; render(true); },
+  chalt(el) { const d = el.dataset; (S.chalt = S.chalt || {})[d.k] = !S.chalt[d.k]; render(true); },
   ckfold() { S.ckshut[S.shop] = !S.ckshut[S.shop]; render(true); },  /* ckshut now means "expanded"; collapsed by default */
   ckopen(el) { S.ck = el.dataset.k; render(true); },
   ckgo(el) { const k = el.dataset.k; if (k === "src") return open_("#/ket-noi"); if (k === "fee") { S.jump = "fees"; return open_("#/kenh"); } if (k === "share") { S.sy = "share"; return open_("#/he-thong"); } S.st = k; open_("#/cai-dat"); },
