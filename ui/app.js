@@ -178,7 +178,7 @@ function frame() {
     <details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
       <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
-      <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Cài đặt cửa hàng</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div></details>`;
+      <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Hệ thống</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div></details>`;
   $("#shell").classList.toggle("bare", bare);
   $("#nav").hidden = bare;
   $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
@@ -806,8 +806,8 @@ function srcState(k) {
   if (offSrc()[k] && !h) return {c: "", chip: "Chưa kết nối", t: "Chưa đối soát đơn từ nguồn này"};
   if (offSrc()[k]) return {c: "", chip: "Tạm dừng", t: "Không đối soát đơn từ nguồn này"};
   if (!h) return {c: "g", chip: "Đang dùng", t: `Dữ liệu mẫu · Đến ${D.cutoff}`};
-  if (h.kind === "file") return fr ? {c: "g", chip: "Đã cập nhật", t: `File · Tải lên lúc ${fr}`} : {c: "o", chip: "Cần file mới", t: `File · Dữ liệu ${RANGE()}`};
-  return {c: "g", chip: "Đang hoạt động", t: `${h.kind === "neo" ? "VPBank NEO" : h.name} · Đồng bộ lần cuối ${lastSync(k)}`};
+  if (h.kind === "file") return fr ? {c: "g", chip: "Đang dùng", t: `File · Tải lên lúc ${fr}`} : {c: "o", chip: "Cần file mới", t: `File · Dữ liệu ${RANGE()}`};
+  return {c: "g", chip: "Đang dùng", t: `${h.kind === "neo" ? "VPBank NEO" : h.name} · Đồng bộ lần cuối ${lastSync(k)}`};
 }
 function srcRow(k, own) {
   const st = srcState(k), off = offSrc()[k], h = how(k), canApi = k !== "bank" || isVP();
@@ -817,8 +817,8 @@ function srcRow(k, own) {
   return `<div class="line src"><div><b>${SRC[k][0]}</b> <span class="chip ${st.c}">${st.chip}</span><div class="sub small">${esc(st.t)}</div></div>${acts ? `<div class="srcact">${acts}</div>` : ""}</div>`;
 }
 function connView() {
-  return `<div class="hi"><div><h1>Kết nối dữ liệu</h1><p class="sub">Quyền chỉ đọc <button class="info sm" data-tip="${esc("<b>Quy tắc nhập dữ liệu</b><ul><li>API chỉ lấy dữ liệu mới từ lần đồng bộ trước.</li><li>Mỗi giao dịch chỉ ghi nhận một lần, dòng trùng bị bỏ qua.</li></ul>")}" aria-label="Quy tắc nhập dữ liệu">${ic("info", 16, 1.8)}</button></p></div><div class="acts0">${S.role === "own" ? `<button class="btn sm" data-do="apiwin">${ic("plug", 16, 2)}Kết nối API</button>` : ""}<button class="btn sm" data-do="uplwin">${ic("up", 16, 2)}Tải lên</button><button class="btn sm" data-do="run">${ic("run", 16, 2)}Đối soát lại</button></div></div>
-    <section class="card"><div class="box">${used().map(k => srcRow(k, S.role === "own")).join("")}</div></section>`;
+  return `<div class="hi"><div><h1>Kết nối dữ liệu</h1><p class="sub">Quyền chỉ đọc <button class="info sm" data-tip="${esc("<b>Quy tắc nhập dữ liệu</b><ul><li>API chỉ lấy dữ liệu mới từ lần đồng bộ trước.</li><li>Mỗi giao dịch chỉ ghi nhận một lần, dòng trùng bị bỏ qua.</li></ul>")}" aria-label="Quy tắc nhập dữ liệu">${ic("info", 16, 1.8)}</button></p></div><div class="acts0">${S.role === "own" ? `<button class="btn sm" data-do="apiwin">${ic("plug", 16, 2)}Kết nối API</button>` : ""}<button class="btn sm" data-do="run">${ic("run", 16, 2)}Đối soát lại</button><button class="btn sm p" data-do="uplwin">${ic("up", 16, 2)}Tải file lên</button></div></div>
+    <section class="card srcs"><div class="box">${used().map(k => srcRow(k, S.role === "own")).join("")}</div></section>`;
 }
 const MEMS = () => [{ini: "HN", name: "Hoàng Nam", role: "Chủ shop", note: "Toàn quyền", chip: "Chủ sở hữu"},
   {ini: "LP", name: "Lan Phương", role: "Kế toán", note: "Lập yêu cầu, duyệt trong hạn mức"},
@@ -871,7 +871,7 @@ function settings(kind, force) {
   if (force) S[key] = force;
   const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
   const body = {profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, share: shareTab, log: logTab}[t](own);
-  return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Cài đặt cửa hàng"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
+  return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Hệ thống"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Hệ thống"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
 }
 function bankView() {
   const s = D.shops[S.shop], all = whole(), ok = all.filter(o => o.state === "ok" && !noData(o)), fin = S.fin[S.shop], t = y => y.reduce((q, o) => q + o.got, 0);
@@ -1014,6 +1014,8 @@ const ALIAS = {"Mã đơn": "Order ID", "Ngày đặt": "Ngày tạo đơn", "T�
   "Số tiền": "Giá trị GD", "Phí": "Phí dịch vụ", "Thực nhận": "Số tiền nhận", "Mã vận đơn": "Tracking", "Ngày giao": "Ngày giao thành công", "Tiền thu hộ": "COD", "Ngày trả tiền": "Ngày đối soát", "Mã đơn sàn": "Order SN", "Doanh thu": "Giá trị đơn", "Hoa hồng": "Phí cố định sàn"};
 const kindOf = c => /^Ngày/.test(c) ? "date" : /tiền|Nợ$|Có$|Phí|Doanh thu|Hoa hồng|Thực nhận|Thu hộ/i.test(c) && c !== "Mã giao dịch" ? "money" : "text";
 const SAMPLE = {date: ["03/09/2026", "2026-09-03"], money: ["1.845.614", "1845614"]};
+/* pressing Nhập is the confirmation, so the line sits right above that button */
+const FILE_OK = '<p class="sub small fileok">Bấm "Nhập" là bạn xác nhận file này của shop và cho phép dùng để đối soát.</p>';
 function wizard(k0, choose) {
   const W = {k: k0, step: 1, name: "", map: TPL[k0].map((_, i) => i), fix: ""}, base = cnt(whole());
   const draw = () => {
@@ -1030,7 +1032,7 @@ function wizard(k0, choose) {
         <h3 class="grp">Dòng cần xem</h3><div class="box"><div class="line"><div><b>Dòng 17</b><div class="sub small">Trùng mã giao dịch đã nhập</div></div><span class="chip">Bỏ qua</span></div>
         <div class="line"><div><b>Dòng 33</b><div class="sub small">Trùng mã giao dịch đã nhập</div></div><span class="chip">Bỏ qua</span></div>
         <div class="line"><div><b>Dòng 42</b><div class="sub small">Thiếu ${T.find(c => kindOf(c) === "money") ? T.find(c => kindOf(c) === "money").toLowerCase() : "dữ liệu"}</div></div><input class="in num" data-fix inputmode="numeric" placeholder="Nhập để sửa" value="${esc(W.fix)}" aria-label="Sửa dòng 42"></div></div>
-        ${err}<div class="acts"><button class="btn" data-bk>Quay lại</button><button class="btn p" data-nx>Nhập ${f(ok)} dòng</button></div>`; })();
+        ${err}${FILE_OK}<div class="acts"><button class="btn" data-bk>Quay lại</button><button class="btn p" data-nx>Nhập ${f(ok)} dòng</button></div>`; })();
     sheet.innerHTML = `<header><h2>${choose ? "Tải file lên" : `${again ? "Tải file mới" : "Tải file lên"}: ${SRC[k][0].toLowerCase()}`}</h2><button class="link" data-x>Đóng</button></header><div class="body">${body}</div>`;
     const bad = m => { const p = $(".err", sheet); p.textContent = m; p.hidden = false; };
     $("[data-x]", sheet).onclick = () => { sheet.close(); render(true); };
