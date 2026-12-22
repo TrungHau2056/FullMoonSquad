@@ -243,6 +243,29 @@ Bỏ các câu giải thích dưới tiêu đề và trong hộp thoại, theo c
 | Các bước đối soát: "Tải đơn hàng, sao kê và sổ kế toán", "Tính số tiền dự kiến nhận theo biểu phí đối tác", "Phân loại chênh lệch, lập đề xuất xử lý" | "Tải dữ liệu", "Tính số tiền dự kiến nhận", "Phân loại chênh lệch" |
 | Toast hoàn thành thiết lập: "Đã hoàn thành thiết lập. Chọn vai trò Kế toán để duyệt." | "Đã hoàn thành thiết lập." |
 
+## 15. Đề xuất theo kênh ở màn Kênh bán (22/12)
+
+Sửa trên code mới nhất của team (`main`, commit `512d430`). Đã lên full-moon-squad-ui.vercel.app ngày 22/12. Code ở nhánh `feat/channel-page`, chưa gộp vào `main` và chưa có trên link MVP.
+
+| Chỗ | Trước | Sau |
+|---|---|---|
+| Quyết định | Nhãn màu "Thêm kênh", "Giữ kênh" cạnh câu đề xuất | Bỏ nhãn, quyết định nằm ở đầu câu: "Giữ kênh, khuyến khích khách thanh toán trước" |
+| Lý do | Một đoạn văn gộp nhiều đối tác | Một dòng: "10/32 đơn thu COD, 2 đơn quá hạn 1,161,970 VND" |
+| VPBank | Đoạn "Phương án VPBank" kèm câu ghi chú giả định | Một dòng "Tham khảo thêm", bấm "Xem chi tiết" mở bảng so với phương thức đang dùng (phí, tiền về) |
+| Phí VPBank | "là giả định" | "Chưa có biểu phí", "Chưa có số liệu", ghi nguồn và ngày |
+
+**Bố cục trang, làm lại cùng ngày** (tham khảo Shopify Analytics, Stripe, HubSpot):
+
+| Chỗ | Trước | Sau |
+|---|---|---|
+| Phần trên | 4 ô số và bảng 6 cột | 4 biểu đồ: Doanh thu theo kênh (tròn), Đơn hàng theo trạng thái (tròn), Phí theo kênh (thanh), Tiền quá hạn chưa về theo bên phải trả, chia đến 60 và trên 60 ngày (thanh). Di chuột để xem số chi tiết |
+| Đề xuất theo kênh | Thẻ mở sẵn hết | Danh sách, mỗi kênh một dòng: số đơn, câu đề xuất, đánh giá. Bấm vào mới mở Vấn đề, Đề xuất, Tham khảo thêm |
+| "Tiền quá hạn theo bên phải trả" trong từng thẻ | Có | Bỏ, đã có biểu đồ |
+
+- Câu đề xuất tính từ các đơn còn mở của kênh. Đề xuất "Đổi" hoặc "Bỏ kênh" vẫn lấy nguyên câu từ backend.
+- TikTok Shop, Shopee không có dòng tham khảo vì sàn tự thanh toán.
+- Backend vẫn trả lời câu cũ và loại ADD, cần sửa cho khớp.
+
 ## Chưa làm
 
 - Màn chi tiết cho đơn khách còn nợ (ghi nhận khoản nợ theo thỏa thuận, hạn trả, nhắc khách): cần mở thêm 1 mã đơn ngoài 5 mã của đề.
