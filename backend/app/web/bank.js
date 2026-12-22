@@ -22,7 +22,8 @@
     const x = lead(r)?.reasons[0]; if (!x) return "Chưa thấy vấn đề mà dịch vụ thu tiền giải quyết được";
     return `${x.orders} ${x.text}${x.days_overdue ? `, trễ lâu nhất ${x.days_overdue} ngày` : ""}`;
   };
-  const stuck = o => (o && o.reasons.length ? (o.stuck_vnd ? `Khoảng ${f(o.stuck_vnd)}` : "Dưới 50,000") : "");
+  const about = n => (n ? `Khoảng ${f(n)}` : "Dưới 100,000"), stuck = o => about(o.reasons[0].amount_vnd); // số tiền của đúng vấn đề đang nêu
+  const total = r => (r.offers.some(o => o.reasons.length) ? about(r.offers.reduce((t, o) => t + o.stuck_vnd, 0)) : "0");
 
   async function load() {
     if (busy) return; busy = true; stale = false; error = "";
@@ -30,7 +31,7 @@
     try {
       const [a, b] = await Promise.all([L.api(bridge.get(RM, "/rm/portfolio")), id ? L.api(bridge.get(RM, `/rm/merchants/${encodeURIComponent(id)}`)).catch(e => ({ error: e.message })) : null]);
       list = a; one = id ? { [id]: b } : {};
-    } catch (e) { error = e.message; }
+    } catch (e) { error = e.message.replace(", chưa lưu được", ""); }
     busy = false; if (S.role === "rm" && !drag) render(true); // đang kéo thẻ thì chờ thả xong mới vẽ lại
   }
   addEventListener("hashchange", () => { if (S.role === "rm") { stale = true; render(true); } });
@@ -57,10 +58,10 @@
         ${tile("all", "", "Doanh thu 30 ngày", vnd(R.last_vnd), `${trend({ change_pct: change })} so với 30 ngày trước`)}
         ${tile("stuck", "refund", "Đang vướng tiền", `${n.stuck} shop`, "Trễ hạn, bị giữ hoặc chưa khớp")}
         ${tile("down", "b", "Doanh thu giảm", `${n.down} shop`, `Giảm từ ${-d.rule.down_pct}% trở lên`)}
-        ${tile("all", "c", "Tiền về ngân hàng khác", pc(d.elsewhere_vnd, d.inflow_vnd), `${f(d.elsewhere_vnd)} VND`)}
+        <div class="tile c"><span>Tiền về ngân hàng khác</span><b class="num">${pc(d.elsewhere_vnd, d.inflow_vnd)}</b><small class="sub">${f(d.elsewhere_vnd)} VND</small></div>
       </div></section>
       <section class="card"><div class="rhd"><h2>Cần liên hệ</h2><a class="link" href="#/viec">Xem cả ${now.length} việc →</a></div>
-        ${now.length ? now.slice(0, 5).map(({ r, o }) => `<a class="row" href="#/khach/${r.merchant_id}">${mark(r)}<span class="t">${esc(r.trade_name)}</span><span class="a num">${stuck(o)}</span><span class="d">${why(r)}</span><span class="e"><span class="chip g">${NAME[o.product]}</span></span></a>`).join("") : '<p class="sub">Không có shop nào cần gọi lúc này.</p>'}</section>
+        ${now.length ? now.slice(0, 5).map(({ r, o }) => `<a class="row" href="#/khach/${r.merchant_id}">${mark(r)}<span class="t">${esc(r.trade_name)}</span><span class="a num">${stuck(o)} VND</span><span class="d">${why(r)}</span><span class="e"><span class="chip g">${NAME[o.product]}</span></span></a>`).join("") : '<p class="sub">Không có shop nào cần gọi lúc này.</p>'}</section>
       <section class="card"><h2>Tiền của shop đang về đâu</h2><p class="sub small">Từ 01/09. Đơn vị: VND</p>
         <ul class="vbs bkf">${Object.entries(d.by_group).map(([k, g]) => `<li><span>${GROUP[k]}</span><i class="trk"><i style="width:${g.total_vnd / max * 100}%"><i style="flex:${g.total_vnd - g.elsewhere_vnd};background:#00a14b"></i><i style="flex:${g.elsewhere_vnd};background:#a9b3bb"></i></i></i><b class="num">${f(g.total_vnd)}</b></li>`).join("")}</ul>
         <p class="vkey bkk"><span class="v1">Về VPBank</span><span class="v2">Về ngân hàng khác</span></p></section>`;
@@ -72,7 +73,7 @@
     return `<article class="work-card" draggable="true" data-job="${r.merchant_id}/${o.product}"><a class="work-open" draggable="false" href="#/khach/${r.merchant_id}">
         ${end ? `<span class="chip ${STAGE[o.stage][1]}">${STAGE[o.stage][0]}</span>` : ""}<h3>${esc(r.trade_name)}</h3>
         <p class="small">${x && !end ? `${x.orders} ${x.text}` : WHAT[o.product]}</p>
-        <div class="work-foot"><div>${x && !end && o.stuck_vnd ? `<span class="work-value num">Khoảng ${f(o.stuck_vnd)}</span>` : ""}<span class="work-meta"><span>${NAME[o.product]}</span><span>${o.updated_at ? `Cập nhật ${day(o.updated_at).slice(0, 5)}` : x?.days_overdue ? `Trễ ${x.days_overdue} ngày` : ""}</span></span></div></div></a>
+        <div class="work-foot"><div>${x && !end ? `<span class="work-value num">${stuck(o)} VND</span>` : ""}<span class="work-meta"><span>${NAME[o.product]}</span><span>${o.updated_at ? `Cập nhật ${day(o.updated_at).slice(0, 5)}` : x?.days_overdue ? `Trễ ${x.days_overdue} ngày` : ""}</span></span></div></div></a>
       ${pick(o, r.merchant_id, "bkp")}</article>`;
   }
   function board() {
@@ -91,8 +92,8 @@
     const step = r => { const o = r.offers.find(o => o.stage !== "NEW"); return o ? chipOf(STAGE[o.stage]) : r.moment === "now" ? "Cần liên hệ" : '<span class="sub">Chưa cần</span>'; };
     const body = !rows.length ? '<div class="empty"><p>Không có shop nào trong mục này.</p></div>'
       : off ? `<p class="note">Chủ shop chưa đồng ý chia sẻ nên không có số liệu.</p><div class="box">${rows.map(r => `<div class="line"><div><b>${esc(r.trade_name)}</b><div class="sub small">${TYPE[r.business_type]} · ${r.merchant_id}</div></div></div>`).join("")}</div>`
-      : `<div class="wrap list"><table class="ordt"><thead><tr><th>Shop</th><th class="num">Doanh thu 30 ngày</th><th class="num">So với 30 ngày trước</th><th>Tình trạng</th><th class="num">Đang vướng</th><th>Tư vấn</th></tr></thead><tbody>
-        ${rows.map(r => `<tr data-bkgo="${r.merchant_id}"><td><a href="#/khach/${r.merchant_id}">${esc(r.trade_name)}</a><div class="sub small">${esc(r.bank_name)}</div></td><td class="num">${f(r.revenue.last_vnd)}<div class="sub small">${r.revenue.last_orders} đơn</div></td><td class="num ${tone(r.revenue)}">${trend(r.revenue)}</td><td><div class="bkc">${states(r)}</div></td><td class="num">${stuck(lead(r)) || "0"}</td><td>${step(r)}</td></tr>`).join("")}</tbody></table></div>
+      : `<div class="wrap list"><table class="ordt"><thead><tr><th>Shop</th><th class="num">Doanh thu 30 ngày</th><th class="num">So với 30 ngày trước</th><th>Tình trạng</th><th class="num">Tiền cần xử lý</th><th>Tư vấn</th></tr></thead><tbody>
+        ${rows.map(r => `<tr data-bkgo="${r.merchant_id}"><td><a href="#/khach/${r.merchant_id}">${esc(r.trade_name)}</a><div class="sub small">${esc(r.bank_name)}</div></td><td class="num">${f(r.revenue.last_vnd)}<div class="sub small">${r.revenue.last_orders} đơn</div></td><td class="num ${tone(r.revenue)}">${trend(r.revenue)}</td><td><div class="bkc">${states(r)}</div></td><td class="num">${total(r)}</td><td>${step(r)}</td></tr>`).join("")}</tbody></table></div>
         <div class="cards">${rows.map(row).join("")}</div>`;
     return `<div class="hi"><h1>Khách hàng</h1><span class="sub small">Đơn vị: VND</span></div>
       <section class="card"><div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-bk="${k}">${t}<em>${list.data.filter(r => inTab(r, k)).length}</em></button>`).join("")}</div>${body}
@@ -103,17 +104,18 @@
   const offer = (o, id, said) => `<div class="line bko"><div><b>${NAME[o.product]}</b><div class="sub small">${WHAT[o.product]}</div>${o.reasons.filter(x => x !== said).map(x => `<p class="small">${x.orders} ${x.text}${x.amount_vnd ? `, khoảng ${f(x.amount_vnd)} VND` : ""}</p>`).join("")}<p class="sub small">${esc(o.condition)}</p></div>${pick(o, id)}</div>`;
   function client(id) {
     const r = one[id], back = `<a class="link" href="#/khach">${ic("back", 18)}Khách hàng</a>`;
+    if (list && !list.data.some(x => x.merchant_id === id)) return `${back}<section class="card"><h2>Không tìm thấy shop này</h2></section>`;
     if (!r) return `${back}<p class="sub">Đang lấy số liệu…</p>`;
     if (r.error) return `${back}<section class="card"><h2>Không xem được shop này</h2><p class="sub">${esc(r.error)}</p></section>`;
     const best = r.offers[0], x = best?.reasons[0], fin = r.financing, tile = (c, h, b, s) => `<div class="tile ${c}"><span>${h}</span><b class="num">${b}</b><small class="sub">${s}</small></div>`;
     const good = r.offers.filter(o => o.reasons.length || o.stage !== "NEW"), rest = r.offers.filter(o => !good.includes(o));
     return `${back}<div class="hi"><div><h1>${esc(r.trade_name)}</h1><p class="sub">${TYPE[r.business_type]} · Nhận tiền ở ${esc(r.bank_name)} · Đến hết ${day(r.cutoff_date)}</p></div><div class="bkc">${states(r)}</div></div>
-      ${x ? `<section class="card bkm"><p class="sub small">Vấn đề chính</p><h2>${why(r)}</h2><p><b>Mở lời:</b> ${x.opener}</p></section>` : `<section class="card"><h2>Chưa có vấn đề cần tư vấn</h2></section>`}
+      ${x ? `<section class="card ${r.status.includes("stuck") ? "bkm" : ""}"><p class="sub small">${r.status.includes("stuck") ? "Vấn đề chính" : "Vấn đề nhỏ, chưa cần gọi"}</p><h2>${why(r)}</h2><p><b>Mở lời:</b> ${x.opener}</p></section>` : `<section class="card"><h2>Chưa có vấn đề cần tư vấn</h2></section>`}
       <section class="card"><div class="tiles money-tiles">
         ${tile("", "Doanh thu 30 ngày", vnd(r.revenue.last_vnd), `${trend(r.revenue)} so với 30 ngày trước`)}
         ${tile("c", "Tiền đã về từ 01/09", vnd(r.inflow_vnd), `Về ${esc(r.bank_name)} · Đang về ${f(r.in_transit_vnd)}`)}
         ${tile("", "Đơn đã khớp", pc(r.matched, r.orders), `${r.matched}/${r.orders} đơn`)}
-        ${tile("b", "Quá hạn", r.overdue_orders ? `Khoảng ${f(r.overdue_vnd)}` : "0", `${r.overdue_orders} đơn`)}</div></section>
+        ${tile("b", "Quá hạn", r.overdue_orders ? about(r.overdue_vnd) : "0", `${r.overdue_orders} đơn · VND`)}</div></section>
       <section class="card"><h2>Dịch vụ nên tư vấn</h2>${good.map(o => offer(o, id, x)).join("") || '<p class="sub">Chưa có dịch vụ nào có lý do rõ.</p>'}
         ${rest.length ? `<details class="bkd"><summary>Chưa nên chào lúc này (${rest.length})</summary>${rest.map(o => offer(o, id)).join("")}</details>` : ""}
         <p class="sub small bkn">Phí và thời gian tiền về của VPBank chưa có nguồn chính thức, cần kiểm tra trước khi tư vấn.</p></section>
@@ -135,12 +137,16 @@
     else if (g && !e.target.closest("a")) location.hash = "#/khach/" + g.dataset.bkgo;
   });
   async function save(id, product, stage) {
-    const o = list?.data.find(r => r.merchant_id === id)?.offers?.find(o => o.product === product);
     try {
       const x = await L.api(bridge.put(RM, `/rm/merchants/${id}/leads/${product}`, { stage }));
-      if (o) Object.assign(o, { stage, updated_at: x.updated_at }); L.toast(`${NAME[product]}: ${STAGE[stage][0].toLowerCase()}.`);
-    } catch (e) { L.toast(e.message); }
-    stale = true; render(true);
+      for (const r of [list?.data.find(r => r.merchant_id === id), one[id]]) { // cập nhật tại chỗ, khỏi tải lại cả danh sách
+        const o = r?.offers?.find(o => o.product === product); if (!o) continue;
+        Object.assign(o, { stage, updated_at: x.updated_at });
+        r.moment = r.offers.some(o => ["CONTACTED", "INTERESTED", "PILOT"].includes(o.stage)) ? "doing" : r.offers.some(o => o.now && o.stage === "NEW") ? "now" : "watch"; // cùng quy tắc với _moment ở backend
+      }
+      L.toast(`${NAME[product]}: ${STAGE[stage][0].toLowerCase()}.`);
+    } catch (e) { stale = true; L.toast(e.message); }
+    render(true);
   }
   document.addEventListener("change", e => { const el = e.target; if (el.dataset?.lead) { el.disabled = true; save(el.dataset.m, el.dataset.lead, el.value); } });
 

@@ -51,7 +51,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "act": {"owner", "accountant", "approver2", "agent"},  # guard chi tiết nằm ở state machine
     "run_ai": {"owner", "accountant", "approver2"},
     "consent": {"owner", "accountant", "approver2"},
-    "channels": {"owner", "accountant", "rm"},
+    "channels": {"owner", "accountant"},
     "view_settings": {"owner", "accountant"},
     "edit_settings": {"owner"},  # hạn mức duyệt, nhân viên, nguồn dữ liệu, xác nhận và hủy mức phí
     "operate": {"owner", "accountant"},  # nhập mức phí, thêm kênh, đối soát lại

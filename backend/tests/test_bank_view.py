@@ -66,6 +66,14 @@ def test_lead_moves_the_shop_and_the_owner_sees_it(client, shared):
     assert log[0]["event_type"] == "BANK_LEAD_MOVED" and log[0]["actor"] == "u-rm"
 
 
+def test_bank_staff_never_get_fee_rates(client, shared):
+    _, rm = shared
+    h = rm | {"X-Merchant-Id": "MCH-018"}
+    for r in (client.get(f"{API}/overview", headers=h), client.post(f"{API}/reconcile/merchant", json={}, headers=h)):
+        assert r.status_code == 200 and "fee" not in r.text and "recommendation" not in r.json()
+    assert client.post(f"{API}/channels/recommend", json={}, headers=h).status_code == 403
+
+
 def test_revenue_skips_cancelled_orders_and_compares_equal_periods():
     f = lambda day, v, st="DELIVERED": dict(order_time=f"{day}T09:00:00+07:00", gmv_vnd=v, order_status=st)
     end = cal.CUTOFF_DATE

@@ -37,8 +37,12 @@ REASONS = {
 NOW_VND, NOW_RATIO = 1_000_000, 0.05
 RECENT_DAYS = 30
 DOWN_PCT = -30  # doanh thu giảm từ 30% so với 30 ngày liền trước thì báo cho cán bộ (giả định [A]; shop ít đơn nên số này dao động mạnh)
-ROUND_VND = 100_000  # nhóm có khi chỉ một đơn: làm tròn để cán bộ không đọc ra số tiền của đúng đơn đó
+ROUND_VND = 100_000  # nhóm có khi chỉ một đơn: làm tròn xuống để cán bộ không đọc ra số tiền của đúng đơn đó, và số hiện ra không vượt ngưỡng khi số thật chưa tới
 DOING = ("CONTACTED", "INTERESTED", "PILOT")
+
+
+def _about(vnd: int) -> int:
+    return vnd // ROUND_VND * ROUND_VND
 
 
 def _inflow(scope: db.MerchantScope, method_of: dict[str, str]) -> dict[str, int]:
@@ -70,7 +74,7 @@ def _status(offers: list[dict], revenue: dict) -> list[str]:
 
 def _reason(code: str, fs: list[dict]) -> dict:
     exact = sum(abs(f["open_exposure_vnd"]) for f in fs)
-    return dict(code=code, text=REASONS[code][0], opener=REASONS[code][1], orders=len(fs), amount_vnd=round(exact / ROUND_VND) * ROUND_VND,
+    return dict(code=code, text=REASONS[code][0], opener=REASONS[code][1], orders=len(fs), amount_vnd=_about(exact),
                 days_overdue=max((f["days_overdue"] or 0) for f in fs), _exact=exact)
 
 
@@ -94,7 +98,7 @@ def _offers(findings: list[dict], inflow: dict[str, int], bank_name: str) -> lis
                 by_code[f["root_cause_code"]].append(f)
         reasons = sorted((_reason(c, x) for c, x in by_code.items()), key=lambda r: (-r["_exact"], r["code"]))
         stuck = sum(r.pop("_exact") for r in reasons)
-        out.append(dict(product=product, reasons=reasons, stuck_vnd=round(stuck / ROUND_VND) * ROUND_VND,
+        out.append(dict(product=product, reasons=reasons, stuck_vnd=_about(stuck),
                         now=stuck >= NOW_VND or 0 < sum(inflow.values()) * NOW_RATIO <= stuck,
                         received_vnd=sum(f["received_vnd"] for f in fs), orders=len(fs),
                         providers=sorted({PROVIDER_NAMES.get(f["provider"], f["provider"]) for f in fs}),
@@ -121,7 +125,7 @@ class BankView:
         revenue = _revenue(fs)
         return dict(revenue=revenue, status=_status(offers, revenue), bank_name=m["bank_name"], at_vpbank=m["bank_name"] == BANK, inflow=inflow, inflow_vnd=total,
                     elsewhere_vnd=0 if m["bank_name"] == BANK else total, orders=o["orders"], matched=o["matched"],
-                    match_rate=o["match_rate"], in_transit_vnd=o["in_transit_vnd"], overdue_vnd=round(o["overdue_vnd"] / ROUND_VND) * ROUND_VND,
+                    match_rate=o["match_rate"], in_transit_vnd=o["in_transit_vnd"], overdue_vnd=_about(o["overdue_vnd"]),
                     overdue_orders=o["overdue_orders"], moment=_moment(offers), offers=offers)
 
     def portfolio(self) -> dict:

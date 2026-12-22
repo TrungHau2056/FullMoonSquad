@@ -131,6 +131,7 @@
   const actor = (shop,id) => {
     const user = bridge.actors?.[id];
     if (user?.merchant_id===shop) return {name:user.name,title:user.role_label};
+    if (id === "u-rm") return WHO.rm;
     return /-appr2$/.test(id) ? MGR : /^agent:/.test(id) ? AI : BOT;
   };
   function logRows(shop, events) {

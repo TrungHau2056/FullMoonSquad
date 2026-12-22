@@ -17,6 +17,7 @@ from datetime import date, timedelta
 from .. import config, db
 from .. import events as ev
 from .. import repository as repo
+from ..approvals.consent import SAMPLE_SHOPS
 from ..approvals.fsm import Actor, DomainError
 from ..approvals.service import now
 from ..rules import calendar as cal
@@ -311,6 +312,8 @@ class FeeService:
             removed = self.approvals.reset_demo(merchant_id, actor)
             had_runs = repo.latest_run_id(self.conn, merchant_id) is not None
             repo.clear_shop(self.conn, merchant_id)
+            # shop mẫu không có tài khoản để tự đặt lại tiến độ tư vấn
+            self.conn.execute(f"DELETE FROM bank_leads WHERE merchant_id IN ({', '.join('?' * len(SAMPLE_SHOPS))})", tuple(SAMPLE_SHOPS))
             if had_runs:
                 self._rebuild(merchant_id)
                 self._mirror(merchant_id)
