@@ -65,6 +65,10 @@ IDEMPOTENCY_KEY = dict(
     description="Mã do client tự đặt, 8–128 ký tự, mỗi thao tác một mã mới (ví dụ `duyet-don-47-lan-1`). "
                 "Gửi lại cùng mã và cùng nội dung thì nhận lại kết quả cũ, không làm hai lần.")
 
+REPLAYED = {"Idempotent-Replayed": dict(
+    schema=dict(type="string", enum=["true"]),
+    description="Chỉ có khi server trả lại kết quả cũ của cùng `Idempotency-Key`, không làm lại thao tác.")}
+
 
 def add_problem_schema(app: FastAPI) -> None:
     """Đưa schema Problem vào tài liệu. Khai qua `model=` thì FastAPI ghi thêm `application/json`, sai với response thật."""
@@ -73,6 +77,12 @@ def add_problem_schema(app: FastAPI) -> None:
     def openapi() -> dict:
         spec = build()
         spec.setdefault("components", {}).setdefault("schemas", {})["Problem"] = Problem.model_json_schema()
+        for path in spec["paths"].values():
+            for op in path.values():
+                if any(x.get("name") == IDEMPOTENCY_KEY["name"] for x in op.get("parameters", [])):
+                    for code, res in op["responses"].items():
+                        if code.startswith("2"):
+                            res["headers"] = REPLAYED
         return spec
     app.openapi = openapi
 

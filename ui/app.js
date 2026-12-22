@@ -822,6 +822,8 @@ const sheet = $("#sheet");
 function ask(title, body, label, done) {
   sheet.classList.remove("wide"); sheet.innerHTML = `<header><h2>${title}</h2><button class="link" data-x>Đóng</button></header><form class="body" novalidate>${body}<p class="err" role="alert" hidden></p><button class="btn p">${label}</button></form>`;
   $("[data-x]", sheet).onclick = () => sheet.close();
+  const ok = $("input[type=checkbox][name=c]", sheet); // chưa xác nhận người nhận thì nút mờ, kèm câu nhắc
+  if (ok) { const btn = $("form > .btn", sheet), hint = document.createElement("p"); hint.className = "sub small"; hint.textContent = "Đánh dấu ô kiểm tra người nhận để bấm nút."; btn.before(hint); const sync = () => { btn.disabled = !ok.checked; hint.hidden = ok.checked; }; ok.onchange = sync; sync(); }
   const fill = $("[data-fill]", sheet); if (fill) fill.onclick = () => { $("[name=r]", sheet).value = fill.dataset.fill; };
   $("form", sheet).onsubmit = e => { e.preventDefault(); const bad = done(new FormData(e.target)); if (bad) { const p = $(".err", sheet); p.textContent = bad; p.hidden = false; } else { sheet.close(); render(true); } };
   sheet.showModal();

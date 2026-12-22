@@ -133,7 +133,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `POST /imports` | `view_orders` | `{merchant_id?}` | `{merchant_id, source, tables{bảng: số dòng}, missing_sources[], duplicates_removed, issues[]}`. Prototype nạp dữ liệu từ `DATA_DIR` lúc khởi động (che PII, bỏ dòng trùng); endpoint này báo cáo bộ nguồn của merchant. Nhập file: mục 5.1. |
-| `POST /reconcile/merchant` | `view_aggregate` | `{merchant_id?, cut_off?}` (`cutoff` cũng nhận) | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, currency, queue[], status_counts{MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING}, view:"full", pending_actions}`; approver2: `queue`, `summary`, `status_counts` chỉ tính các ca được giao, không có `channels`, `recommendation`, `view:"second_approval"`; RM: chỉ số tổng hợp, `queue:null`, `view:"aggregate"`. `cut_off` khác 02/12/2026 thì tính lại chỉ để xem (`what_if: true`), không ghi gì. |
+| `POST /reconcile/merchant` | `view_aggregate` | `{merchant_id?, cut_off?}` (`cutoff` cũng nhận) | owner/kế toán: `{merchant, summary, channels, recommendation, batch_checks, cutoff_date, rule_version, currency, queue[], status_counts{MATCHED, WAIT, OPEN, NEEDS_REVIEW, DATA_MISSING}, view:"full", pending_actions}`; approver2: `queue`, `summary`, `status_counts` chỉ tính các ca được giao, không có `channels`, `recommendation`, `view:"second_approval"`; RM: chỉ số tổng hợp, `queue:null`, `view:"aggregate"`. `cut_off` khác 02/12/2026 thì tính lại chỉ để xem (`what_if: true`), không ghi gì. Endpoint này chỉ đọc, không đổi dữ liệu; dùng `POST` để nhận tham số trong body. Muốn đối soát lại và ghi kết quả thì gọi `POST /runs`. |
 | `POST /reconcile/order` | `view_orders` | `{order_id, merchant_id?}` | `{finding (mục 3), actions[], records{…bản ghi nguồn, cột người mua đã che, tài khoản đối ứng chỉ hiện 4 số cuối}, ai_runs[], audit[]}` |
 
 ### 2.3 Xem ca, lập đề xuất (sơ đồ 3)
@@ -188,6 +188,8 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | `GET /questions` | `view_orders` | – | `{usage: {limit, used, remaining, resets_at}, reads[{key, label, includes}]}`: lượt hỏi còn lại và nhóm dữ liệu chatbot được đọc |
 | `POST /findings/{id}/questions` | `run_ai` | `{question (2–500 ký tự), conversation_id?}` | Hỏi về một đơn: `{turn_id, conversation_id, status, answer, order_ids[], looked_up[], model, duration_ms, usage}` |
 | `POST /questions` | `run_ai` | như trên | Hỏi về cả shop, output như trên |
+
+Hai endpoint hỏi đáp tách theo phạm vi: `/findings/{id}/questions` hỏi về đúng một đơn (ngữ cảnh là đơn đó), `/questions` hỏi về cả shop.
 
 Hỏi đáp chỉ đọc: không lập đề xuất, không đổi trạng thái. Model chọn hàm tra cứu, backend trả số đã tính; câu trả lời được đối chiếu lại với các số đó. `status`: `ANSWERED` (qua kiểm tra) hoặc `SYSTEM_ONLY` (câu của model sai số liệu nên bị ẩn, `answer` là số của hệ thống). Gửi `Accept: text/event-stream` để nhận câu trả lời dần (SSE): `status` `{label}` là việc đang làm; `text` `{text}` là toàn bộ chữ được hiện tới lúc này, chỉ gồm các câu đã qua kiểm tra, chuỗi rỗng nghĩa là bỏ phần đã hiện; cuối cùng là `done` (giống output JSON) hoặc `error` `{status, code, detail}`. Lỗi trước khi bắt đầu (401, 403, 429…) vẫn là mã HTTP. Nhóm dữ liệu được đọc đặt bằng biến `CHAT_DATA`, hạn mức bằng `CHAT_DAILY_LIMIT`.
 
