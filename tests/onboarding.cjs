@@ -33,14 +33,6 @@ async function check(browser, width, contact) {
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   };
 
-  // The app opens on the overview without registering, and records no profile.
-  await page.goto(url.href);
-  await page.waitForSelector(".balance");
-  assert.equal(await page.locator("#profile-form").count(), 0);
-  assert.equal(await page.textContent("#head .shop b"), "Organic Góc Bếp");
-  assert.equal(await page.evaluate(k => sessionStorage.getItem(k), key), null);
-  await page.goto("about:blank");
-  requests.length = 0;
   await page.goto(url + "#/bat-dau");
   await page.waitForSelector("#profile-form");
   assert.equal(await page.locator('[name="role"]').count(), 0); // whoever registers is the owner
@@ -89,7 +81,6 @@ async function check(browser, width, contact) {
     const profile = JSON.parse(sessionStorage.getItem(k));
     delete profile.email; delete profile.phone;
     sessionStorage.setItem(k, JSON.stringify(profile));
-    history.replaceState(null, "", "#/bat-dau");
   }, key);
   await page.reload();
   await page.waitForSelector("#profile-form");
@@ -136,7 +127,8 @@ async function check(browser, width, contact) {
   await page.click("#submit");
   await ready();
   await click("reset");
-  await page.waitForFunction(() => S.profile && S.profile.guest && document.querySelector(".balance"));
+  await page.waitForSelector("#profile-form");
+  assert.equal(await page.inputValue("#companyName"), "");
   assert.equal(await page.evaluate(k => sessionStorage.getItem(k), key), null);
   assert.deepEqual(errors, []);
   await page.close();
