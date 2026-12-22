@@ -72,8 +72,12 @@ class ApprovalService:
             raise DomainError("not_found", f"Không có hành động {action_id} trong merchant của phiên.", 404)
         return a
 
-    def view(self, a: dict, actor: Actor) -> dict:
-        return a | dict(allowed_decisions=fsm.allowed_decisions(a, actor, self._accountant_available(a)),
+    def order(self, merchant_id: str) -> str:
+        return repo.approval_order(self.conn, merchant_id)
+
+    def view(self, a: dict, actor: Actor, order: str | None = None) -> dict:
+        """order: thứ tự duyệt của shop. Dựng cả danh sách thì đọc một lần rồi truyền vào."""
+        return a | dict(allowed_decisions=fsm.allowed_decisions(a, actor, self._accountant_available(a), order or self.order(a["merchant_id"])),
                         allowed_outcomes=fsm.allowed_outcomes(a, actor))
 
     def _finding(self, merchant_id: str, finding_id: str) -> dict:
@@ -270,7 +274,7 @@ class ApprovalService:
         with db.transaction(self.conn):
             a = self.get(merchant_id, action_id)
             try:
-                lv = fsm.guard_decision(a, actor, decision, self._accountant_available(a))
+                lv = fsm.guard_decision(a, actor, decision, self._accountant_available(a), self.order(merchant_id))
             except DomainError as e:
                 denied = e
             else:
@@ -410,7 +414,7 @@ class ApprovalService:
             a["replies"].append(_stamp(actor, note) | dict(reply=reply or "pending"))
             self._save(a, actor.user_id, before, "partner_reply")
             self.track(a, actor.user_id)
-        else:  # write_off: lập hành động xóa nợ cho phần chưa thu, kế toán rồi chủ shop duyệt
+        else:  # write_off: lập hành động xóa nợ cho phần chưa thu, cần hai người duyệt
             if not note.strip():
                 raise DomainError("reason_required", "Đề xuất xóa nợ phải có lý do.", 422)
             remaining = a["amount_vnd"] - a["recovered_vnd"]

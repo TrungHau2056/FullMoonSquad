@@ -326,6 +326,7 @@ class ApprovalSettingIn(BaseModel):
     model_config = _example(single_approver_limit_vnd=300000)
     single_approver_limit_vnd: int = Field(ge=1, le=config.TWO_APPROVER_THRESHOLD_VND)
     second_approver_invite_id: str | None = Field(default=None, max_length=20)
+    approval_order: Literal["any", "accountant_first"] | None = Field(default=None, description="Ai duyệt trước. Bỏ trống thì giữ nguyên")
 
 
 class ChannelIn(BaseModel):
@@ -717,7 +718,8 @@ async def list_actions(request: Request, status: str | None = Query(default=None
                        xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_actions", x_merchant=xm)
     scope = _approver2_scope(C().conn, p)
-    acts = [C().approvals.view(a, p.actor) for a in repo.actions(C().conn, p.merchant_id)
+    order = C().approvals.order(p.merchant_id)
+    acts = [C().approvals.view(a, p.actor, order) for a in repo.actions(C().conn, p.merchant_id)
             if (scope is None or a["order_id"] in scope) and (not status or a["status"] == status)]
     return paginate(acts, lambda a: (PRIORITY_ORDER.get(a["priority"] or "", 9), a["action_id"]), limit, cursor)
 
@@ -940,11 +942,12 @@ async def get_settings(request: Request, authorization=Depends(bearer), xm=Depen
     return C().settings.view(p.merchant_id)
 
 
-@r.put("/settings/approval", **doc(SETTINGS, "Đổi hạn mức một người duyệt"))
+@r.put("/settings/approval", **doc(SETTINGS, "Đổi quy tắc duyệt"))
 async def put_approval(body: ApprovalSettingIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
-    """Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ duyệt giữ số người duyệt lúc lập."""
+    """Hạn mức áp dụng cho đề xuất lập sau đó; đề xuất đang chờ duyệt giữ số người duyệt lúc lập. Thứ tự duyệt áp dụng ngay."""
     p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
-    return C().settings.set_approval(p.merchant_id, p.actor, body.single_approver_limit_vnd, body.second_approver_invite_id)
+    return C().settings.set_approval(p.merchant_id, p.actor, body.single_approver_limit_vnd, body.second_approver_invite_id,
+                                     body.approval_order)
 
 
 @r.put("/settings/sources", **doc(SETTINGS, "Lưu cách lấy dữ liệu của từng nguồn"))

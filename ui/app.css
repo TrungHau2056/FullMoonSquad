@@ -539,3 +539,4 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 
 table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a tile */
 .login .tabs{margin-bottom:18px}
+.ordp,.sheet label.ordp{display:flex;align-items:center;justify-content:flex-start;gap:12px;cursor:pointer} .ordp input{flex:none;width:18px;height:18px;accent-color:var(--green-d)}

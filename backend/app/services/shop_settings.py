@@ -10,6 +10,7 @@ import uuid
 from .. import config, db
 from .. import events as ev
 from .. import repository as repo
+from ..approvals import fsm
 from ..approvals.fsm import Actor, DomainError
 from ..approvals.service import now
 from ..ingest.pii import EMAIL_RE, PHONE_RE, token_for
@@ -38,18 +39,20 @@ class ShopSettings:
 
     # ------------------------------------------------------------ duyệt
     def approval(self, merchant_id: str) -> dict:
-        return dict(single_approver_limit_vnd=config.TWO_APPROVER_THRESHOLD_VND, second_approver_invite_id=None, updated_by=None,
-                    updated_at=None) | repo.shop_row(self.conn, "approval_settings", merchant_id)
+        return dict(single_approver_limit_vnd=config.TWO_APPROVER_THRESHOLD_VND, second_approver_invite_id=None,
+                    approval_order=fsm.ANY, updated_by=None, updated_at=None) | repo.shop_row(self.conn, "approval_settings", merchant_id)
 
-    def set_approval(self, merchant_id: str, actor: Actor, limit: int, second: str | None) -> dict:
+    def set_approval(self, merchant_id: str, actor: Actor, limit: int, second: str | None, order: str | None = None) -> dict:
+        """order bỏ trống thì giữ thứ tự duyệt đang dùng."""
         with db.transaction(self.conn):
             old = self.approval(merchant_id)
             invite = next((x for x in repo.shop_rows(self.conn, "staff_invitations", merchant_id) if x["invitation_id"] == second), None)
             if second and (not invite or invite["role"] != "approver2"):
                 raise DomainError("second_approver_invalid", "Chỉ chỉ định được người đã mời với vai trò người duyệt thay.", 422)
             new = dict(merchant_id=merchant_id, single_approver_limit_vnd=limit, second_approver_invite_id=second,
+                       approval_order=order or old["approval_order"],
                        updated_by=actor.user_id, updated_at=now())
-            changed = {k: dict(before=old[k], after=new[k]) for k in ("single_approver_limit_vnd", "second_approver_invite_id")
+            changed = {k: dict(before=old[k], after=new[k]) for k in ("single_approver_limit_vnd", "second_approver_invite_id", "approval_order")
                        if old[k] != new[k]}
             if not changed:
                 return old

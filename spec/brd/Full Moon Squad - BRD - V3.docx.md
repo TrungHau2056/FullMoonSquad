@@ -179,7 +179,7 @@ With payouts from marketplaces and COD carriers, small and medium multi-channel 
 * **AC-07.5** Given all approvals are in, then the app checks the case again. If the money has arrived, the action is CANCELLED and not APPROVED.  
 * **AC-07.6** Given any decision, then the history shows who decided, when, why and with which source records.  
 * **AC-07.7** Given a user of one merchant, then no data of another merchant is shown. Buyer names, phone numbers and addresses are masked in prompts, logs and the video.  
-* **AC-07.8** Given an action that needs two approvals, then the accountant approves first and the owner second. Given a shop with no accountant, then the owner approves first and the second approval must come from a person the owner has named.
+* **AC-07.8** Given an action that needs two approvals, then the owner and one other person (the accountant or a person the owner has named) both approve, in either order. Given a shop that chose "accountant always approves first" at set-up, then the accountant approves first and the owner second.
 
 8. US-08 Payment linked to the wrong order  
 * **AC-08.1** Given the order ID in the sales system and the provider reference point to different orders of the same merchant, then both orders are shown side by side with the provider evidence.  
@@ -241,7 +241,7 @@ The platform forecasts net COD per waybill, due on the delivery date plus the ca
 **Where people decide** 
 
 * **Execution:** the agent sends proposals; the accountant executes claims, refunds, entries and write-offs after a fresh re-check.  
-* **Named approvals:** the accountant approves first; items above VND 1,000,000 or that change the books, including write-offs and period entries, then need the owner as second named approver. If the shop has no accountant, the owner approves first and a second person named by the owner gives the second approval.  
+* **Named approvals:** the shop chooses the order at set-up. By default the accountant or the owner may approve first; items above VND 1,000,000 or that change the books, including write-offs and period entries, need the owner and a second, different named approver. A shop may choose "accountant always approves first" instead. If the shop has no accountant, a person named by the owner gives the second approval.  
 * **Audit trail:** append-only: findings, source records, decisions, approvers, actual amounts, and rule and prompt versions.  
 * **Consent:** per source at onboarding, can be withdrawn or expire; recorded again before verified revenue goes to VPBank. Without it the RM sees totals only.  
 * **Data protection:** buyer data masked on ingestion, in logs and in claims, which show only the fields needed as proof; each merchant’s data kept separate.
