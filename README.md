@@ -48,6 +48,8 @@ Luồng chạy trên **mọi đơn** của 40 merchant (2.400 đơn), theo bốn
 
 Kiến trúc: [architecture.md](docs/tech/backend/architecture.md) và [kien-truc.html](docs/tech/backend/kien-truc.html). Cấu trúc bảng: [schema.md](docs/data/schema.md).
 
+Roadmap sau MVP: [Roadmap.md](docs/product/Roadmap.md).
+
 ## 3. Cài đặt và chạy
 
 Cần Python 3.11 trở lên (đã chạy thử trên 3.13) và PowerShell. Chạy từ thư mục gốc.
