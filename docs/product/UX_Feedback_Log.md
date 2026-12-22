@@ -1,6 +1,6 @@
 # UX Feedback Log
 
-Cập nhật: 19/12/2026. Người tổng hợp: Quỳnh (Product & Tech).
+Cập nhật: 22/12/2026. Người tổng hợp: Quỳnh (Product & Tech).
 Bản demo: https://full-moon-squad-ui.vercel.app (nhánh `feat/ui-demo`).
 Chi tiết từng chỗ đã sửa (trước, sau): [Sua_UI_sau_phong_van_18-12.md](Sua_UI_sau_phong_van_18-12.md).
 
@@ -11,6 +11,7 @@ Chi tiết từng chỗ đã sửa (trước, sau): [Sua_UI_sau_phong_van_18-12.
 | M1 | Phỏng vấn 1 merchant: doanh nghiệp có kế toán lập lệnh và chủ duyệt cuối | 18/12 | Cho dùng thử link demo, người phỏng vấn ghi lại thao tác và câu hỏi. Mới làm phần A (người dùng) và B (ấn tượng đầu); phần C (tự làm nhiệm vụ), D (chấm điểm), E (có muốn dùng không) chưa làm |
 | FB | Nút "Góp ý" trên demo | 18/12, 20:33 đến 22:54 | 10 góp ý từ người dùng thử và team, tự ghi kèm màn hình, shop, vai trò, mã đơn |
 | AU | Tự audit theo vai chủ shop bán đa kênh (Denim Dust Studio) | 19/12 | Đi lại onboarding, Cài đặt, Tổng quan; hỏi "vì sao" ở mỗi chỗ |
+| NG | Ngọ góp ý qua tin nhắn | nhận 22/12 | Xem demo, góp ý về luồng các mục, đăng ký và phân quyền |
 
 Mức độ: **P0** người dùng không hiểu hoặc không làm tiếp được; **P1** hiểu sai hoặc phải hỏi lại; **P2** muốn có thêm.
 
@@ -51,15 +52,21 @@ Mức độ: **P0** người dùng không hiểu hoặc không làm tiếp đư�
 | UX-31 | AU | Kết nối dữ liệu | File tải lên không tự cập nhật, BPMN cần đối soát hằng ngày | P1 | Ghi chú tải file mới tại Cài đặt; checklist "Kết nối đủ nguồn dữ liệu" | Đã sửa |
 | UX-32 | AU | Cài đặt | Không có chỗ xem biểu phí mà app dùng để tính số tiền dự kiến | P1 | Cài đặt › Biểu phí đối tác, nút "Xác nhận biểu phí" | Đã sửa |
 | UX-33 | AU | Toàn app | Thiếu đăng nhập, đăng xuất, tài khoản; giao diện dải màu trông như AI làm | P1 | Thêm đăng nhập, menu avatar, Cài đặt kiểu Sapo, Shopify; giao diện phẳng | Đã sửa |
+| UX-34 | NG | Đơn hàng, Việc cần làm | Hai mục chồng nhau | P1 | Duyệt chuyển hết sang Đơn hàng, tab "Chờ duyệt". Việc cần làm chỉ còn việc đã duyệt và theo dõi đối tác (hãng vận chuyển, sàn), việc trễ hạn lên đầu | Đã sửa |
+| UX-35 | NG | Kênh bán | Chưa làm rõ công dụng chính | P1 | Đầu trang là các kênh xếp theo doanh thu, kèm tỷ trọng | Đã sửa |
+| UX-36 | NG | Dòng tiền (mới) | Merchant quan tâm quản lý dòng tiền, nên có mục riêng | P1 | Thêm mục Dòng tiền: đã về, đang về, quá hạn, phải hoàn khách, ai đang giữ tiền. Chưa có so sánh theo tháng | Đã sửa |
+| UX-37 | NG | Đăng ký | Merchant có thể chưa có email; phải đăng ký lại nhiều lần | P1 | Đăng ký bằng số điện thoại, không hỏi email; chuyển qua lại Đăng ký, Đăng nhập. Chưa có mã xác thực thật | Đã sửa |
+| UX-38 | NG | Đăng ký, Nhân viên | Chọn vai trò lúc đăng ký gây rối, chủ shop nên phân quyền | P1 | Người đăng ký là chủ shop. Kế toán đăng nhập bằng số điện thoại hoặc email được mời | Đã sửa |
+| UX-39 | NG | Đăng ký | Shop chưa đăng ký kinh doanh: cần yêu cầu giấy tờ gì | P2 | Chưa làm, cần chốt yêu cầu pháp lý | Mở, cần team chốt |
 
 ## Tổng hợp
 
 | Trạng thái | Số góp ý |
 |---|---|
-| Đã sửa | 21 (gồm UX-17, còn cần người rành kế toán xem) |
+| Đã sửa | 26 (gồm UX-17, còn cần người rành kế toán xem) |
 | Một phần | 4 (UX-16, 18, 21, 23) |
 | Mở | 5 (UX-19, 20, 22, 25, 28) |
-| Mở, cần team chốt | 1 (UX-26) |
+| Mở, cần team chốt | 2 (UX-26, 39) |
 | Chuyển team | 2 (UX-24, 27) |
 
 ## Đề xuất ưu tiên trước khi nộp (23/12)

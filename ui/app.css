@@ -508,3 +508,22 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 .hrec p{margin:0} .hrec .chip{margin-right:4px}
 .hft{display:flex;flex-direction:column;gap:6px;margin-top:auto} .hft summary{cursor:pointer;font-size:13.5px;color:var(--sub)} .hft .link{align-self:flex-start}
 .rcl{margin:0 0 10px;color:var(--sub);line-height:1.6} .rcl b{color:var(--ink);font-weight:600} .rcl code{font-size:11.5px;background:#eef1f3;border-radius:4px;padding:1px 5px;color:var(--sub);margin-left:2px}
+
+/* overview: task progress */
+.prog .pg1{--k:#00a14b} .prog .pg2{--k:#4a9fd8} .prog .pg3{--k:#e0892b} .prog .pg4{--k:#8a939c}
+.pgt{margin:2px 0 10px;color:var(--sub)} .pgt b{font-size:24px;color:var(--ink)}
+.pgb{display:flex;gap:2px;height:10px;border-radius:5px;overflow:hidden;background:var(--line)} .pgb i{background:var(--k)}
+.pgs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}
+.pgs button{display:grid;gap:2px;text-align:left;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff} .pgs button:hover{border-color:var(--green-d)}
+.pgs span{display:flex;align-items:center;gap:7px;font-size:14px;color:var(--sub)} .pgs span:before{content:"";width:8px;height:8px;border-radius:50%;background:var(--k);flex:none} .pgs b{font-size:20px}
+.pgf{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+@media (max-width:720px){.pgs{grid-template-columns:1fr 1fr}}
+
+/* channels ranked by revenue: share bar and total row */
+.dash .ch4 .cgh,.dash .ch4 .cgr{grid-template-columns:130px minmax(0,1.3fr) minmax(0,1.7fr) minmax(0,1.1fr)}
+.shr{display:block;height:6px;margin:6px 0 4px;border-radius:3px;background:var(--line);overflow:hidden} .shr i{display:block;height:100%;background:var(--green-d)}
+.dash .ch4 .cgc.cv{flex-wrap:wrap;gap:0 6px} .dash .ch4 .shr{flex:none;width:100%;order:3}
+table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a tile */
+.login .tabs{margin-bottom:18px}
+.cgr.tot{border-top:1px solid var(--line);border-radius:0;background:none}
+@media (max-width:860px){.dash .ch4 .cgh,.dash .ch4 .cgr{grid-template-columns:minmax(0,1fr)} .shr{width:100%}}
