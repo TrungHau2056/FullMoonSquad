@@ -134,22 +134,29 @@ def advisor(p: dict) -> dict:
     oid, fid = r["order_id"], r["finding_id"]
     nb = r.get("net_breakdown") or {}
     exp, grace = r.get("expected_payout_date"), r.get("grace_end_date")
-    kind = "claim_draft" if a.get("action_type") in ("CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST") else "owner_explanation"
+    kind = "claim_draft" if a.get("recipient") and a.get("action_type") in ("CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST") \
+        else "owner_explanation"
     appr = a.get("required_approvals", 1)
     appr_txt = "1 người duyệt có tên" if appr == 1 else "2 người duyệt có tên khác nhau"
     refs = [x for x in r["evidence_refs"] if not x.startswith("TCK-")][:6]
+    partner = (a.get("recipient") or r["provider"] or "").split(" (")[0]
+    public = [x for x in refs if x.startswith(("ORD-", "TXN-", "STL-", "CTR-"))]
     amounts: list[int] = []
     dates = [d for d in (exp, grace) if d]
 
     if code == "COD_NOT_REMITTED":
         cod, fee, net = (shp or {}).get("cod_amount_vnd", nb.get("customer_paid")), nb.get("processing_fee"), r["open_exposure_vnd"]
         amounts = [net, cod, fee]
+        day = ((shp or {}).get("delivered_at") or "")[:10]
+        track = f", vận đơn {shp['tracking_no']}" if (shp or {}).get("tracking_no") else ""
+        sent = f", đã giao ngày {_d(day)}" if day else ""
         if kind == "claim_draft":
-            text = (f"Kính gửi {r['provider']},\n\nĐề nghị đối chiếu và chuyển tiền COD cho vận đơn "
-                    f"{(shp or {}).get('shipment_id', '')} (đơn {oid}). Số tiền thu hộ {_v(cod)}, phí vận chuyển theo hợp đồng "
+            dates += [day] if day else []
+            text = (f"Kính gửi {partner},\n\nĐề nghị đối chiếu và chuyển tiền COD "
+                    f"cho đơn {oid}{track}{sent}. Số tiền thu hộ {_v(cod)}, phí vận chuyển theo hợp đồng "
                     f"{r['contract_id']} là {_v(fee)}, số cần chuyển {_v(net)}. Hạn chuyển theo hợp đồng {_d(exp)}, "
                     f"ân hạn tới {_d(grace)}. Tới ngày chốt {_d(r['cutoff_date'])} chưa thấy tiền về.\n\n"
-                    f"Chứng từ: {', '.join(refs)}.")
+                    f"Chứng từ: {', '.join(public)}.")
         else:
             text = (f"Hãng {r['provider']} đã thu hộ {_v(cod)} cho đơn {oid} nhưng chưa chuyển tiền. Sau phí {_v(fee)}, "
                     f"shop cần nhận {_v(net)}, hạn {_d(exp)}, ân hạn {_d(grace)}. Đã quá hạn {r['days_overdue']} ngày. "
@@ -165,16 +172,18 @@ def advisor(p: dict) -> dict:
                 f"được {_v(r['entitled_net_vnd'])}: đang giữ thừa {_v(abs(r['open_exposure_vnd']))} của khách. "
                 + (f"Đề xuất bút toán sửa sổ {_v(a['amount_vnd'])}, cần {appr_txt}." if a.get("action_type") == "LEDGER_FIX" else
                    f"Đề xuất hoàn khách {_v(a.get('amount_vnd', 0))}, cần {appr_txt}. Bút toán sửa sổ là đề xuất riêng, "
-                   f"luôn cần 2 người duyệt. Đây là ưu tiên P0: tiền của khách xử lý trước."))
+                   f"luôn cần 2 người duyệt. Đây là tiền của khách, cần xử lý trước."))
     elif code == "CANCEL_NOT_REFUNDED":
         amounts = [abs(r["open_exposure_vnd"]), a.get("amount_vnd", 0)]
         what = "bút toán sửa sổ" if a.get("action_type") == "LEDGER_FIX" else "hoàn"
         text = (f"Đơn {oid} đã hủy nhưng khách chưa được hoàn tiền. Đề xuất {what} {_v(a.get('amount_vnd', 0))}, "
-                f"cần {appr_txt}. Ưu tiên P0.")
+                f"cần {appr_txt}. Đây là tiền của khách, cần xử lý trước.")
     else:
         amt = abs(r["open_exposure_vnd"]) or a.get("amount_vnd", 0)
         amounts = [amt] if amt else []
-        text = (f"Đơn {oid} có ngoại lệ {code}. " + (f"Số tiền liên quan {_v(amt)}. " if amt else "Không lệch tiền. ")
+        text = (f"Kính gửi {partner},\n\nĐề nghị kiểm tra đơn {oid}, số tiền {_v(amt)}, và phản hồi cho cửa hàng.\n\n"
+                f"Chứng từ: {', '.join(public)}." if kind == "claim_draft" else
+                f"Đơn {oid} cần xử lý. " + (f"Số tiền liên quan {_v(amt)}. " if amt else "Không lệch tiền. ")
                 + f"Đề xuất: {a.get('label', 'xem chứng từ')}, cần {appr_txt}.")
     return dict(finding_id=fid, merchant_id=r["merchant_id"], kind=kind, text=text,
                 amounts_cited_vnd=[x for x in amounts if x is not None], dates_cited=dates, evidence_refs=refs,

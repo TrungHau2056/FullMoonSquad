@@ -6,6 +6,7 @@ trượt validator thì → NEEDS_REVIEW (người xem thủ công). Không có 
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from datetime import datetime
 from functools import partial
@@ -17,9 +18,10 @@ from .. import repository as repo
 from .. import telemetry
 from ..ai_gateway.gateway import AIGateway, GatewayBlocked
 from ..audit.log import VN_TZ
+from ..rules.channels import PROVIDER_NAMES
 from ..rules.routing import recommended_actions
 from ..validator.meaning import from_finding
-from ..validator.validator import CODE_RE, ValidationContext, dates_in, validate
+from ..validator.validator import AMOUNT_RE, CODE_RE, RECORD_RE, ValidationContext, dates_in, validate
 
 REF_FIELDS = ("provider_order_ref", "provider_txn_id", "channel_order_ref", "end_to_end_id")
 
@@ -38,6 +40,7 @@ MAX_ATTEMPTS = 2  # 1 lần gọi + tối đa 1 lần thử lại
 # Kiểm tra mà chi tiết chỉ gồm giá trị do chính AI viết ra (số, ngày, mã, câu) nên gửi lại được.
 # records_belong_to_merchant chỉ gửi tên: chi tiết của nó có thể gợi ý record thuộc merchant khác.
 FEEDBACK_DETAIL_OK = {"schema", "amounts_match_rules", "dates_match_rules", "root_cause_in_catalog", "no_executed_claims",
+                      "no_internal_codes",
                       "meaning_matches_rules"}
 
 
@@ -51,6 +54,11 @@ def _record_ids(refs: list[str], prefix: str) -> list[str]:
     return [r for r in refs if r.startswith(prefix)]
 
 
+def _partner_name(v: str | None) -> str | None:
+    """Mã đối tác đứng đầu chuỗi đổi thành tên thường dùng: "JNT (hãng vận chuyển)" → "J&T (hãng vận chuyển)"."""
+    return re.sub(r"^[A-Z_]+\b", lambda m: PROVIDER_NAMES.get(m[0], m[0]), v) if v else v
+
+
 def build_pack(scope: db.MerchantScope, finding: dict, action: dict | None) -> dict:
     refs = finding["evidence_refs"]
     order_ids = {finding["order_id"]}
@@ -59,9 +67,20 @@ def build_pack(scope: db.MerchantScope, finding: dict, action: dict | None) -> d
     orders = [o for o in scope.table("sales_orders") if o["order_id"] in order_ids]
     payments = [p for p in scope.table("payments") if p["payment_id"] in refs or p["order_id"] in order_ids]
     lines = [ln for ln in scope.table("settlement_lines") if ln["line_id"] in refs]
-    banks = [b for b in scope.table("bank_statement") if b["bank_line_id"] in refs]
+    batch_refs: set[str] = set()
+    if finding["extra"].get("mapping"):
+        # Gắn nhầm mã: tiền nằm ở chứng từ của đơn kia, nên lần theo mã giao dịch chứ không chỉ theo evidence_refs.
+        moved = {m[0] for m in finding["extra"]["mapping"]}
+        txns = {(p["provider_txn_id"] or "").strip() for p in payments if p["payment_id"] in moved} - {""}
+        have = {ln["line_id"] for ln in lines}
+        found = [ln for ln in scope.table("settlement_lines")
+                 if ln["line_id"] not in have and (ln["provider_txn_id"] or "").strip() in txns]
+        lines += found
+        batches = {ln["settlement_id"] for ln in found}
+        batch_refs = {s["bank_reference"] for s in scope.table("settlements") if s["settlement_id"] in batches} - {None, ""}
+    banks = [b for b in scope.table("bank_statement") if b["bank_line_id"] in refs or b["end_to_end_id"] in batch_refs]
     gl = [j for j in scope.table("gl_journal") if j["order_id"] in order_ids]
-    ships = [s for s in scope.table("cod_shipments") if s["order_id"] == finding["order_id"]]
+    ships = [s | dict(carrier=_partner_name(s["carrier"])) for s in scope.table("cod_shipments") if s["order_id"] == finding["order_id"]]
     tickets = [t for t in scope.table("ops_tickets") if t["ticket_id"] in refs]
     untrusted = [dict(source="ops_tickets.note", record_id=t["ticket_id"], text=t["note"]) for t in tickets]
     untrusted += [dict(source="bank_statement.description", record_id=b["bank_line_id"], text=b["description"])
@@ -69,8 +88,20 @@ def build_pack(scope: db.MerchantScope, finding: dict, action: dict | None) -> d
     pack = dict(RULE_OUTPUT=finding, sales_orders=orders, payments=payments, settlement_lines=lines,
                 bank_statement=banks, gl_journal=gl, cod_shipments=ships, UNTRUSTED_DATA=untrusted)
     if action:
-        pack["ACTION"] = action
+        pack["ACTION"] = action | dict(recipient=_partner_name(action.get("recipient")))
     return pack
+
+
+def handoff(run: dict | None) -> dict | None:
+    """Phần kết quả Investigator được chuyển cho Advisor: chỉ mã trong danh mục và ID bản ghi, không có câu văn."""
+    out = (run or {}).get("output")
+    if not out:
+        return None
+    ids = lambda xs: [x for x in xs if isinstance(x, str) and RECORD_RE.fullmatch(x)]  # noqa: E731
+    link = {k: v for k, v in (out.get("proposed_link") or {}).items()
+            if k in ("record_id", "from_order", "to_order") and ids([v])}
+    return dict(status=out["status"], root_cause_code=out["root_cause_code"], confidence=out["confidence"],
+                secondary_causes=out["secondary_causes"], evidence_refs=ids(out["evidence_refs"]), proposed_link=link or None)
 
 
 def known_tokens(spec, pack: dict) -> set[str]:
@@ -102,6 +133,8 @@ def allowed_numbers(pack: dict) -> tuple[set[int], set[str]]:
             amounts |= {r[k] for k in AMOUNT_KEYS if isinstance(r.get(k), int)}
     dates = {d for d in (f.get("expected_payout_date"), f.get("grace_end_date"), f.get("recheck_date"),
                          f.get("cutoff_date"), (f.get("order_time") or "")[:10]) if d}
+    # Tổng rule đã tính sẵn trong phần giải thích (vd. tổng hai lần thu) là số của rule, AI được dẫn lại.
+    amounts |= {int(re.sub(r"[.,]", "", m.group(1))) for x in (f.get("reasoning") or []) for m in AMOUNT_RE.finditer(str(x))}
     # Ngày rule đã nêu trong phần giải thích (vd. "bắt đầu đếm từ 03/09/2026") cũng là kết quả của rule.
     dates |= dates_in(" ".join(str(x) for x in (f.get("reasoning") or []) + (f.get("date_reasoning") or [])))
     for r in pack.get("bank_statement", []):
@@ -109,6 +142,9 @@ def allowed_numbers(pack: dict) -> tuple[set[int], set[str]]:
     for r in pack.get("payments", []):
         if r.get("captured_at"):
             dates.add(r["captured_at"][:10])
+    for r in pack.get("cod_shipments", []):
+        if r.get("delivered_at"):
+            dates.add(r["delivered_at"][:10])
     return {a for a in amounts if a is not None}, dates
 
 
@@ -153,9 +189,10 @@ class AgentRunner:
         return drive(self.steps(*args, **kw))
 
     def steps(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
-              action: dict | None = None, simulate: str | None = None) -> Steps:
+              action: dict | None = None, investigation: dict | None = None, simulate: str | None = None) -> Steps:
         """Chạy một agent cho một đơn. Mỗi `yield` là một lời gọi AI, không đụng kho. `action`: hành động ứng viên (chưa lưu) mà Advisor viết bản nháp cho;
-        `action_id`: hành động đã lưu. Không truyền gì thì Advisor viết giải thích chung cho ca."""
+        `action_id`: hành động đã lưu. Không truyền gì thì Advisor viết giải thích chung cho ca.
+        `investigation`: lượt chạy Investigator trước đó, chỉ phần mã và ID được gửi cho Advisor."""
         spec = AGENTS[agent]
         scope = db.MerchantScope(self.conn, merchant_id)
         finding = repo.finding(self.conn, merchant_id, order_id)
@@ -165,7 +202,11 @@ class AgentRunner:
             action = repo.action(self.conn, merchant_id, action_id)
             if action and action["order_id"] != finding["order_id"]:  # số tiền của đơn khác sẽ lọt vào lời giải thích
                 raise KeyError(action_id)
-        pack = build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(self.root_codes)}
+        catalog = [dict(code=r["code"], meaning=r.get("description") or "", action=r.get("default_action_vi") or "")
+                   for r in db.reference(self.conn, "root_causes")]
+        pack = build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(catalog, key=lambda r: r["code"])}
+        if hint := handoff(investigation):
+            pack["INVESTIGATION"] = hint
         amounts, dates = allowed_numbers(pack)
         vctx = ValidationContext(merchant_id=merchant_id, allowed_amounts=amounts, allowed_dates=dates,
                                  root_codes=self.root_codes,

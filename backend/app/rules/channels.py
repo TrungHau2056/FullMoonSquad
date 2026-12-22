@@ -19,11 +19,24 @@ PROVIDER_NAMES = {"JNT": "J&T", "GHN": "GHN", "GHTK": "GHTK", "MOMO": "MoMo", "Z
                   "BANK_TRANSFER": "Chuyển khoản",
                   "LAZADA": "Lazada", "GRABFOOD": "GrabFood", "SHOPEEFOOD": "ShopeeFood"}
 
-# (channel, method) → sản phẩm VPBank gần nhất
-NEAREST = {
-    ("POS", "CARD"): "SmartPOS", ("POS", "VIETQR"): "MerchantQR", ("POS", "TRANSFER"): "MerchantQR",
-    ("WEB", "CARD"): "EcomPay", ("WEB", "COD"): "MerchantQR",
-}
+
+
+def nearest_vpbank(channel: str, method: str) -> str | None:
+    """Sản phẩm VPBank gần nhất, theo bảng của BTC (docs/vpbank-merchant-services-snapshot.md).
+
+    Đề 6.3: giữ một dịch vụ thu tiền không phải của VPBank thì cũng phải nêu phương án VPBank gần nhất.
+    Ví và cổng QR tại quầy không có dòng riêng trong bảng: chọn MerchantQR vì cũng là quét mã [A].
+    Sàn (ESCROW) và tiền mặt: không có dịch vụ thay thế được.
+    """
+    if method in ("ESCROW", "CASH"):
+        return None
+    if method in ("VIETQR", "TRANSFER", "COD"):
+        return "MerchantQR"
+    if channel == "POS":
+        return "SmartPOS" if method == "CARD" else "MerchantQR"
+    return "EcomPay"  # WEB: thẻ, ví, cổng QR
+
+
 EXPOSURE_CHANGE_RATIO = 0.25  # exposure quá hạn > 25% GMV kênh thì cân nhắc đổi (giả định [A])
 # Chỉ đề xuất CHANGE khi kênh đủ mẫu (giả định [A]); ít đơn hơn thì KEEP + theo dõi, vì vài đơn quá hạn
 # là việc đòi tiền (claim) chứ chưa đủ bằng chứng để đổi kênh.
@@ -37,26 +50,26 @@ def recommend(merchant: dict, channels: list[dict]) -> dict:
     for ch in channels:
         ratio = _ratio(ch)
         if ratio > EXPOSURE_CHANGE_RATIO and ch["orders"] >= MIN_ORDERS_FOR_CHANGE:
-            decision, why = "CHANGE", f"Exposure quá hạn {ratio:.0%} GMV kênh, vượt ngưỡng {EXPOSURE_CHANGE_RATIO:.0%} [A]"
+            decision, why = "CHANGE", f"Tiền quá hạn bằng {ratio:.0%} doanh thu của kênh, vượt ngưỡng {EXPOSURE_CHANGE_RATIO:.0%}"
         elif ratio > EXPOSURE_CHANGE_RATIO:
-            decision, why = "KEEP", (f"Exposure quá hạn {ratio:.0%} GMV kênh nhưng chỉ có {ch['orders']} đơn "
-                                     f"(< {MIN_ORDERS_FOR_CHANGE}, chưa đủ mẫu để đổi kênh [A]); xử lý bằng claim "
-                                     f"và theo dõi ({', '.join(ch['codes'])})")
+            decision, why = "KEEP", (f"Tiền quá hạn bằng {ratio:.0%} doanh thu của kênh nhưng chỉ có {ch['orders']} đơn "
+                                     f"(dưới {MIN_ORDERS_FOR_CHANGE}, chưa đủ cơ sở để đổi); đòi tiền trước "
+                                     "và theo dõi thêm")
         elif ch["exceptions"]:
-            decision, why = "KEEP", f"Giữ kênh, theo dõi {ch['exceptions']} ngoại lệ ({', '.join(ch['codes'])})"
+            decision, why = "KEEP", f"Giữ kênh, xử lý {ch['exceptions']} đơn có vấn đề"
         else:
-            decision, why = "KEEP", "Đối soát khớp, có bằng chứng cấp đơn"
-        nearest = NEAREST.get((ch["channel"], ch["method"]))
+            decision, why = "KEEP", "Không có đơn cần xử lý"
+        nearest = nearest_vpbank(ch["channel"], ch["method"])
         items.append(dict(channel=ch["channel"], provider=ch["provider"], method=ch["method"], decision=decision,
                           rationale=why, metrics=ch, vpbank_nearest=nearest,
                           vpbank_conditions=_conditions(nearest) if nearest else None))
     if "COD_NOT_REMITTED" in codes or any(ch["method"] == "COD" for ch in channels):
         adds.append(dict(decision="ADD", option="QR động trả trước (opt-in) có mã đơn duy nhất cho đơn WEB",
-                         rationale="Đo xem có giảm exposure COD không; tiền về kèm mã đơn nên tự đối soát",
+                         rationale="Đo xem có giảm tiền COD bị treo không; tiền về kèm mã đơn nên tự đối soát",
                          vpbank_nearest="MerchantQR", vpbank_conditions=_conditions("MerchantQR")))
     if codes & {"DUPLICATE_CAPTURE", "CANCEL_NOT_REFUNDED"}:
-        adds.append(dict(decision="ADD", option="Chặn thu trùng và theo dõi capture/refund trên cổng WEB",
-                         rationale="Có tiền của khách đang nằm ở merchant (P0)",
+        adds.append(dict(decision="ADD", option="Chặn thu trùng và theo dõi hoàn tiền trên cổng web",
+                         rationale="Shop đang giữ tiền phải trả lại khách",
                          vpbank_nearest="EcomPay", vpbank_conditions=_conditions("EcomPay")))
     if "TRANSFER_UNMATCHED" in codes:
         adds.append(dict(decision="ADD", option="VietQR động hoặc tài khoản ảo theo từng đơn",
@@ -94,6 +107,8 @@ def _advice(channel: str, items: list[dict]) -> dict:
     overdue = sum(i["metrics"]["overdue_exposure_vnd"] for i in items)
 
     why, tips, product = [], [], None
+    if "CANCEL_NOT_REFUNDED" in codes:  # tiền của khách nói trước
+        why.append("Có đơn đã hủy nhưng chưa hoàn tiền khách, cần hoàn trước.")
     if high:
         why.append("Tiền quá hạn bằng " + _join([f"{_ratio(i['metrics']):.0%} doanh thu qua {name(i)} ({i['metrics']['orders']} đơn)"
                                                 for i in high]) + ".")
@@ -106,7 +121,7 @@ def _advice(channel: str, items: list[dict]) -> dict:
     if market:
         if not codes:
             why.append("Không có đơn cần xử lý.")
-        elif not overdue:
+        elif not overdue and "CANCEL_NOT_REFUNDED" not in codes:
             why.append("Có đơn cần xử lý nhưng không có tiền quá hạn.")
         why.append("Sàn tự thanh toán theo lịch, không đổi được cổng.")
     else:
@@ -129,7 +144,16 @@ def _advice(channel: str, items: list[dict]) -> dict:
     head = f"Xem xét thay {_join([name(i) for i in change])}" if change and not market else "Giữ cách thu tiền hiện tại" if tips else "Giữ nguyên"
     return dict(channel=channel, decision="CHANGE" if change and not market else "ADD" if tips else "KEEP",
                 headline=", ".join([head, _join(tips)]) if tips else head, reason=" ".join(why),
-                vpbank_product=product, vpbank_condition=PILOT[product] if product else None)
+                vpbank_product=product, vpbank_condition=PILOT[product] + _other_vpbank(product, items) if product else None)
+
+
+def _other_vpbank(product: str, items: list[dict]) -> str:
+    """Các đối tác còn lại trong kênh ứng với dịch vụ VPBank khác (đề 6.3: mỗi cách thu giữ lại đều có phương án)."""
+    rest: dict[str, list[str]] = {}
+    for i in items:
+        if i["vpbank_nearest"] not in (None, product):
+            rest.setdefault(i["vpbank_nearest"], []).append(PROVIDER_NAMES.get(i["provider"], i["provider"]))
+    return "".join(f" Riêng phần thu qua {_join(list(dict.fromkeys(v)))}, dịch vụ gần nhất là {k}." for k, v in rest.items())
 
 
 def _ratio(m: dict) -> float:

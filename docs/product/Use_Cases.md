@@ -83,6 +83,7 @@ US-01 to US-07 keep the numbers and meaning used in BRD V1. US-08 to US-10 are a
 - **AC-07.5** Given all approvals are in, then the app checks the case again. If the money has arrived, the action is CANCELLED and not APPROVED.
 - **AC-07.6** Given any decision, then the history shows who decided, when, why and with which source records.
 - **AC-07.7** Given a user of one merchant, then no data of another merchant is shown. Buyer names, phone numbers and addresses are masked in prompts, logs and the video.
+- **AC-07.8** Given an action that needs approval, then the BRD, the API and the screen apply the same roles. By default the accountant or the owner may approve first; a shop can choose "accountant always first". When two approvals are needed, one of them is always the owner's, or a named second approver's when the owner prepared the action. The preparer, the first approver and the second approver must be three different people. For a write-off, the accountant gives the first approval and the owner the second.
 
 ### US-08 Payment linked to the wrong order
 
@@ -261,16 +262,3 @@ Our own choice of case. MCH-015 is a household business.
 | Money at risk, customer money, no loss, team choice (7) | UC-1, UC-2, UC-3, UC-4 |
 | Two merchant views (7) | UC-5, UC-6 |
 | At least one "no action, wait" case (8) | UC-3, AC-03.1, AC-03.2 |
-
-## To confirm before V1
-
-Delete this section before submission.
-
-| # | Open point | Confirm with |
-|---|---|---|
-| 1 | Who approves. This draft follows the BPMN: accountant first, owner second. BRD section 2.2 and the prototype have staff prepare, the owner approve first, and another person approve second | An Nguyên, Khuê |
-| 2 | "Ask for more information" is in the prototype and in `proposal-review.md`, but not yet in the BPMN, the Sequence Diagram or the stories here | An Nguyên, Khuê |
-| 3 | US-08, US-09 and US-10 are new. The BRD should list them too | An Nguyên |
-| 4 | ORD-00219: the exposure is 0 here and in the team data sheet. Our own rules code still gives 178,000 and must be fixed | Dũng, Hậu |
-| 5 | The definitions of match rate, effective fee and payout speed must be fixed before the app shows them | Dũng, Hậu |
-| 6 | US-10 is optional in the case. Decide if it is in the MVP or only shown as a mock | Khuê, Hậu |

@@ -15,6 +15,7 @@ from .. import repository as repo
 from ..approvals.service import finding_status
 from ..rules import calendar as cal
 from ..rules.channels import PROVIDER_NAMES as PARTNERS
+from ..rules.routing import PRIORITY_ORDER
 from ..services.fees import effective_contracts
 from ..services.reconciliation import source_data
 
@@ -26,6 +27,7 @@ ACTION_STATUS = {"PROPOSED": "Chờ duyệt lần 1", "REVIEWED": "Chờ duyệt
                  "PARTLY_RECOVERED": "Đã thu một phần", "CLOSED": "Hoàn tất"}
 STATUS_FILTER = {"can_xu_ly": ("OPEN", "NEEDS_REVIEW", "DATA_MISSING"), "dang_ve": ("WAIT",), "da_khop": ("MATCHED",)}
 MAX_ROWS = 20
+CUSTOMER_MONEY = ("DUPLICATE_CAPTURE", "CANCEL_NOT_REFUNDED")  # shop đang giữ tiền của khách: xử lý trước (đề 6.2)
 
 
 @dataclass
@@ -126,11 +128,16 @@ def _approvers(needed: int, order: str) -> str:
     return "chủ shop và một người nữa (kế toán hoặc người duyệt thay), ai duyệt trước cũng được" if needed > 1 else "kế toán hoặc chủ shop"
 
 
+def _holds_customer_money(f: dict) -> bool:
+    return f["root_cause_code"] in CUSTOMER_MONEY and f["open_exposure_vnd"] < 0
+
+
 def brief(f: dict, causes: dict) -> dict:
     c = causes.get(f["root_cause_code"]) or {}
     return dict(order_id=f["order_id"], status=finding_status(f), status_label=STATUS[finding_status(f)],
                 partner=PARTNERS.get(f["provider"], f["provider"]), channel=CHANNELS.get(f["channel"], f["channel"]),
-                cause=c.get("name_vi"), **_money(f), due_date=f.get("expected_payout_date"),
+                cause=c.get("name_vi"), **_money(f), customer_money_first=_holds_customer_money(f),
+                refund_to_customer_vnd=(f.get("extra") or {}).get("refund_amount"), due_date=f.get("expected_payout_date"),
                 days_overdue=f.get("days_overdue") or 0)
 
 
@@ -155,7 +162,7 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
                          partner_must_pay_vnd=nb.get("contractual_net")),
         grace_end_date=f.get("grace_end_date"), recheck_date=f.get("recheck_date"),
         how_calculated=f.get("reasoning") or [], how_due_date_calculated=f.get("date_reasoning") or [],
-        refund_to_customer_vnd=ex.get("refund_amount"), related_orders=related,
+        related_orders=related,
         wrong_links=[dict(payment_id=pid, shop_recorded_it_for_order=claimed, money_really_belongs_to_order=actual)
                      for pid, claimed, actual in ex.get("mapping", [])],
         proposals=[dict(action_type=r["action_type"], label=_label(r["label"], f), amount_vnd=r["amount_vnd"],
@@ -171,8 +178,8 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
       channel=_s("Kênh bán", enum=list(CHANNELS.values())),
       overdue_only=dict(type="boolean", description="Chỉ lấy đơn đã quá hạn trả tiền (sau ngày ân hạn)"),
       due_from=_s("Hạn trả tiền từ ngày, YYYY-MM-DD"), due_to=_s("Hạn trả tiền đến hết ngày, YYYY-MM-DD"),
-      sort=_s("missing: thiếu nhiều nhất trước; overdue: quá hạn lâu nhất trước; due: sắp tới hạn trước; newest: mới nhất",
-              enum=["missing", "overdue", "due", "newest"]),
+      sort=_s("priority (mặc định): tiền của khách trước, rồi theo mức ưu tiên và số tiền; missing: thiếu nhiều nhất trước; overdue: quá hạn lâu nhất trước; due: sắp tới hạn trước; newest: mới nhất",
+              enum=["priority", "missing", "overdue", "due", "newest"]),
       limit=dict(type="integer", description=f"Số đơn liệt kê, tối đa {MAX_ROWS}. Tổng tiền luôn tính trên mọi đơn khớp điều kiện"))
 def search_orders(ctx: ToolContext, a: dict) -> dict:
     fs = ctx.findings()
@@ -190,9 +197,10 @@ def search_orders(ctx: ToolContext, a: dict) -> dict:
         fs = [f for f in fs if (f.get("expected_payout_date") or "") >= a["due_from"]]
     if a.get("due_to"):
         fs = [f for f in fs if f.get("expected_payout_date") and f["expected_payout_date"] <= a["due_to"]]
-    sort = {"missing": lambda f: -abs(f["open_exposure_vnd"]), "overdue": lambda f: -(f.get("days_overdue") or 0),
+    sort = {"priority": lambda f: (not _holds_customer_money(f), PRIORITY_ORDER.get(f["priority"], 4), -abs(f["open_exposure_vnd"])),
+            "missing": lambda f: -abs(f["open_exposure_vnd"]), "overdue": lambda f: -(f.get("days_overdue") or 0),
             "due": lambda f: f.get("expected_payout_date") or "9999", "newest": lambda f: f.get("order_time") or ""}
-    key = a.get("sort") if a.get("sort") in sort else "missing"
+    key = a.get("sort") if a.get("sort") in sort else "priority"
     rows = sorted(sorted(fs, key=lambda f: f["order_id"]), key=sort[key], reverse=key == "newest")
     limit = a.get("limit") if isinstance(a.get("limit"), int) else 10
     limit = max(1, min(MAX_ROWS, limit))
@@ -333,6 +341,18 @@ def channel_stats(ctx: ToolContext, a: dict) -> dict:
         payout_working_days=x["sla_business_days"], need_action_count=x["exceptions"],
         overdue_vnd=x["overdue_exposure_vnd"], in_transit_vnd=x["in_transit_vnd"])
         for x in repo.analysis(ctx.conn, ctx.merchant_id)["channels"]])
+
+
+@tool("channels", "Đề xuất về kênh thu tiền của shop (giữ, đổi, thêm) kèm lý do, dịch vụ VPBank gần nhất và điều kiện để dịch vụ đó tốt "
+                  "hơn. Gọi khi hỏi kênh nào tốt nhất, có nên đổi cổng, thêm cách thu tiền, hoặc hỏi về dịch vụ VPBank.")
+def channel_advice(ctx: ToolContext, a: dict) -> dict:
+    r = repo.analysis(ctx.conn, ctx.merchant_id)["recommendation"]
+    decision = {"KEEP": "Giữ", "CHANGE": "Xem xét đổi", "ADD": "Giữ và thử thêm cách thu"}
+    return dict(advice=[dict(channel=CHANNELS.get(x["channel"], x["channel"]), decision=decision[x["decision"]], headline=x["headline"],
+                             reason=x["reason"], nearest_vpbank_service=x["vpbank_product"],
+                             vpbank_better_when=x["vpbank_condition"]) for x in r["advice"]],
+                vpbank_fee_known=False, vpbank_note="Chưa có phí và thời gian tiền về chính thức của VPBank nên chưa so sánh được hai điểm này.",
+                basis="Đề xuất theo quy tắc của hệ thống, cần chạy thử để kiểm chứng.")
 
 
 @tool("fees", "Biểu phí và thời hạn trả tiền theo hợp đồng với từng đối tác, gồm cả biểu cũ và ngày áp dụng.",

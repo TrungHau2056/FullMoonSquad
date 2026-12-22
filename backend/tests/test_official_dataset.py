@@ -251,3 +251,29 @@ def test_explanations_use_no_technical_words(run):
     hits = {x for f in run.findings.values() for x in f["reasoning"] + f["date_reasoning"] if bad.search(x)}
     hits |= {a["label"] for f in run.findings.values() for a in recommended_actions(f) if bad.search(a["label"])}
     assert not hits, sorted(hits)[:5]
+
+
+# ------------------------------------------------------------------ nghiệp vụ theo tài liệu của BTC
+def test_chargeback_splits_fee_and_also_fixes_the_books(run):
+    """root_causes.csv: bị trừ tranh chấp cộng phí xử lý, sổ chưa ghi; khiếu nại và đồng thời ghi sổ."""
+    for f in (f for f in run.findings.values() if f["root_cause_code"] == "CHARGEBACK"):
+        ex, acts = f["extra"], recommended_actions(f)
+        assert ex["disputed_vnd"] + ex["dispute_fee_vnd"] == ex["chargeback_vnd"] == f["open_exposure_vnd"]
+        assert ex["disputed_vnd"] == f["net_breakdown"]["customer_paid"]
+        assert [(a["action_type"], a["amount_vnd"]) for a in acts] == [
+            ("CLAIM_PROVIDER", ex["chargeback_vnd"]), ("LEDGER_FIX", ex["chargeback_vnd"])]
+        assert acts[1]["required_approvals"] == 2
+
+
+def test_explanations_have_no_blank_reference(run):
+    bad = [x for f in run.findings.values() for x in f["reasoning"] if re.search(r"\bmã\s*[;,.]|None", x)]
+    assert not bad, bad[:3]
+
+
+def test_every_non_vpbank_service_kept_has_a_vpbank_alternative():
+    """Đề 6.3 và bảng trong vpbank-merchant-services-snapshot.md."""
+    from app.rules.channels import nearest_vpbank as n
+    assert {m: n("WEB", m) for m in ("CARD", "EWALLET", "QR_GATEWAY")} == dict.fromkeys(("CARD", "EWALLET", "QR_GATEWAY"), "EcomPay")
+    assert n("WEB", "VIETQR") == n("WEB", "TRANSFER") == n("POS", "VIETQR") == n("WEB", "COD") == "MerchantQR"
+    assert n("POS", "CARD") == "SmartPOS" and n("POS", "EWALLET") and n("POS", "QR_GATEWAY")
+    assert n("SHOPEE", "ESCROW") is None and n("POS", "CASH") is None

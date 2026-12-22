@@ -55,7 +55,12 @@ CLAIM_LABELS = {
 }
 
 
+POS_CHECK_LABEL = "Kiểm tra máy POS, thu lại khách hoặc ghi nhận thất thoát"  # PROVIDER_REQUEST chưa rõ đối tác
+
+
 def action_label(action_type: str, code: str | None) -> str:
+    if action_type == "LEDGER_FIX" and code == "CHARGEBACK":
+        return "Ghi sổ khoản bị trừ tranh chấp"
     return (CLAIM_LABELS.get(code) if action_type == "CLAIM_PROVIDER" else None) or ACTION_LABELS[action_type]
 
 
@@ -112,6 +117,8 @@ def recommended_actions(f: dict, limit: int = config.TWO_APPROVER_THRESHOLD_VND)
         out.append(("LEDGER_FIX", ex.get("ledger_amount", 0), "merchant_finance", None))
     elif code in ("CHARGEBACK", "SHIPPING_OMITTED", "PAYOUT_NETTING"):
         out.append(("CLAIM_PROVIDER", exp, f["owner"], f"{f['provider']}"))
+        if code == "CHARGEBACK" and ex.get("ledger_amount"):  # root_causes.csv: khiếu nại, đồng thời dự phòng số đã bị trừ
+            out.append(("LEDGER_FIX", ex["ledger_amount"], "merchant_finance", None))
     elif code in ("ORDER_MAPPING_ERROR", "TRANSFER_UNMATCHED"):
         amt = f["received_vnd"] or f["entitled_net_vnd"] or 0
         out.append(("LINK_CORRECTION", amt, f["owner"], None))
@@ -120,11 +127,11 @@ def recommended_actions(f: dict, limit: int = config.TWO_APPROVER_THRESHOLD_VND)
     elif code == "CASH_DRAWER_SHORT":  # root_causes.csv: truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ
         out.append(("CASH_SHORTAGE_REVIEW", exp, "store_ops", None))
     elif code == "FALSE_PAYMENT_SUCCESS":
-        out.append(("PROVIDER_REQUEST", exp, "payment_ops", f"{f['provider']}"))
+        out.append(("PROVIDER_REQUEST", exp, "payment_ops", f["provider"] or None))  # không có giao dịch cổng: chưa biết hỏi ai
     elif code is None:
         out.append(("LINK_CORRECTION", 0, "merchant_finance", None))
 
-    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=action_label(atype, code),
+    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=POS_CHECK_LABEL if atype == "PROVIDER_REQUEST" and not recipient else action_label(atype, code),
                  amount_vnd=int(amount or 0), owner=owner, recipient=recipient,
                  required_approvals=required_approvals(atype, int(amount or 0), limit), priority=f["priority"])
             for i, (atype, amount, owner, recipient) in enumerate(out, 1)]

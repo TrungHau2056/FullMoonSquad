@@ -144,7 +144,7 @@ User mẫu: `u-018-owner`, `u-018-acct`, `u-018-appr2` (MCH-018); tương tự c
 | `GET /findings/{id}` | `view_orders` | `id` = `finding_id` hoặc `order_id` | Finding đầy đủ + `status` + `recommended_actions[]` (hành động rule đề xuất, chưa lưu) |
 | `POST /findings/{id}/draft` | `run_ai` (AI) hoặc `act` (lập tay) | `{action_type?, simulate?}` cho AI; `{manual:{action_type, amount_vnd, text}}` cho lập tay; `{action_type, rule_text}` để lưu nguyên đề xuất của rule, không gọi AI (người lập là hệ thống, số tiền do rule định). Header `Idempotency-Key`. | `201 {action, ai_run, finding_status}`; hành động lưu ở `PROPOSED`. Nội dung AI không qua kiểm tra thì trả `422 ai_draft_unavailable`, không gọi được AI thì trả `503 ai_draft_unavailable`, cả hai kèm `ai_run_id` và không làm đổi trạng thái hay mức ưu tiên của ca. Ca `MATCHED`/`WAIT` trả `409 no_action_needed`. Đã có hành động cùng loại đang xử lý thì trả `409 duplicate_action`. |
 
-Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator chạy trước để gợi ý nguyên nhân (`draft.suggested_cause`). Người duyệt vẫn là người kết luận.
+Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator chạy trước để gợi ý nguyên nhân (`draft.suggested_cause`, chi tiết ở `draft.investigation`). Người duyệt vẫn là người kết luận.
 
 ### 2.4 Duyệt, làm ngoài app, theo dõi, đóng (sơ đồ 4, 5)
 
@@ -153,7 +153,7 @@ Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator ch
 | `GET /actions` | `view_actions` | `status?`, `limit`, `cursor` | `{data[action + allowed_decisions + allowed_outcomes], next_cursor, limit}` |
 | `GET /actions/{id}` | `view_actions` | – | Hành động (mục 3.2) |
 | `POST /actions/{id}/approve` | `act` | `{approver_id, decision: approve / reject / request_info, comment, text?}`. `text` là lời nhắn gửi đối tác đã được người duyệt sửa. `comment` bắt buộc khi reject hoặc request_info. Header `Idempotency-Key`. Gọi một lần cho mỗi người duyệt. | Hành động sau quyết định |
-| `POST /actions/{id}/message` | `run_ai` (AI soạn) hoặc `act` (lưu chữ người viết) | `{text?}`. Chỉ dùng khi việc đã tạo xong và chưa làm. Bỏ trống `text`: AI soạn mẫu gửi đối tác. Có `text`: chỉ lưu, không gọi AI. Header `Idempotency-Key`. | Hành động sau khi lưu; số tiền, trạng thái và lượt duyệt không đổi. Việc chưa tạo xong hoặc đã làm: `409 wrong_state`. AI lỗi: `ai_draft_unavailable`, việc giữ nguyên |
+| `POST /actions/{id}/message` | `run_ai` (AI soạn) hoặc `act` (lưu chữ người viết) | `{text?}`. Chỉ dùng khi việc đã tạo xong và chưa làm. Bỏ trống `text`: AI soạn mẫu gửi đối tác. Có `text`: chỉ lưu, không gọi AI. Header `Idempotency-Key`. | Hành động sau khi lưu; số tiền, trạng thái và lượt duyệt không đổi. Việc chưa tạo xong hoặc đã làm: `409 wrong_state`. Tin gõ tay còn mã nội bộ: `422 internal_code_in_message`. AI lỗi: `ai_draft_unavailable`, việc giữ nguyên |
 | `POST /actions/{id}/outcome` | `act` (owner, kế toán) | `{kind: executed / partner_reply / write_off, external_ref, note, reply?, amount_vnd?, remind_on?}`. `amount_vnd` không được quá số đã duyệt. Header `Idempotency-Key`. | `{action, write_off}` |
 
 Máy trạng thái (`approvals/fsm.py`):

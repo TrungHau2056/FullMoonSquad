@@ -53,7 +53,7 @@
     COMMISSION_NOT_ACCRUED: ["Chưa hạch toán hoa hồng sàn", "Ghi sổ khoản hoa hồng sàn đã trừ, đóng công nợ."],
     PROVIDER_HOLD: ["Đối tác đang giữ tiền", "Bổ sung chứng từ theo lý do giữ tiền, theo dõi ngày nhả tiền."],
     SHIPPING_OMITTED: ["Tiền về thiếu phí ship", "Yêu cầu đối tác trả bổ sung phí ship đã thu."],
-    CHARGEBACK: ["Bị ghi nợ tranh chấp thẻ", "Lập hồ sơ giao hàng và hóa đơn, khiếu nại trong hạn."],
+    CHARGEBACK: ["Bị ghi nợ tranh chấp thẻ", "Lập hồ sơ giao hàng và hóa đơn, khiếu nại trong hạn, đồng thời ghi sổ khoản đã bị trừ."],
     CANCEL_NOT_REFUNDED: ["Đơn hủy nhưng chưa hoàn khách", "Hoàn tiền cho khách. Phí cổng có thể không được trả lại."],
     ORDER_MAPPING_ERROR: ["Thanh toán gắn sai đơn", "Sửa liên kết theo mã tham chiếu cổng, mở lại công nợ đúng đơn."],
     FALSE_PAYMENT_SUCCESS: ["Máy POS báo thành công nhưng không có tiền", "Đối chiếu nhật ký máy POS với cổng thanh toán; thu lại khách hoặc ghi nhận thất thoát."],

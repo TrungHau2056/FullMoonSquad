@@ -758,7 +758,7 @@ async def approve(action_id: ActionId, body: DecisionIn, request: Request, autho
 
 @r.post("/actions/{action_id}/message", **doc(APPROVAL, "Soạn hoặc lưu tin nhắn của một việc", {
     404: NOT_FOUND, 409: "Việc chưa được tạo xong hoặc đã làm rồi (`wrong_state`), loại việc không cần AI soạn tin (`no_message`)",
-    422: "Sai định dạng (`invalid_input`), AI trượt kiểm tra (`ai_draft_unavailable`), dùng lại khóa (`idempotency_key_reused`)",
+    422: "Sai định dạng (`invalid_input`), tin còn mã nội bộ (`internal_code_in_message`), AI trượt kiểm tra (`ai_draft_unavailable`), dùng lại khóa (`idempotency_key_reused`)",
     429: RATE_LIMITED, 503: "Không gọi được model (`ai_draft_unavailable`)"}, idempotency=True))
 async def message(action_id: ActionId, body: MessageIn, request: Request, authorization=Depends(bearer),
                   xm=Depends(x_merchant)):

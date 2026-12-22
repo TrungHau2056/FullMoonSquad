@@ -114,7 +114,7 @@ class AIGateway:
             fields += ["VALIDATION_FEEDBACK.failed_checks", "VALIDATION_FEEDBACK.details"]
         if pack.get("ROOT_CAUSE_CODES"):
             # Danh mục tham chiếu chung (root_causes.csv), không phải dữ liệu merchant.
-            payload["ROOT_CAUSE_CODES"] = [str(x) for x in pack["ROOT_CAUSE_CODES"]]
+            payload["ROOT_CAUSE_CODES"] = [{k: str(r[k]) for k in ("code", "meaning", "action")} for r in pack["ROOT_CAUSE_CODES"]]
             fields.append("ROOT_CAUSE_CODES")
         payload["MERCHANT"] = merchant_id
         return payload, sorted(set(fields))

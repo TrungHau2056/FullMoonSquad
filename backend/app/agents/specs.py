@@ -43,7 +43,7 @@ class InvestigatorOutput(BaseModel):
 class AdvisorOutput(BaseModel):
     finding_id: str
     merchant_id: str
-    kind: Literal["owner_explanation", "claim_draft", "channel_rationale"]
+    kind: Literal["owner_explanation", "claim_draft"]
     text: str
     amounts_cited_vnd: list[int] = []
     dates_cited: list[str] = []
@@ -79,7 +79,7 @@ RULE_FIELDS = (
 
 AGENTS: dict[str, AgentSpec] = {
     "investigator": AgentSpec(
-        name="investigator", prompt_file="investigator.md", prompt_version="investigator-v3",
+        name="investigator", prompt_file="investigator.md", prompt_version="investigator-v4",
         output_model=InvestigatorOutput, allow_untrusted_text=True, external_output=False,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,
@@ -87,20 +87,24 @@ AGENTS: dict[str, AgentSpec] = {
                              "payment_status_reported", "channel_order_ref"),
             "payments": ("payment_id", "order_id", "provider", "provider_txn_id", "provider_order_ref", "status",
                          "amount_vnd", "captured_at"),
-            "settlement_lines": ("line_id", "settlement_id", "provider_txn_id", "channel_order_ref", "gross_vnd",
+            "settlement_lines": ("line_id", "settlement_id", "line_type", "provider_txn_id", "channel_order_ref", "gross_vnd",
                                  "fee_vnd", "net_vnd", "line_status"),
             "bank_statement": ("bank_line_id", "value_date", "amount_vnd", "end_to_end_id", "txn_type"),
-            "gl_journal": ("journal_id", "order_id", "account", "amount_vnd"),
+            "gl_journal": ("journal_id", "order_id", "account", "side", "amount_vnd"),
         },
     ),
     "advisor": AgentSpec(
-        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v5",
+        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v7",
         output_model=AdvisorOutput, allow_untrusted_text=False, external_output=True,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,
-            "ACTION": ("action_id", "action_type", "label", "amount_vnd", "owner", "recipient",
+            # Không gửi action_id và shipment_id: Advisor không cần, không thấy thì không lộ được.
+            "ACTION": ("action_type", "label", "amount_vnd", "owner", "recipient",
                        "required_approvals", "recheck_date"),
-            "cod_shipments": ("shipment_id", "carrier", "cod_amount_vnd", "carrier_fee_vnd", "remit_status"),
+            "cod_shipments": ("carrier", "tracking_no", "delivered_at", "cod_amount_vnd", "carrier_fee_vnd",
+                              "remit_status"),
+            # Chỉ mã và ID: Investigator đọc chữ tự do nên câu văn của nó không được sang Advisor.
+            "INVESTIGATION": ("status", "root_cause_code", "confidence", "secondary_causes", "evidence_refs", "proposed_link"),
         },
     ),
 }

@@ -108,7 +108,7 @@ def test_legitimate_vietnamese_is_not_flagged(text):
 # ------------------------------------------------------------------ record ID và merchant
 def test_action_and_finding_ids_in_text_are_not_false_positives():
     r = run(GOOD + " Hành động ACT-ORD-00047-1 của finding FND-ORD-00047 cần 1 người duyệt.")
-    assert r.ok, r.as_dict()
+    assert r.errors == ["no_internal_codes"]  # mã có thật nên các kiểm tra khác qua; chỉ bị chặn vì là mã nội bộ
 
 
 def test_output_claiming_other_merchant_is_blocked():
@@ -133,7 +133,7 @@ def test_investigator_proposed_link_to_foreign_order_is_blocked():
 
 # ------------------------------------------------------------------ mã nguyên nhân
 def test_known_structured_tokens_are_not_treated_as_root_causes():
-    assert run(GOOD + " Sổ chưa có bút toán FEE_EXPENSE; trạng thái NEEDS_INVESTIGATION.").ok
+    assert run(GOOD + " Sổ chưa có bút toán FEE_EXPENSE; trạng thái NEEDS_INVESTIGATION.").errors == ["no_internal_codes"]  # mã có thật nên các kiểm tra khác qua; chỉ bị chặn vì là mã nội bộ
     assert "root_cause_in_catalog" in run(GOOD + " Nghi CARRIER_FRAUD.").errors
 
 

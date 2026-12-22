@@ -68,6 +68,7 @@ def from_finding(f: dict, status: str, recommended: list[dict], saved: list[dict
         refunds.add(ex["ledger_amount"])  # khoản cổng đã hoàn khách
     if f["open_exposure_vnd"] > 0:
         claims.add(f["open_exposure_vnd"])
+    claims |= {ex[k] for k in ("disputed_vnd", "dispute_fee_vnd") if ex.get(k)}  # hai phần của khoản bị trừ tranh chấp
     done = [a for a in saved if a["status"] in DONE]
     return OrderMeaning(status, f["root_cause_code"], f["open_exposure_vnd"], f.get("days_overdue") or 0, claims, refunds,
                         received=f["received_vnd"], under_way=bool(done), refunded=synced or any(a["action_type"] == "REFUND" for a in done))

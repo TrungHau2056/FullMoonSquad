@@ -49,6 +49,11 @@ def dmy(iso) -> str:
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):  # console Windows mặc định cp1252 không in được tiếng Việt
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--ai", default="anthropic", choices=["anthropic", "claude-cli", "mock"])
     ap.add_argument("--model", default=None, help="model: với anthropic là ANTHROPIC_MODEL (vd. claude-opus-5-5), với claude-cli là sonnet/opus/haiku")

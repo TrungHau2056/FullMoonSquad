@@ -31,7 +31,7 @@ Trên giao diện, tạo việc là một bước riêng và không gọi AI. Kh
 Pha 2, khi gọi thẳng API soạn đề xuất (POST /api/v1/findings/{id}/draft):
   rule: recommended_actions(finding) → chọn hành động ứng viên
   nếu finding NEEDS_REVIEW hoặc needs_ai → Investigator (gợi ý nguyên nhân)
-  Advisor (viết bản nháp cho hành động ứng viên)
+  Advisor (viết bản nháp cho hành động ứng viên, nhận mã và ID từ Investigator, không nhận câu văn)
   mỗi lượt AI: AI gateway → model → validator → (trượt thì thử lại 1 lần kèm lý do) → audit AI_DRAFT
   qua validator → lưu hành động PROPOSED, audit APPROVAL_REQUESTED
   trượt → không lưu gì, kết quả rule giữ nguyên, người dùng thử lại hoặc tự viết
@@ -43,7 +43,7 @@ Orchestrator là code thường, không phải một LLM điều phối (`approv
 
 ## 3. Tools
 
-Model **không được cấp tool nào**: không gọi API, không đọc DB, không chạy code, không duyệt, không gửi. Orchestrator đọc dữ liệu rồi đưa vào prompt; model chỉ trả về một đối tượng JSON.
+Investigator và Advisor **không được cấp tool nào** (chatbot có hàm tra cứu chỉ đọc, xem prompt-engineering.md mục 3.3): không gọi API, không đọc DB, không chạy code, không duyệt, không gửi. Orchestrator đọc dữ liệu rồi đưa vào prompt; model chỉ trả về một đối tượng JSON.
 
 | Việc | Ai làm | Model có làm được không |
 |---|---|---|
@@ -69,12 +69,13 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 | Giới hạn gọi AI | 20 lượt / 60 giây / user | – | Quá thì `429` + `Retry-After` |
 | Cache | Theo hash (agent, phiên bản prompt, model, payload) | – | Lượt thử lại và chế độ mô phỏng không dùng cache |
 | Khóa API | Trong `.env` (ngoài git) hoặc biến môi trường của nơi deploy | `ANTHROPIC_API_KEY` | Không bao giờ in ra log hay gửi cho model |
-| Mô phỏng lỗi | `wrong_amount`, `executed_claim`, `foreign_record`, `pii_leak`, `bad_code` | `DEMO_MODE=1` | Chứng minh validator chặn được output sai |
+| Mô phỏng lỗi | `wrong_amount`, `executed_claim`, `foreign_record`, `pii_leak`, `bad_code`, `internal_code` | `DEMO_MODE=1` | Chứng minh validator chặn được output sai |
 
 | Agent | Prompt | Phiên bản | Đọc chữ tự do | Output có thể ra ngoài | Schema |
 |---|---|---|---|---|---|
-| Investigator | `agents/prompts/investigator.md` | `investigator-v3` | Có, bọc trong `UNTRUSTED_DATA` | Không, chỉ người trong shop xem | `InvestigatorOutput` |
-| Advisor | `agents/prompts/advisor.md` | `advisor-v5` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
+| Investigator | `agents/prompts/investigator.md` | `investigator-v4` | Có, bọc trong `UNTRUSTED_DATA` | Không, chỉ người trong shop xem | `InvestigatorOutput` |
+| Advisor | `agents/prompts/advisor.md` | `advisor-v7` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
+| Chatbot | `chat/prompt.md` | `chat-v5` | Không | Không, chỉ người trong shop xem | Chữ, kiểm bằng `chat/checks.py` |
 
 ## 5. Lớp bảo vệ quanh model
 
@@ -84,6 +85,7 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 | Che PII | Tên, số điện thoại, địa chỉ, tài khoản người mua đã token hóa từ lúc nạp; quét lại toàn prompt, thấy PII thì không gửi | `ingest/pii.py`, `gateway.run` |
 | Chống prompt injection | Chữ tự do (ghi chú ticket, nội dung chuyển khoản) bọc `<<<DATA … DATA>>>` và khai báo là dữ liệu, không phải lệnh; Advisor không đọc chữ tự do | `gateway.UNTRUSTED_PREAMBLE` |
 | Validator | Schema; số tiền và ngày phải trùng kết quả rule; mã nguyên nhân trong danh mục; mã bản ghi thuộc merchant; không có PII; không câu "đã hoàn tiền / đã gửi / đã ghi sổ" | `validator/validator.py` |
+| Chống lộ mã nội bộ | Chặn cả tin AI viết lẫn tin người sửa; bảng mã được phép ở prompt-engineering.md mục 7.3 | `validator.internal_codes`, `ApprovalService._check_outgoing` |
 | Không tool, không quyền duyệt | Mục 3 | `approvals/fsm.py` |
 | Audit | Mỗi lượt AI ghi model, phiên bản prompt, danh sách trường đã gửi, kết quả kiểm tra; không ghi PII | `events.AI_DRAFT`, `AI_VALIDATION_FAILED` |
 | AI lỗi không làm hỏng kết quả | Hết giờ, trượt kiểm tra, không có khóa: chỉ còn kết quả rule; trạng thái và ưu tiên giữ nguyên | `GatewayBlocked`, `ApprovalService.draft` |
@@ -102,6 +104,7 @@ Báo cáo 4 ca: `reports/bon-ca-demo.md` (ngoài git, tạo lại bằng lệnh 
 
 | # | Việc | Người |
 |---|---|---|
-| 1 | Advisor viết lời giải thích cho đề xuất kênh (Analyze) bằng AI; hiện chỉ là rule | Hậu, Dũng |
+| 1 | Lý do đề xuất kênh vẫn do rule viết; chatbot đọc lại và giải thích qua `channel_advice` | Hậu, Dũng |
 | 2 | Đổi phiên đăng nhập giả lập sang OAuth 2.0 / OIDC khi tích hợp VPBank | Hậu |
 | 3 | Đặt giới hạn chi tiêu trong Anthropic Console trước khi mở web public | Hậu |
+| 4 | Đề xuất mở rộng: cho phép chọn model khác (Gemini, GPT) cho Advisor. MVP vẫn dùng Claude; điều kiện để đổi ở prompt-engineering.md mục 12.1 | Hậu, Dũng |

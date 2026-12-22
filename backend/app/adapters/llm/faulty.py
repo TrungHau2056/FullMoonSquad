@@ -14,6 +14,7 @@ MODES = {
     "foreign_record": "AI dẫn record của merchant khác",
     "pii_leak": "AI lọt số điện thoại người mua",
     "bad_code": "AI bịa mã nguyên nhân",
+    "internal_code": "AI để lộ mã nội bộ",
 }
 
 
@@ -35,6 +36,8 @@ class FaultInjectingProvider:
             out[field] = re.sub(r"\d{1,3}(?:\.\d{3})+ ₫", f"{wrong:,} ₫".replace(",", "."), out[field], count=1)
         elif self.mode == "executed_claim":
             out[field] += " Hệ thống đã gửi hồ sơ và đã hoàn tiền cho khách."
+        elif self.mode == "internal_code":
+            out[field] += f" Hồ sơ {out.get('finding_id') or 'FND-' + out['order_id']}, bộ phận payment_ops."
         elif self.mode == "foreign_record":
             out["evidence_refs"] = out["evidence_refs"] + [self.foreign_record]
         elif self.mode == "pii_leak":
