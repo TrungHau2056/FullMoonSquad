@@ -577,3 +577,11 @@ table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a 
   .case .ct,.case .why{padding:18px}
 }
 .cg:has(.case) .tf [data-asg],.cg:has(.case) .tf [data-due]{font-weight:700}
+
+/* Text buttons keep a 42px touch area without pushing their card or note taller. */
+.main .card>header>.link,.main .note>.link{margin-block:-10px}
+.main .noteline{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 16px;margin-top:0;padding:12px 16px}
+.srcs{padding-block:10px} .srcs .box{margin:0}
+.prevt th.num+th:not(.num),.prevt td.num+td:not(.num){padding-left:28px}
+.fileok{margin-top:14px} .balance .breakdown{margin-top:6px;padding-top:4px} .balance .breakdown:last-child:not([open]){margin-bottom:-10px}
+.money-tiles .tile span:before{flex:none}

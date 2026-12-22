@@ -273,7 +273,7 @@
       const at = get(".body") ? get(".body").scrollTop : 0;
       sheet.className = "sheet wide";
       sheet.innerHTML = `<header><h2>${choose ? "Tải file lên" : `Tải file lên: ${SRC[W.k][0].toLowerCase()}`}</h2><button class="link" data-x>Đóng</button></header><div class="body"><p class="wz">Bước ${W.step}/3: ${["chọn file", "ghép cột", "kiểm tra các dòng trước khi nhập"][W.step - 1]}</p>
-        ${[one, two, three][W.step - 1]()}<p class="err" role="alert" hidden></p>
+        ${[one, two, three][W.step - 1]()}<p class="err" role="alert" hidden></p>${W.step === 3 ? FILE_OK : ""}
         <div class="acts">${W.step > 1 ? '<button class="btn" data-bk>Quay lại</button>' : ""}<button class="btn p" data-nx ${(W.step === 1 && !W.raw) || (W.step === 3 && !W.p.rows_new) ? "disabled" : ""}>${W.step === 3 ? `Nhập ${f(W.p.rows_new)} dòng` : "Tiếp tục"}</button></div></div>`;
       if (W.step === W.was) get(".body").scrollTop = at;
       W.was = W.step;
@@ -435,7 +435,7 @@
       ${r.not_passed.length ? `<h3 class="grp">Chưa đạt</h3><div class="box">${r.not_passed.map(x => `<div class="line"><div><b>${x.subject_type === "chat" ? "Câu trả lời" : "Bản nháp"}${x.order_id ? ` về ${x.order_id}` : ""}</b><div class="sub small">Sai ${Object.keys(back).filter(k => !x[k]).map(k => back[k]).join(", ")}${x.note ? `. ${esc(x.note)}` : ""}</div></div></div>`).join("")}</div>` : ""}`;
   };
   window.settings = (kind, force) => {
-    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Cài đặt cửa hàng";
+    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Hệ thống";
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
     const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
