@@ -312,7 +312,7 @@ sequenceDiagram
     Note over ACC,AUD: Approval changes the status only. The app cannot move money or post to the books. An agent or the system can never approve.
 ```
 
-Approval rule (mentor V2): one approver by default. Above the limit or any book fix: the owner and one other person, in either order (22/12). A shop can choose "accountant always approves first" at set-up: accountant first, owner second, as in mentor V2. A shop with no accountant: owner first, then the person designated in Hệ thống › Nhân viên và phân quyền. A refund that succeeds is deducted once.
+Approval rule (mentor V2): one approver by default. Above the limit or any book fix: the owner and one other person, in either order (22/12). A shop can choose "accountant always approves first" at set-up: accountant first, owner second, as in mentor V2. A shop with no accountant: owner first, then the person designated in Thiết lập › Nhân viên và phân quyền. A refund that succeeds is deducted once.
 
 ## 5. Act outside the app, track and close
 
@@ -533,7 +533,7 @@ Items 1 to 3 of V1 are settled by the code: the four agents run as rules plus tw
 | # | What differs or is assumed | Confirm with |
 |---|---|---|
 | 1 | Who gives the first approval. Since 22/12 the shop chooses at set-up; the default lets the accountant or the owner go first, which differs from the BPMN and mentor V2, so please confirm. With "accountant always approves first": The owner approves first only when no other accountant can; the second approver must then be someone else (`approver2`) | Hậu, An Nguyên |
-| 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Hệ thống › Nhân viên và phân quyền (invite with role Người duyệt thay). The code calls this role `approver2` | Hậu |
+| 2 | A shop with no accountant: the owner approves first, a designated person second (mentor V2). The UI sets that person in Thiết lập › Nhân viên và phân quyền (invite with role Người duyệt thay). The code calls this role `approver2` | Hậu |
 | 3 | Link correction (ORD-00219/00220). Code: always two approvers because it changes the books. UI: one approver for the link, two for the separate book fix | Hậu, Quỳnh |
 | 4 | Receipt entry (Dr 112 / Cr 131) when money arrives: both the code and the UI draft it and need two approvers. Needs a check by someone who knows the shop's accounting, mainly when the carrier fee is booked on receipt | An Nguyên |
 | 5 | Daily run. BPMN: reconcile every day. Code: at start-up, after a bank file is imported, and when the user starts a re-run. No nightly schedule yet | Hậu |

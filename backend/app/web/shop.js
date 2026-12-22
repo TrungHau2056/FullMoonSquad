@@ -115,7 +115,7 @@
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
         <h2 class="runh">Chia sẻ với VPBank (không bắt buộc)</h2>
         ${Object.entries(PURPOSE).map(([k, p]) => `<label class="chk"><input type="checkbox" data-agree="${k}" ${p.now() ? "checked disabled" : (S.pick || {})[S.shop + k] ? "checked" : ""}> <span><b>${p.name}.</b> <span class="sub">${p.why}. VPBank xem: ${p.see.charAt(0).toLowerCase() + p.see.slice(1)}.</span></span></label>`).join("")}
-        <p class="sub small">Không chọn vẫn dùng được đầy đủ. Đổi lại bất cứ lúc nào trong Hệ thống.</p>
+        <p class="sub small">Không chọn vẫn dùng được đầy đủ. Đổi lại bất cứ lúc nào trong Thiết lập.</p>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
@@ -433,8 +433,13 @@
       async q => { await L.api(bridge.put(L.uid("own"), "/settings/approval", { single_approver_limit_vnd: int(q.get("l")), second_approver_invite_id: q.get("s") || null, approval_order: q.get("ord") })); return "Đã lưu quy tắc duyệt."; });
   };
 
+<<<<<<< HEAD
   /* ---------- Hệ thống: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
   SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"], ["terms", "Điều khoản và chia sẻ dữ liệu"]]],
+=======
+  /* ---------- Thiết lập: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
+  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"]]],
+>>>>>>> origin/main
     ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
     const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit()), both = free() ? "Cả hai, ai duyệt trước cũng được" : "Kế toán trước, chủ shop sau";
@@ -462,7 +467,7 @@
       ${r.not_passed.length ? `<h3 class="grp">Chưa đạt</h3><div class="box">${r.not_passed.map(x => `<div class="line"><div><b>${x.subject_type === "chat" ? "Câu trả lời" : "Bản nháp"}${x.order_id ? ` về ${x.order_id}` : ""}</b><div class="sub small">Sai ${Object.keys(back).filter(k => !x[k]).map(k => back[k]).join(", ")}${x.note ? `. ${esc(x.note)}` : ""}</div></div></div>`).join("")}</div>` : ""}`;
   };
   window.settings = (kind, force) => {
-    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Hệ thống";
+    const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Thiết lập";
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
     const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
