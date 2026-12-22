@@ -16,6 +16,6 @@
 Quy tắc chung:
 
 - Rule tính tiền và ngày. AI chỉ viết chữ, và chữ đó bị kiểm lại trước khi hiện.
-- AI không được duyệt. Kế toán duyệt trước; trên 1.000.000 ₫ hoặc sửa sổ thì chủ shop duyệt sau.
+- AI không được duyệt. Kế toán hoặc chủ shop duyệt; trên 1.000.000 ₫ hoặc sửa sổ thì cần cả hai, ai trước cũng được. Shop có thể chọn "Kế toán luôn duyệt trước" khi thiết lập.
 - Ứng dụng không chuyển tiền, không ghi sổ, không gửi gì cho đối tác.
 - Đẩy code lên `main` là web tự cập nhật.

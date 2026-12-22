@@ -55,7 +55,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, lf: "all", chg: {}, jump: ""};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", wt: "", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, pick: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -93,14 +93,27 @@ const BOT = {name: "Hệ thống", title: "Tự động"};
 /* Second approval: above the limit (claims to the same partner are added up) or any change to the books */
 function rule(a) {
   if (a.two != null) return a;
-  if (a.kind === "book" || a.kind === "loss") return {two: true, why: a.rcpt ? "áp dụng cho mọi bút toán ghi vào sổ kế toán" : "áp dụng cho mọi lần sửa sổ kế toán"};
+  if (a.kind === "book" || a.kind === "loss") return {two: true, why: "áp dụng cho mọi việc liên quan đến sổ kế toán"};
   const single = a.kind !== "claim" || ["Khách hàng", "Cửa hàng"].includes(a.to), shop = byId(a.oid).shop;
   const sum = single ? a.amt : Object.values(S.acts).filter(x => byId(x.oid).shop === shop && x.kind === "claim" && x.to === a.to && !["rej", "cancel"].includes(x.st)).reduce((t, x) => t + x.amt, 0);
   if (a.amt > limit()) return {two: true, why: `trên ${f(limit())} VND`};
   if (sum > limit()) return {two: true, why: `tổng yêu cầu gửi ${a.to} là ${f(sum)}, trên ${f(limit())} VND`};
   return {two: false, why: `đến ${f(limit())} VND, không sửa sổ kế toán`};
 }
-const mine = a => (S.role === "acc" && ["p1", "back"].includes(a.st)) || (S.role === "own" && a.st === "p2" && !a.third);
+/* Who may agree first is the shop's choice (set-up, Settings). "any": either the accountant or the owner; two-person tasks always need the owner. */
+const ORD = {any: ["Kế toán hoặc chủ shop", "Khoản trong hạn mức chỉ cần một người. Khoản lớn, sửa sổ, ghi lỗ cần cả hai, ai duyệt trước cũng được."],
+  accountant_first: ["Kế toán luôn duyệt trước", "Chủ shop chỉ duyệt khoản lớn, sửa sổ, ghi lỗ, sau khi kế toán đã duyệt."]};
+const ord = () => S.ord[S.shop] || "any", free = () => ord() === "any";
+/* a.mk: who drafted it by hand; that person cannot approve it, except a write-off, which always takes both */
+const canSign = (a, r = S.role) => {
+  if (!["acc", "own"].includes(r) || a.by.includes(r) || (a.mk === r && a.kind !== "loss")) return false;
+  if (a.st === "p2") return a.by.includes("own") ? r === "acc" : r === "own";
+  return ["p1", "back"].includes(a.st) && (r === "acc" || free() || (a.mk === "acc" && a.kind !== "loss"));
+};
+const third = a => a.st === "p2" && !canSign(a, "acc") && !canSign(a, "own"); // only the stand-in approver is left
+const mine = a => canSign(a) && !(a.st === "back" && S.role === "own");
+const stOf = a => third(a) ? ["Chờ người duyệt thay đồng ý", "o"] : a.st === "p2" && a.by.includes("own") ? ["Chờ kế toán đồng ý", "o"] : a.st === "p1" && free() ? ["Chờ tạo việc", "o"] : ST[a.st];
+const ordPick = (v, dis, inForm) => Object.entries(ORD).map(([k, [t, d]]) => `<label class="line ordp"><input type="radio" name="ord" ${inForm ? "" : 'data-set="ord"'} value="${k}" ${k === v ? "checked" : ""} ${dis ? "disabled" : ""}><div><b>${t}</b><div class="sub small">${d}</div></div></label>`).join("");
 const ST = {p1: ["Chờ kế toán tạo việc", "o"], p2: ["Chờ chủ shop đồng ý", "o"], back: ["Chờ kế toán trả lời", "o"], ok: ["Chưa làm", "s"], track: ["Đã gửi, chờ phản hồi", "s"], part: ["Đã thu một phần", "o"],
   no: ["Đối tác từ chối", "r"], wait: ["Chờ xác nhận hoàn tiền", "s"], rej: ["Đã bỏ đề xuất", "n"], cancel: ["Tiền đã về", "g"], closed: ["Hoàn tất", "g"]};
 const chip = ([t, c]) => `<span class="chip ${c}">${t}</span>`;
@@ -109,7 +122,7 @@ function status(o) {
   if (noData(o)) return ["Thiếu dữ liệu", "n"];
   if (o.state === "ok") return ["Đã khớp", "g"];
   if (o.state === "wait") return ["Đang về", "s"];
-  return isShut(o) ? ["Hoàn tất", "g"] : isDrop(o) ? ["Đã từ chối", "n"] : ST[lead(o).st];
+  return isShut(o) ? ["Hoàn tất", "g"] : isDrop(o) ? ["Đã từ chối", "n"] : stOf(lead(o));
 }
 const diff = o => {
   if (noData(o)) return "—";
@@ -249,6 +262,7 @@ function linked(k, h) {
 }
 const RUNS = ["Tải dữ liệu", "Ẩn thông tin người mua", "Tính số tiền dự kiến nhận", "Đối chiếu sao kê", "Phân loại chênh lệch"];
 const runList = () => `<ol class="run">${RUNS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>`;
+const ordSetup = () => `<h2 class="runh">Ai được duyệt việc?</h2><div class="box">${ordPick(S.pick[S.shop] || ord())}</div><p class="sub small">Đổi lại được trong Cài đặt cửa hàng.</p>`;
 function setupView() {
   const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Hồ sơ", "Nhập dữ liệu", "Đối soát lần đầu"], step = Math.min(n + 2, B.length);
   const nApi = all.filter(k => S.on[k] && how(k) && how(k).kind !== "file").length;
@@ -259,13 +273,14 @@ function setupView() {
       `
     : n === 1 ? `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
       <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
+      ${ordSetup()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`
     : "";
   return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${step}/${B.length} · ${B[step - 1]}</span></div><div class="ckbar" role="progressbar" aria-valuemin="0" aria-valuemax="${B.length}" aria-valuenow="${step}"><i style="width:${(step) / B.length * 100}%"></i></div></div>
     <section class="card big">${body}</section></div>`;
 }
 /* ---------- home ---------- */
-const actRow = a => { const o = byId(a.oid); return `<button class="row" data-go="${o.id}" data-a="${a.id}">${logo(o.p)}<span class="t">${a.name}${o.pr === "P0" && a.kind !== "book" ? '<span class="chip r">Ưu tiên</span>' : ""}${lateTask(a) ? '<span class="chip r">Trễ hạn</span>' : ""}</span><span class="a num">${f(a.amt)}</span><span class="d">${o.id} · ${["p1", "p2", "back", "rej"].includes(a.st) ? (o.short || o.p) : `${WHO[asgOf(a)].name} · hạn ${dmy(dueOf(a))}`}</span><span class="e">${chip([a.third ? "Chờ người duyệt khác" : stepChip(a), ST[a.st][1]])}</span></button>`; };
+const actRow = a => { const o = byId(a.oid); return `<button class="row" data-go="${o.id}" data-a="${a.id}">${logo(o.p)}<span class="t">${a.name}${o.pr === "P0" && a.kind !== "book" ? '<span class="chip r">Ưu tiên</span>' : ""}${lateTask(a) ? '<span class="chip r">Trễ hạn</span>' : ""}</span><span class="a num">${f(a.amt)}</span><span class="d">${o.id} · ${["p1", "p2", "back", "rej"].includes(a.st) ? (o.short || o.p) : `${WHO[asgOf(a)].name} · hạn ${dmy(dueOf(a))}`}</span><span class="e">${chip([stepChip(a), ST[a.st][1]])}</span></button>`; };
 /* owner's setup checklist on the home screen, like Sapo's: one open item at a time, hidden when all done */
 function checklist() {
   if (S.role !== "own") return "";
@@ -457,7 +472,7 @@ const QS = o => [[openAmt(o) > 0 ? "Vì sao thiếu tiền?" : openAmt(o) < 0 ? 
 function reply(o, k) {
   if (k === "why") return `${o.why}${o.calc.length ? " " + o.calc.map(([a, n]) => `${a}: ${sg(n)}`).join(". ") + "." : ""}`;
   if (k === "docs") { const m = o.chain.filter(c => c[2] === "miss"); return `Chứng từ của đơn: ${o.chain.map(c => `${c[0]} ${c[1]}`).join("; ")}.${m.length ? ` Cần xem kỹ: ${m.map(c => c[0].toLowerCase()).join(", ")}.` : ""}`; }
-  if (k === "who") return actsOf(o).length ? actsOf(o).map(a => { const r = rule(a); return `${a.name}: ${r.two ? "kế toán duyệt trước, chủ shop duyệt sau" : "kế toán duyệt"} (${r.why}).`; }).join(" ") : "Đơn chưa có việc cần duyệt.";
+  if (k === "who") return actsOf(o).length ? actsOf(o).map(a => { const r = rule(a); return `${a.name}: ${r.two ? free() ? "cần chủ shop và kế toán, ai duyệt trước cũng được" : "kế toán duyệt trước, chủ shop duyệt sau" : free() ? "kế toán hoặc chủ shop duyệt" : "kế toán duyệt"} (${r.why}).`; }).join(" ") : "Đơn chưa có việc cần duyệt.";
   if (k === "due") return o.dates.length ? datesOf(o).map(([a, v]) => `${a}: ${v}`).join(". ") + (o.state === "wait" ? ". Rủi ro hiện tại: 0 VND." : ".") : "Đơn không có hạn thanh toán.";
   if (k === "fee") { const [c, d, b] = o.fee3; return `Phí theo hợp đồng ${f(c)}. ${d == null ? `${o.p} chưa trả tiền nên chưa trừ phí.` : `${o.p} đã trừ ${f(d)}.`} Sổ kế toán ghi ${f(b)}.`; }
   return "Chỉ hỗ trợ câu hỏi về đơn này.";
@@ -525,8 +540,8 @@ const VERB = a => a.rcpt ? "ghi sổ" : a.kind === "claim" ? (a.to === "Cửa h�
 /* one progress model for every task: Tạo việc → Thực hiện → Hoàn thành. Waiting for a partner is still "Thực hiện". */
 const STEPS = ["Tạo việc", "Thực hiện", "Hoàn thành"];
 const stepOf = a => ({p1: 0, p2: 0, back: 0, ok: 1, track: 1, part: 1, no: 1, wait: 1, closed: 3, cancel: 3, rej: -1})[a.st];
-const doWhat = a => a.kind === "claim" ? (a.to === "Cửa hàng" ? "Kiểm tra tại cửa hàng" : `Gửi ${a.to}, chờ ${a.to} trả`) : a.kind === "refund" ? "Hoàn tiền cho khách" : a.kind === "link" ? "Gắn lại đơn" : a.rcpt ? "Ghi sổ" : "Sửa sổ kế toán";
-const stepChip = a => { const n = stepOf(a); return n < 0 ? ST.rej[0] : n > 2 ? "Hoàn thành" : `${n + 1}/3 ${STEPS[n]} · ${ST[a.st][0]}`; };
+const doWhat = a => a.kind === "claim" ? (a.to === "Cửa hàng" ? "Kiểm tra tại cửa hàng" : `Gửi ${a.to}, chờ ${a.to} trả`) : a.kind === "refund" ? "Hoàn tiền cho khách" : a.kind === "link" ? "Gắn lại đơn" : a.rcpt ? "Nhờ kế toán ghi sổ" : "Nhờ kế toán sửa sổ";
+const stepChip = a => { const n = stepOf(a); return n < 0 ? ST.rej[0] : n > 2 ? "Hoàn thành" : `${n + 1}/3 ${STEPS[n]} · ${stOf(a)[0]}`; };
 /* contact channel for the message: options by recipient; the first is Trợ lý AI's pick */
 const CHANS = (a, o) => a.kind === "refund" || a.to === "Khách hàng" ? [["Tin nhắn SMS", "số điện thoại khách đã lưu, đã ẩn"], ["Zalo", "nếu khách đã nhắn shop qua Zalo"], ["Email", "nếu khách để lại email"]]
   : a.to === "Cửa hàng" ? [["Nhóm Zalo cửa hàng", "ca thu ngân đọc trong ngày"], ["Gọi điện", "khi cần trả lời ngay"]]
@@ -548,24 +563,27 @@ function taskFields(a, k, edit, mf = "") {
     <label class="fld">Hạn hoàn thành<input class="in" type="date" data-due="${k}" value="${due}">${hint(why)}</label></div>${mf}</div>`;
 }
 function prop(a) {
-  const o = byId(a.oid), r = rule(a), k = a.oid + a.id, acc = S.role === "acc", B = (d, t, c = "") => `<button class="btn sm ${c}" data-act="${d}" data-k="${k}">${t}</button>`;
+  const o = byId(a.oid), r = rule(a), k = a.oid + a.id, acc = S.role === "acc", own = S.role === "own", sign = canSign(a), B = (d, t, c = "") => `<button class="btn sm ${c}" data-act="${d}" data-k="${k}">${t}</button>`;
   const at = {p1: 0, p2: 0, back: 0, ok: 1, track: 2, part: 2, no: 2, wait: 2, closed: 9, cancel: 9, rej: -1}[a.st];
   const line = p => { const y = a.by.includes(p), z = a.rejBy === p && a.st === "rej"; return `<li class="${y ? "y" : z ? "z" : ""}"><i>${y ? ic("ok", 11, 4) : z ? ic("x", 11, 4) : ""}</i>${y ? `${WHO[p].name} đã đồng ý tạo việc` : z ? `${WHO[p].name} bỏ đề xuất: ${esc(a.why2)}` : `${WHO[p].title} ${WHO[p].name} · chưa đồng ý`}</li>`; };
   const rc = RCPT(a, o), msg = a.msg && !S.aiDown, draft = (hd, ed) => msg ? `<div class="msg"><div class="mh"><b>${hd} <span class="chip g">Trợ lý AI soạn</span></b>${ed ? `<button class="link" data-act="copy" data-k="${k}">${ic("copy", 15, 2)} Sao chép</button>` : ""}</div><p class="small rcp">Gửi tới: <b>${rc[0]}</b> · ${rc[1]} <span class="sub">(${rc[2]})</span></p>${ed ? `<textarea class="in" data-msg="${k}" rows="8" aria-label="Tin soạn sẵn">${esc(a.msg)}</textarea>` : `<p>${esc(a.msg).replace(/\n+/g, "<br><br>")}</p>`}</div>` : a.msg ? '<p class="aid"><span class="chip">AI tạm ngừng</span> Chưa soạn được tin. Soạn tay hoặc thử lại sau.</p>' : "";
   let b = "", sim = "";
-  const doer = asgOf(a), mineToDo = a.st === "ok" && S.role === doer, edit = (a.st === "p1" && acc) || (a.st === "p2" && S.role === "own");
+  const doer = asgOf(a), mineToDo = a.st === "ok" && (S.role === doer || own), edit = sign && a.st !== "back";
   const mh = `Nội dung gửi ${toWho(a)}`, rcp = `<small class="rcp">Gửi tới: <b>${rc[0]}</b></small>`, CH0 = CHANS(a, o), ch = chanOf(a, o);
   const chf = !a.msg || END.includes(a.st) ? "" : edit ? `<label class="fld">Kênh gửi<select class="in" data-chan="${k}">${CH0.map(([c]) => `<option ${c === ch ? "selected" : ""}>${c}</option>`).join("")}</select>${!a.asg && !S.aiDown ? `<small class="aih">${ic("spark", 13, 2)} Trợ lý AI gợi ý: ${CH0[0][0].toLowerCase()}, vì ${CH0[0][1]}</small>` : ""}</label>`
     : `<div><dt>Kênh gửi</dt><dd>${ch}</dd></div>`;
   const mf = !a.msg || END.includes(a.st) ? "" : S.aiDown ? `<p class="aid"><span class="chip">AI tạm ngừng</span> Chưa soạn được nội dung. Soạn tay hoặc thử lại sau.</p>`
     : edit || mineToDo ? `<label class="fld">${mh}${rcp}<textarea class="in" data-msg="${k}" rows="7">${esc(a.msg)}</textarea>${edit && !a.asg ? `<small class="aih">${ic("spark", 13, 2)} Trợ lý AI soạn từ chứng từ của đơn</small>` : ""}${mineToDo ? `<button class="link copy" data-act="copy" data-k="${k}">${ic("copy", 15, 2)} Sao chép nội dung</button>` : ""}</label>`
     : `<div class="full"><dt>${mh}</dt><dd class="msgro">${rcp}${esc(a.msg).replace(/\n+/g, "<br>")}</dd></div>`;
-  if (a.st === "p1" && acc) b = `<div class="acts">${B("yes", r.two ? "Tạo việc, gửi chủ shop đồng ý" : "Tạo việc", "p")}${B("no", "Bỏ đề xuất", "x")}</div>`;
-  else if (a.st === "p2" && S.role === "own") b = `<div class="acts">${B("yes", "Đồng ý tạo việc", "p")}${B("ask", "Hỏi lại kế toán")}${B("no", "Bỏ đề xuất", "x")}</div>`;
-  else if (a.st === "back" && acc) b = `<label class="fld">Nội dung bổ sung<textarea class="in" data-ans="${k}" rows="6">${esc(S.aiDown ? "" : answer(o))}</textarea></label><p class="sub small">${S.aiDown ? "Nhập nội dung." : "Kiểm tra trước khi gửi."}</p><div class="acts">${B("reply", "Gửi chủ shop", "p")}</div>`;
-  else if (mineToDo) b = (a.kind === "claim" ? `<p class="small">Gửi nội dung trên cho ${a.to}, sau đó bấm Hoàn thành việc và nhập mã yêu cầu.</p>` : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, gửi nội dung trên cho khách, sau đó nhập mã hoàn tiền.</p>` : `<p class="small">${a.entry ? "Chép bút toán vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", "Hoàn thành việc", "p")}</div>`;
-  else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? "Chờ chủ shop đồng ý tạo việc" : a.st === "ok" ? `Chờ <strong>${WHO[doer].name}</strong> thực hiện, hạn <strong class="num">${dmy(dueOf(a))}</strong>` : a.st === "back" ? "Chờ kế toán trả lời" : "Chờ kế toán tạo việc"}</p>`;
-  else if (["no", "part"].includes(a.st) && acc && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${f(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
+  const askNo = `${own && a.st !== "back" ? B("ask", "Hỏi lại kế toán") : ""}${B("no", "Bỏ đề xuất", "x")}`;
+  if (a.st === "p1" && sign) b = `<div class="acts">${B("yes", r.two ? `Tạo việc, gửi ${own ? "kế toán" : "chủ shop"} đồng ý` : "Tạo việc", "p")}${askNo}</div>`;
+  else if (a.st === "p1" && own && a.mk !== "own") b = `<p class="sub small wt">${ic("clock", 15, 2)} Chờ kế toán tạo việc</p><div class="acts">${askNo}</div>`;
+  else if (a.st === "p2" && sign) b = `<div class="acts">${B("yes", "Đồng ý tạo việc", "p")}${askNo}</div>`;
+  else if (a.st === "back" && own && sign) b = `<p class="sub small wt">${ic("clock", 15, 2)} Chờ kế toán trả lời. Bạn vẫn có thể tạo việc ngay.</p><div class="acts">${B("yes", r.two ? "Tạo việc, gửi kế toán đồng ý" : "Tạo việc")}${askNo}</div>`;
+  else if (a.st === "back" && acc) b = `<label class="fld">Nội dung bổ sung<textarea class="in" data-ans="${k}" rows="6">${esc(S.aiDown ? "" : answer(o))}</textarea></label><p class="sub small">${S.aiDown ? "Nhập nội dung." : "Kiểm tra trước khi gửi."}</p><div class="acts">${B("reply", r.two ? "Trả lời, gửi chủ shop đồng ý" : "Trả lời và tạo việc", "p")}</div>`;
+  else if (mineToDo) b = (a.kind === "claim" ? `<p class="small">Gửi nội dung trên cho ${a.to}, sau đó bấm Hoàn thành việc và nhập mã yêu cầu.</p>` : a.kind === "refund" ? `<p class="small">Hoàn ${f(a.amt)} VND trên trang quản lý ${o.p}, gửi nội dung trên cho khách, sau đó nhập mã hoàn tiền.</p>` : `<p class="small">${a.entry ? "Ứng dụng không ghi sổ. Kế toán kiểm tra gợi ý, tự ghi vào phần mềm kế toán" : `Thực hiện trên ${a.kind === "link" ? "phần mềm bán hàng" : "sổ kế toán"}`}, sau đó nhập số chứng từ.</p>`) + `<div class="acts">${B("did", "Hoàn thành việc", "p")}</div>`;
+  else if (["p1", "back", "p2", "ok"].includes(a.st)) b = `<p class="sub small wt">${ic("clock", 15, 2)} ${a.st === "p2" ? `${stOf(a)[0]} tạo việc` : a.st === "ok" ? `Chờ <strong>${WHO[doer].name}</strong> thực hiện, hạn <strong class="num">${dmy(dueOf(a))}</strong>` : a.st === "back" ? "Chờ kế toán trả lời" : "Chờ kế toán tạo việc"}</p>`;
+  else if (["no", "part"].includes(a.st) && (acc || own) && !S.acts[a.oid + "L1"]) b = `<div class="acts">${B("loss", `Ghi lỗ ${f(openAmt(o))}`)}</div><p class="sub small">Áp dụng khi không thể thu hồi.</p>`;
   if (a.st === "track" || a.st === "part") sim = a.to === "Cửa hàng" ? `<div class="acts">${B("full", "Đã tìm ra")}${B("deny", "Không tìm ra")}</div>` : `<div class="acts">${B("full", "Trả đủ")}${a.st === "track" ? B("half", "Trả một phần") + B("deny", "Từ chối") : ""}${B("mute", "Không phản hồi")}</div>`;
   if (a.st === "wait") sim = `<div class="acts">${B("full", `${o.p} xác nhận đã hoàn`)}</div>`;
   const up = ["chủ shop", "cán bộ VPBank", "bộ phận hỗ trợ của " + a.to];
@@ -573,17 +591,17 @@ function prop(a) {
     ${at === 0 ? `<p class="small sug">${ic("spark", 14, 2)} <b>Đề xuất của Trợ lý AI, chưa có trong Việc cần làm.</b> Kiểm tra các trường bên dưới, sửa nếu cần, rồi bấm Tạo việc.</p>`
       : at > 0 ? `<p class="small added">${ic("ok", 14, 2.5)} <b>Đã thêm vào Việc cần làm</b>${a.made ? ` lúc ${a.made}` : ""} · <a class="link" href="#/viec">Mở Việc cần làm</a></p>` : ""}
     ${a.st === "rej" ? "" : taskFields(a, k, edit, chf + mf)}
-    ${r.two && (a.st === "rej" || a.by.length || at === 0) ? `<div class="ap"><p class="sub small">Cần kế toán và chủ shop cùng đồng ý tạo việc vì ${r.why}.</p><ul>${line("acc")}${line("own")}</ul></div>` : a.st === "rej" ? `<div class="ap"><ul>${line("acc")}</ul></div>` : ""}
+    ${r.two && (a.st === "rej" || a.by.length || at === 0) ? `<div class="ap"><p class="sub small">Cần kế toán và chủ shop cùng đồng ý tạo việc vì ${r.why}.${free() ? " Ai đồng ý trước cũng được." : ""}</p><ul>${line("acc")}${line("own")}</ul></div>` : a.st === "rej" ? `<div class="ap"><ul>${line(a.rejBy || "acc")}</ul></div>` : ""}
     ${a.ques ? `<div class="qa"><p><b>Chủ shop:</b> ${esc(a.ques)}</p>${a.ans ? `<p><b>Kế toán:</b> ${esc(a.ans).replace(/\n+/g, "<br>")}</p>` : ""}</div>` : ""}
     ${a.ref ? `<p class="sentl">${ic("ok", 15, 2.5)} ${a.kind === "claim" ? "Đã gửi" : "Đã ghi"} ${f(a.sent)} VND, mã ${esc(a.ref)}${a.rem && !END.includes(a.st) ? `. Nhắc ngày ${a.rem}` : ""}</p>` : ""}
     ${a.st === "cancel" ? '<p class="note g">Tiền đã về trước khi gửi. Yêu cầu đã tự hủy.</p>' : ""}${a.esc && !END.includes(a.st) ? `<p class="note w">Quá hạn phản hồi. Đã báo ${up.slice(0, a.esc).join(", ")}.</p>` : ""}${a.st === "no" ? `<p class="note">${a.to === "Cửa hàng" ? "Chưa xác định được nguyên nhân." : a.to + " từ chối. Bổ sung chứng từ hoặc ghi lỗ."}</p>` : ""}
     ${a.st === "rej" ? "" : entry(a)}
-    ${stepOf(a) >= 0 ? `<p class="pathh small sub">Tiến độ</p><ol class="path">${STEPS.map((t, i) => `<li class="${i < stepOf(a) ? "y" : i === stepOf(a) ? "now" : ""}">${t}${i === 1 ? `<small>${doWhat(a)}</small>` : ""}</li>`).join("")}</ol><p class="small sub pnow">${stepOf(a) > 2 ? "Việc đã xong." : `Bước ${stepOf(a) + 1}/3 · ${ST[a.st][0]}`}</p>` : ""}
+    ${stepOf(a) >= 0 ? `<p class="pathh small sub">Tiến độ</p><ol class="path">${STEPS.map((t, i) => `<li class="${i < stepOf(a) ? "y" : i === stepOf(a) ? "now" : ""}">${t}${i === 1 ? `<small>${doWhat(a)}</small>` : ""}</li>`).join("")}</ol><p class="small sub pnow">${stepOf(a) > 2 ? "Việc đã xong." : `Bước ${stepOf(a) + 1}/3 · ${stOf(a)[0]}`}</p>` : ""}
     ${b}${sim ? `<div class="sim"><span>Giả lập</span>${sim}</div>` : ""}</article>`;
 }
 /* journal entry drafted from the books and the bank line */
 const entryText = a => a.entry.map(([s, c, , id, n]) => `${s} ${c} (${id}): ${f(n)}`).join("\n") + (a.later ? "\n" + a.later : "");
-const entry = a => !a.entry ? "" : `<div class="msg ent"><div class="mh"><b>Bút toán soạn sẵn</b>${a.st === "ok" && S.role === "acc" ? `<button class="link" data-act="copy" data-k="${a.oid + a.id}">${ic("copy", 15, 2)} Sao chép</button>` : ""}</div>
+const entry = a => !a.entry ? "" : `<div class="msg ent"><div class="mh"><b>Gợi ý bút toán cho kế toán</b>${a.st === "ok" && ["acc", "own"].includes(S.role) ? `<button class="link" data-act="copy" data-k="${a.oid + a.id}">${ic("copy", 15, 2)} Sao chép</button>` : ""}</div>
   <table><tbody>${a.entry.map(([s, c, t, id, n]) => `<tr class="${s === "Có" ? "cr" : ""}"><th scope="row">${s} ${c}</th><td>${t}<small>${id}</small></td><td class="num">${f(n)}</td></tr>`).join("")}</tbody></table>${a.later ? `<p class="small">${a.later}</p>` : ""}</div>`;
 /* evidence summary drafted for the accountant when the owner asks back */
 const answer = o => `${o.why}\n\nChứng từ: ${o.chain.map(c => `${c[0]}: ${c[1]}`).join("; ")}.`;
@@ -690,7 +708,7 @@ function feeBlock(own) {
 /* ---------- log, settings, bank ---------- */
 const LCAT = [["all", "Tất cả"], ["imp", "Nhập dữ liệu"], ["fee", "Biểu phí"], ["run", "Đối soát"], ["apv", "Duyệt"], ["res", "Kết quả"], ["etc", "Khác"]];
 const catOf = w => /Nhập file|Đồng bộ|nguồn dữ liệu|Kết nối nguồn/.test(w) ? "imp" : /biểu phí/i.test(w) ? "fee" : /^Đối soát/.test(w) ? "run" : /^(Duyệt|Từ chối|Yêu cầu bổ sung|Bổ sung thông tin|Đề xuất ghi lỗ)/.test(w) ? "apv"
-  : /^(Đã |Tiền đã về|Hủy yêu cầu|Khách đã nhận|Chưa tìm ra|Quá hạn|Soạn bút toán|Kiểm tra trước)| từ chối$/.test(w) ? "res" : "etc";
+  : /^(Đã |Tiền đã về|Hủy yêu cầu|Khách đã nhận|Chưa tìm ra|Quá hạn|Gợi ý bút toán|Kiểm tra trước)| từ chối$/.test(w) ? "res" : "etc";
 function logTab() {
   const l = S.log.filter(x => x.shop === S.shop && (S.lf === "all" || catOf(x.what) === S.lf));
   return `${head("Nhật ký", "")}<div class="tabs lft" role="tablist">${LCAT.map(([k, v]) => `<button role="tab" aria-selected="${S.lf === k}" data-lf="${k}">${v}</button>`).join("")}</div>
@@ -730,9 +748,9 @@ function memTab(own) {
   return `${head("Nhân viên và phân quyền", "", own ? '<button class="btn sm" data-do="invite">Mời nhân viên</button>' : "")}${ro(own)}
     <div class="box">${MEMS().map(m => `<div class="line"><i class="av">${esc(m.ini)}</i><div><b>${esc(m.name)}</b>${m.chip ? ` <span class="chip ${m.wait ? "o" : ""}">${m.chip}</span>` : ""}<div class="sub small">${m.role} · ${m.note}</div></div></div>`).join("")}</div>
     <h3 class="grp">Quy tắc duyệt</h3><div class="box">
-    <div class="line"><div><b>Mặc định</b><div class="sub small">Kế toán duyệt, 1 người</div></div><span class="swt on">Đang áp dụng</span></div>
-    <label class="line"><div><b>Hạn mức kế toán tự duyệt</b><div class="sub small">Vượt hạn mức cần chủ shop duyệt. Tối đa ${f(MAX)} VND</div></div><input class="in num" data-set="lim" inputmode="numeric" value="${f(limit())}" ${own ? "" : "disabled"}></label>
-    <div class="line"><div><b>Vượt hạn mức hoặc sửa sổ kế toán</b><div class="sub small">Kế toán duyệt trước, chủ shop duyệt sau</div></div><span class="swt on">Bắt buộc</span></div>
+    ${ordPick(ord(), !own)}
+    <label class="line"><div><b>Hạn mức một người duyệt</b><div class="sub small">Vượt hạn mức cần thêm người thứ hai. Tối đa ${f(MAX)} VND</div></div><input class="in num" data-set="lim" inputmode="numeric" value="${f(limit())}" ${own ? "" : "disabled"}></label>
+    <div class="line"><div><b>Vượt hạn mức hoặc sửa sổ kế toán</b><div class="sub small">${free() ? "Cần cả kế toán và chủ shop" : "Kế toán duyệt trước, chủ shop duyệt sau"}</div></div><span class="swt on">Bắt buộc</span></div>
     <label class="line"><div><b>Khi không có kế toán</b><div class="sub small">Chủ shop duyệt trước, người được chỉ định duyệt sau${(S.mem[S.shop] || []).length ? "" : ". Mời nhân viên để chỉ định"}</div></div><select class="in" data-set="alt" ${own ? "" : "disabled"}><option value="">Chưa chỉ định</option>${(S.mem[S.shop] || []).map(m => `<option ${S.alt[S.shop] === m.name ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></div>`;
 }
 const NOTI = [["daily", "Tóm tắt hằng ngày", "8:00 mỗi sáng"], ["wait", "Việc chờ duyệt", "Yêu cầu cần bạn duyệt"], ["late", "Khoản quá hạn", "Đối tác chưa trả sau hạn thanh toán"], ["diff", "Tiền về khác dự kiến", "Số tiền nhận khác số tính theo biểu phí"]];
@@ -802,19 +820,19 @@ const OWED = ["COD_NOT_REMITTED", "SETTLEMENT_LATE"];
 function receipt(o, n) {
   if (!OWED.includes(o.rc) || n <= 0) return false;
   const i = actsOf(o).filter(x => x.rcpt).length + 1, id = "R" + i;
-  S.acts[o.id + id] = {id, oid: o.id, kind: "book", rcpt: true, name: i > 1 ? `Ghi sổ tiền ${o.p} trả, lần ${i}` : `Ghi sổ tiền ${o.p} trả`, amt: n, to: "Sổ kế toán", note: `Báo Có ngân hàng, đơn ${o.id}`, msg: "",
+  S.acts[o.id + id] = {id, oid: o.id, kind: "book", rcpt: true, name: i > 1 ? `Nhờ kế toán ghi sổ tiền ${o.p} trả, lần ${i}` : `Nhờ kế toán ghi sổ tiền ${o.p} trả`, amt: n, to: "Sổ kế toán", note: `Báo Có ngân hàng, đơn ${o.id}`, msg: "",
     entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, n], ["Có", "131", "Phải thu khách hàng", o.id, n]], st: "p1", by: []};
-  say("Soạn bút toán ghi sổ", `${f(n)} VND`, o.id, BOT, "Báo Có ngân hàng"); return true;
+  say("Gợi ý bút toán ghi sổ", `${f(n)} VND`, o.id, BOT, "Báo Có ngân hàng"); return true;
 }
 
 const DO = {
   yes(a, o) {
-    const r = rule(a), me = WHO[S.role], rc = a.msg ? RCPT(a, o) : null;
-    ask(r.two && S.role === "own" ? "Đồng ý tạo việc" : "Tạo việc", `<p class="note">Tạo việc chỉ giao việc cho người thực hiện. Người đó vẫn phải tự làm và bấm Hoàn thành việc.</p><div><span class="sub">${esc(a.tname || a.name)}</span><div class="amt num">${vnd(a.amt)}</div></div>${kv([["Đơn hàng", o.id], ["Người tạo", `${me.name}, ${me.title.toLowerCase()}`], ["Người thực hiện", `${WHO[asgOf(a)].title} ${WHO[asgOf(a)].name}`], ["Hạn hoàn thành", dmy(dueOf(a))], ...(r.two ? [["Cần đồng ý", `${S.role === "acc" ? 1 : 2}/2 người`]] : []), ...(rc ? [["Gửi tới", rc[0]], ["Kênh gửi", chanOf(a, o)]] : [])])}${rc ? `<label class="chk"><input type="checkbox" name="c"> Đã kiểm tra người nhận (${rc[2].toLowerCase()})</label>` : ""}<p class="sub small">${r.two && S.role === "acc" ? "Chủ shop cần đồng ý thì việc mới được giao." : ""}</p>`, r.two && S.role === "own" ? "Đồng ý tạo việc" : "Tạo việc", d => {
+    const r = rule(a), me = WHO[S.role], rc = a.msg ? RCPT(a, o) : null, last = a.by.length > 0, other = S.role === "own" ? "Kế toán" : "Chủ shop";
+    ask(last ? "Đồng ý tạo việc" : "Tạo việc", `<p class="note">Tạo việc chỉ giao việc cho người thực hiện. Người đó vẫn phải tự làm và bấm Hoàn thành việc.</p><div><span class="sub">${esc(a.tname || a.name)}</span><div class="amt num">${vnd(a.amt)}</div></div>${kv([["Đơn hàng", o.id], ["Người tạo", `${me.name}, ${me.title.toLowerCase()}`], ["Người thực hiện", `${WHO[asgOf(a)].title} ${WHO[asgOf(a)].name}`], ["Hạn hoàn thành", dmy(dueOf(a))], ...(r.two ? [["Cần đồng ý", `${a.by.length + 1}/2 người`]] : []), ...(rc ? [["Gửi tới", rc[0]], ["Kênh gửi", chanOf(a, o)]] : [])])}${rc ? `<label class="chk"><input type="checkbox" name="c"> Đã kiểm tra người nhận (${rc[2].toLowerCase()})</label>` : ""}<p class="sub small">${r.two && !last ? `${other} cần đồng ý thì việc mới được giao.` : ""}</p>`, last ? "Đồng ý tạo việc" : "Tạo việc", d => {
       if (rc && !d.get("c")) return "Kiểm tra người nhận trước khi duyệt.";
       a.by.push(S.role); Object.assign(a, {two: r.two, why: r.why});
       say(`Duyệt ${r.two ? `lần ${a.by.length}` : ""}`.trim(), `${a.name}, ${f(a.amt)} VND`, o.id, null, `Quy tắc duyệt: ${r.why}`);
-      if (r.two && a.by.length < 2) { a.st = "p2"; toast("Đã gửi chủ shop. Việc sẽ vào Việc cần làm khi chủ shop đồng ý."); return; }
+      if (r.two && a.by.length < 2) { a.st = "p2"; toast(`Đã gửi ${other.toLowerCase()}. Việc sẽ vào Việc cần làm khi ${other.toLowerCase()} đồng ý.`); return; }
       if (a.early) { const m = openAmt(o); a.st = "cancel"; recover(o, Math.abs(o.exp)); say("Hủy yêu cầu", "tiền đã về", o.id, BOT, "Sao kê ngân hàng"); toast(receipt(o, m) ? "Tiền đã về, yêu cầu đã tự hủy. Cần ghi sổ khoản đã nhận." : "Tiền đã về, yêu cầu đã tự hủy."); return; }
       a.st = "ok"; a.made = new Date().toTimeString().slice(0, 5); if (a.msg2) a.msg = a.msg2; say("Kiểm tra trước khi thực hiện", "chênh lệch chưa thay đổi", o.id, BOT, "Đối soát lại với sao kê mới nhất"); toast(`Đã thêm vào Việc cần làm. Giao cho ${WHO[asgOf(a)].name}, hạn ${dmy(dueOf(a))}.`);
     });
@@ -828,12 +846,12 @@ const DO = {
   ask(a, o) {
     ask("Yêu cầu bổ sung", `<label>Nội dung cần bổ sung<textarea class="in" name="w" maxlength="300" placeholder="Ví dụ: chứng từ J&amp;T đã thu tiền"></textarea></label>`, "Gửi kế toán", d => {
       const w = d.get("w").trim(); if (!w) return "Nhập nội dung cần bổ sung.";
-      Object.assign(a, {st: "back", ques: w, ans: ""}); say("Yêu cầu bổ sung", `${a.name}. ${w}`, o.id); toast("Đã gửi kế toán.");
+      Object.assign(a, {st: "back", ques: w, ans: "", by: []}); say("Yêu cầu bổ sung", `${a.name}. ${w}`, o.id); toast("Đã gửi kế toán.");
     });
   },
   reply(a, o) {
     const w = $(`[data-ans="${a.oid + a.id}"]`).value.trim(); if (!w) return toast("Nhập nội dung bổ sung.");
-    Object.assign(a, {st: "p2", ans: w}); say("Bổ sung thông tin", a.name, o.id); toast("Đã gửi chủ shop."); render(true);
+    const r = rule(a); Object.assign(a, {st: r.two ? "p2" : "ok", ans: w, by: ["acc"], two: r.two, why: r.why}); say("Bổ sung thông tin", a.name, o.id); toast(r.two ? "Đã gửi chủ shop." : "Đã trả lời và tạo việc."); render(true);
   },
   copy(a) {
     const box = $(`[data-msg="${a.oid + a.id}"]`), text = box ? box.value : entryText(a);
@@ -980,12 +998,12 @@ const CMD = {
   limedit() {
     sheet.classList.remove("wide", "api");
     sheet.innerHTML = `<header><h2>Quy tắc duyệt</h2><button class="link" data-x>Đóng</button></header><div class="body">
-      <label>Hạn mức kế toán tự duyệt (VND)<input class="in num" data-lim inputmode="numeric" value="${f(limit())}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Khoản trên hạn mức và mọi lần sửa sổ kế toán cần chủ shop duyệt thêm.</p>
+      <label>Hạn mức một người duyệt (VND)<input class="in num" data-lim inputmode="numeric" value="${f(limit())}"></label><p class="sub small">Tối đa ${f(MAX)} VND. Khoản trên hạn mức và mọi lần sửa sổ kế toán cần hai người duyệt.</p>
       <div class="acts"><button class="btn" data-x2>Hủy</button><button class="btn p" data-save>Lưu</button></div></div>`;
     const close = () => sheet.close();
     $("[data-x]", sheet).onclick = close; $("[data-x2]", sheet).onclick = close;
     $("[data-save]", sheet).onclick = () => { const n = int($("[data-lim]", sheet).value); if (!n || n > MAX) return toast(`Hạn mức từ 1 đến ${f(MAX)} VND.`);
-      if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức kế toán tự duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } close(); render(true); };
+      if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } close(); render(true); };
     if (!sheet.open) sheet.showModal();
   },
   uplpick() { S.how = S.how || {}; uplPick(); },
@@ -1030,7 +1048,7 @@ const CMD = {
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
     const go = $('[data-do="first"]'); go.classList.add("busy"); go.innerHTML = `<span class="spin" aria-hidden="true"></span>Đang đối soát…`;
-    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
+    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; if (S.pick[S.shop]) S.ord[S.shop] = S.pick[S.shop]; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
   },
   finish() { S.ready = true; open_("#/hom-nay"); toast("Đã hoàn thành thiết lập."); },
   sales() { toast("Chưa hỗ trợ trong bản demo."); },
@@ -1135,8 +1153,9 @@ document.addEventListener("change", e => {
   else if (d.set === "role") { S.role = v; S.wt = ""; render(true); }
   else if (d.set === "shop") setShop(v);
   else if (d.set === "alt") { S.alt[S.shop] = v; say("Chỉ định người duyệt thứ hai", v || "Bỏ chỉ định", "", null, "Áp dụng khi shop không có kế toán"); toast("Đã lưu."); render(true); }
+  else if (d.set === "ord") { if (route()[0] === "bat-dau") { S.pick[S.shop] = v; return; } S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
   else if (d.set === "ch") { S.ch = v; render(true); }
-  else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức kế toán tự duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
+  else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
   else { S[d.set] = v; $("#list").innerHTML = listHtml(); }
 });
 addEventListener("hashchange", () => { if (route()[0] !== "bat-dau") S.ready = true; render(); $("#main").focus({preventScroll: true}); });

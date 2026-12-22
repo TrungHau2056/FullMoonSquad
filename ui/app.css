@@ -577,3 +577,4 @@ table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a 
   .case .ct,.case .why{padding:18px}
 }
 .cg:has(.case) .tf [data-asg],.cg:has(.case) .tf [data-due]{font-weight:700}
+.ordp,.sheet label.ordp{display:flex;align-items:center;justify-content:flex-start;gap:12px;cursor:pointer} .ordp input{flex:none;width:18px;height:18px;accent-color:var(--green-d)}

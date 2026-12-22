@@ -266,6 +266,11 @@ def approval_limit(conn, merchant_id: str) -> int:
     return r[0] if r else config.TWO_APPROVER_THRESHOLD_VND
 
 
+def approval_order(conn, merchant_id: str) -> str:
+    """Ai được duyệt trước: "any" (mặc định) hoặc "accountant_first". Shop lưu cài đặt trước khi có lựa chọn này thì theo mặc định."""
+    return shop_row(conn, "approval_settings", merchant_id).get("approval_order") or "any"
+
+
 def void_approvals(conn, action_id: str, at: str) -> None:
     conn.execute("UPDATE action_approvals SET voided_at = ? WHERE action_id = ? AND voided_at IS NULL", (at, action_id))
 
