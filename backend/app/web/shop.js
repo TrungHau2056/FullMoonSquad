@@ -89,17 +89,23 @@
       : `<span class="chip ${h ? (h.kind === "file" ? "s" : "g") : ""}">${h ? (h.kind === "file" ? "File" : "API") : "Dữ liệu mẫu"}</span>${h ? `<span class="swt on">${esc(h.kind === "file" ? "Đã tải lên" : h.name)}</span>` : ""}<button class="link" data-do="unlink" data-s="${k}">Gỡ</button>`;
     return `<div class="line src"><div><b>${SRC[k][0]}</b><div class="sub small">${SRC[k][1]}</div></div><div class="srcact">${st}</div></div>`;
   };
+  /* one upload button on the setup screen; the sources are listed in this window */
+  CMD.uplpick = () => {
+    sheet.className = "sheet wide";
+    sheet.innerHTML = `<header><h2>Tải file lên</h2><button class="link" data-x>Đóng</button></header><div class="body"><div class="box">${used().map(srcStat).join("")}</div><p class="sub small">${FILES}</p><div class="acts"><button class="btn p" data-done>Xong</button></div></div>`;
+    get("[data-x]").onclick = get("[data-done]").onclick = () => sheet.close();
+    sheet.querySelectorAll("[data-do]").forEach(b => { b.onclick = e => { e.stopPropagation(); if (b.dataset.do === "upl") return wizard(b.dataset.s); sheet.close(); CMD.unlink(b); }; });
+    if (!sheet.open) sheet.showModal();
+  };
   window.setupView = () => {
     const n = Math.min(S.step + 1, 2), all = used(), on = all.filter(k => S.on[k]), api = all.filter(k => S.on[k] && how(k) && how(k).kind === "api").length;
     const body = n === 1 ? `<h1>Kết nối dữ liệu bán hàng</h1>
         <p class="sub">Chỉ dùng tệp thử đã ẩn thông tin người mua. Bạn cũng có thể xem thử ngay với dữ liệu mẫu.</p>
-        ${!on.length?'<div class="acts"><button class="btn p" data-do="next">Xem thử với dữ liệu mẫu</button></div>':""}
         <div class="apicta"><span class="apii">${ic("sync", 22, 2)}</span><div><b>${api ? `Đã kết nối ${api}/${all.length} nguồn` : "Kết nối phần mềm"}</b><small>Mỗi nguồn nối được nhiều đối tác, ví dụ cả GHN và J&T</small></div><button class="btn" data-do="apiwin">${api ? "Quản lý" : "Kết nối"}</button></div>
-        <h2 class="runh">Hoặc tải file lên</h2><div class="box">${all.map(srcStat).join("")}</div><p class="sub small">Đã có dữ liệu ${on.length}/${all.length} nguồn. ${FILES}. Nguồn chưa nối sẽ dùng dữ liệu mẫu.</p>
+        <div class="apicta upcta"><span class="apii">${ic("up", 22, 2)}</span><div><b>Hoặc tải file lên</b><small>Đã có dữ liệu ${on.length}/${all.length} nguồn. Nguồn chưa có sẽ dùng dữ liệu mẫu</small></div><button class="btn" data-do="uplpick">Tải file lên</button></div>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
       : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
-        ${ordSetup()}
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
@@ -122,9 +128,6 @@
       const gone = data().settings.sources.filter(s => s.status === "DISCONNECTED");
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
-      const a = data().settings.approval, pick = S.pick[shop];
-      if (pick && pick !== a.approval_order) await L.api(bridge.put(u, "/settings/approval", { single_approver_limit_vnd: a.single_approver_limit_vnd, second_approver_invite_id: a.second_approver_invite_id, approval_order: pick }));
-      delete S.pick[shop];
       await L.api(bridge.put(u, "/settings/setup"));
       if (!S.fin[shop]) await L.api(bridge.post(u, "/consent", { purpose: "FINANCING", scope: SHARE, days: 365 })); // đã đồng ý điều khoản lúc đăng ký
       S.ready = true; S.step = 0; S.ckshut[shop] = false;

@@ -54,7 +54,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, pick: {}, lf: "all", chg: {}, jump: ""};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, tpl: a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -263,7 +263,6 @@ function linked(k, h) {
 }
 const RUNS = ["Tải dữ liệu", "Ẩn thông tin người mua", "Tính số tiền dự kiến nhận", "Đối chiếu sao kê", "Phân loại chênh lệch"];
 const runList = () => `<ol class="run">${RUNS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>`;
-const ordSetup = () => `<h2 class="runh">Ai được duyệt việc?</h2><div class="box">${ordPick(S.pick[S.shop] || ord())}</div><p class="sub small">Đổi lại được trong Cài đặt cửa hàng.</p>`;
 function setupView() {
   const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Hồ sơ", "Nhập dữ liệu", "Đối soát lần đầu"], step = Math.min(n + 2, B.length);
   const nApi = all.filter(k => S.on[k] && how(k) && how(k).kind !== "file").length;
@@ -274,7 +273,6 @@ function setupView() {
       `
     : n === 1 ? `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
       <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
-      ${ordSetup()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`
     : "";
   return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${step}/${B.length} · ${B[step - 1]}</span></div><div class="ckbar" role="progressbar" aria-valuemin="0" aria-valuemax="${B.length}" aria-valuenow="${step}"><i style="width:${(step) / B.length * 100}%"></i></div></div>
@@ -1133,7 +1131,7 @@ const CMD = {
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
     const go = $('[data-do="first"]'); go.classList.add("busy"); go.innerHTML = `<span class="spin" aria-hidden="true"></span>Đang đối soát…`;
-    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; if (S.pick[S.shop]) S.ord[S.shop] = S.pick[S.shop]; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
+    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
   },
   finish() { S.ready = true; open_("#/hom-nay"); toast("Đã hoàn thành thiết lập."); },
   sales() { toast("Chưa hỗ trợ trong bản demo."); },
@@ -1238,7 +1236,7 @@ document.addEventListener("change", e => {
   else if (d.set === "role") { S.role = v; render(true); }
   else if (d.set === "shop") setShop(v);
   else if (d.set === "alt") { S.alt[S.shop] = v; say("Chỉ định người duyệt thứ hai", v || "Bỏ chỉ định", "", null, "Áp dụng khi shop không có kế toán"); toast("Đã lưu."); render(true); }
-  else if (d.set === "ord") { if (route()[0] === "bat-dau") { S.pick[S.shop] = v; return; } S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
+  else if (d.set === "ord") { S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
   else if (d.set === "ch") { S.ch = v; render(true); }
   else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
   else { S[d.set] = v; $("#list").innerHTML = listHtml(); }

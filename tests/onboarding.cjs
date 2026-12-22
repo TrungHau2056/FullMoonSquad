@@ -103,6 +103,17 @@ async function check(browser, width, contact) {
   await page.click("#submit");
   await ready();
   assert.equal(await page.locator('[data-do="logout"]').count(), 0);
+  // Setup has one upload button; the sources are listed only after pressing it.
+  await page.evaluate(() => { S.step = 0; location.hash = "#/bat-dau"; render(); });
+  await page.waitForSelector('#main [data-do="uplpick"]');
+  assert.equal(await page.locator('#main [data-do="upl"], #main .line.src').count(), 0);
+  if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/${process.argv[2] ? "srv" : "html"}-${width}-step2.png`, fullPage: true});
+  await page.click('#main [data-do="uplpick"]');
+  assert.equal(await page.locator("#sheet .line.src").count(), await page.evaluate(() => used().length));
+  if (process.env.SHOTS) await page.screenshot({path: `${process.env.SHOTS}/${process.argv[2] ? "srv" : "html"}-${width}-pick.png`});
+  await page.locator('#sheet [data-do="upl"]').first().click();
+  await page.waitForSelector("#sheet input[type=file]");
+  await page.click("#sheet [data-x]");
   // The confirmation shows on the last upload step only. Closing there imports nothing.
   await page.evaluate(() => location.hash = "#/ket-noi");
   await page.click('[data-do="uplwin"]');

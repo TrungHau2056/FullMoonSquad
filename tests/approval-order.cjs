@@ -16,13 +16,12 @@ const port = Number(process.env.OWNER_PORT || 8000);
     const st = k => p.evaluate(k => S.acts[k].st, k);
     const yes = async k => { await p.click(`[data-act=yes][data-k="${k}"]`); const c = p.locator("#sheet input[name=c]"); if (await c.count()) await c.check(); await p.click("#sheet form button.btn.p"); await idle(); };
     const pick = two => p.evaluate(two => { const a = shopActs().find(a => a.st === "p1" && !!rule(a).two === two); return [a.oid, a.oid + a.id]; }, two);
-    const setup = async order => {
+    const setup = async () => {
       await p.evaluate(() => { S.step = 1; location.hash = "#/bat-dau"; render(); });
       await p.waitForSelector("[data-do=first]");
-      if (order) await p.check(`#main [name=ord][value=${order}]`);
-      assert.equal(await p.locator("#main [name=ord]").count(), 2);
+      assert.equal(await p.locator("#main [name=ord]").count(), 0); // the approval rule is only asked in Settings
       assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-      await shot("setup-" + (order || "default"));
+      await shot("setup");
       await p.click("[data-do=first]");
       await p.waitForFunction(() => location.hash === "#/hom-nay" && !LIVE.busy(), null, {timeout: 20000});
     };
@@ -59,7 +58,9 @@ const port = Number(process.env.OWNER_PORT || 8000);
     assert.match(await p.innerText(".rul"), /Kế toán trước, chủ shop sau/);
     await p.evaluate(() => setShop("MCH-015")); await idle(); await p.waitForTimeout(500); // other shops keep their own choice
     assert.equal(await p.evaluate(() => ord()), "any");
-    await setup("accountant_first"); assert.equal(await p.evaluate(() => ord()), "accountant_first");
+    await setup(); assert.equal(await p.evaluate(() => ord()), "any");
+    await p.evaluate(() => { S.sy = "mem"; location.hash = "#/he-thong"; }); await p.click("[data-do=limedit]");
+    await p.check("#sheet [name=ord][value=accountant_first]"); await p.click("#sheet form button.btn.p"); await p.waitForFunction(() => ord() === "accountant_first" && !sheet.open);
     [o, k] = await pick(true); await open(o); assert.deepEqual(await acts(k), ["ask", "no"]);
     await role("acc"); assert.deepEqual(await acts(k), ["yes", "no"]); await yes(k); assert.equal(await st(k), "p2");
     await role("own"); await yes(k); assert.equal(await st(k), "ok");
