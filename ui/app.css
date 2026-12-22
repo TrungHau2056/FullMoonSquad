@@ -641,3 +641,5 @@ body{background:#f0f6f3}
 .money-tiles .tile span:before{flex:none}
 .ordp,.sheet label.ordp{display:flex;align-items:center;justify-content:flex-start;gap:12px;cursor:pointer} .ordp input{flex:none;width:18px;height:18px;accent-color:var(--green-d)}
 .msgs{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px} .msgs h4{margin:0;font-size:15px} .msgs .acts{align-items:center}
+.ordt td{font-size:14.5px;line-height:1.4;padding:14px 8px} .ordt th{padding:10px 8px} .ordt td:first-child,.ordt .chip{white-space:nowrap} .ordt tr>:first-child{padding-left:0} .ordt tr>:last-child{padding-right:0}
+@media (max-width:1200px){.wrap.list:has(.ordt){display:none} .list+.cards{display:block;margin-top:4px}}

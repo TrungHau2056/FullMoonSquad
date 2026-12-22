@@ -54,7 +54,7 @@ const logo = p => `<i class="pt" aria-hidden="true">${p === "Tiền mặt" ? ic(
 /* ---------- state ---------- */
 let S;
 function reset() {
-  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, pick: {}, lf: "all", chg: {}, jump: ""};
+  S = {role: "own", shop: "MCH-018", ready: false, step: 0, on: {}, aiDown: false, tab: "issue", q: "", ch: "", p: "", log: [], off: {}, fin: {}, acts: {}, rec: {}, lim: {}, ask: {}, how: {}, st: "profile", fresh: {}, fee: {}, mem: {}, noti: {}, mfa: {}, dev: {}, feeok: {}, ck: "", ckshut: {}, sy: "store", chat: {}, sync: {}, fh: {}, newch: {}, alt: {}, ord: {}, lf: "all", chg: {}, jump: ""};
   for (const o of D.orders) for (const a of o.acts || []) S.acts[o.id + a.id] = {...a, tpl: a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: []};
 }
 reset();
@@ -263,7 +263,6 @@ function linked(k, h) {
 }
 const RUNS = ["Tải dữ liệu", "Ẩn thông tin người mua", "Tính số tiền dự kiến nhận", "Đối chiếu sao kê", "Phân loại chênh lệch"];
 const runList = () => `<ol class="run">${RUNS.map((t, i) => `<li><i>${i + 1}</i>${t}</li>`).join("")}</ol>`;
-const ordSetup = () => `<h2 class="runh">Ai được duyệt việc?</h2><div class="box">${ordPick(S.pick[S.shop] || ord())}</div><p class="sub small">Đổi lại được trong Cài đặt cửa hàng.</p>`;
 function setupView() {
   const n = S.step, all = used(), on = all.filter(k => S.on[k]), B = ["Hồ sơ", "Nhập dữ liệu", "Đối soát lần đầu"], step = Math.min(n + 2, B.length);
   const nApi = all.filter(k => S.on[k] && how(k) && how(k).kind !== "file").length;
@@ -274,7 +273,6 @@ function setupView() {
       `
     : n === 1 ? `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn hàng từ ${D.shops[S.shop].from} đến ${D.cutoff}. Sau lần đầu, hệ thống tự đối soát hằng ngày.</p>
       <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
-      ${ordSetup()}
       <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`
     : "";
   return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${step}/${B.length} · ${B[step - 1]}</span></div><div class="ckbar" role="progressbar" aria-valuemin="0" aria-valuemax="${B.length}" aria-valuenow="${step}"><i style="width:${(step) / B.length * 100}%"></i></div></div>
@@ -459,8 +457,12 @@ function rowsNow() {
 function listHtml() {
   const r = rowsNow();
   if (!r.length) return `<div class="empty"><p>Không có đơn phù hợp với bộ lọc.</p><button class="link" data-do="clearOrders">Xem tất cả đơn</button></div>`;
-  return `<div class="wrap list"><table><thead><tr><th>Đơn hàng</th><th class="num">Phải về</th><th class="num">Đã về</th><th class="num">${S.tab==="refund"?"Đề xuất hoàn":"Chênh lệch"}</th><th>Xử lý</th></tr></thead><tbody>
-    ${r.map(o => `<tr data-go="${o.id}" ${(o.state === "issue" || S.tab === "apv") && lead(o) ? `data-a="${leadOf(o).id}"` : ""}><td><div class="od">${logo(o.p)}<div><a href="#/don/${o.id}">${o.id}</a><div class="sub small">${o.state === "issue" && o.title ? o.title + " · " : ""}${CH[o.ch]} · ${o.p}</div></div></div></td><td class="num">${o.net != null || o.got + o.exp ? f(o.net == null ? o.got + o.exp : o.net) : '<span class="sub">Chưa xác định</span>'}</td><td class="num">${cashOrder(o)?"Theo kiểm quỹ":sg(o.got)}</td><td class="num">${o.state === "issue" ? diff(o) : '<span class="sub">0</span>'}</td><td>${S.tab === "apv" ? `<div>${leadOf(o).name}</div>` : o.state === "issue" ? `<div>${nextOf(o)}</div>` : ""}${o.state === "wait" && !noData(o) ? `<span class="chip s">${nextOf(o)}</span><div class="sub small">Ân hạn đến hết ${o.grace.slice(0, 5)}</div>` : chip(S.tab === "apv" ? ST[leadOf(o).st] : status(o))}</td></tr>`).join("")}</tbody></table></div>
+  /* one fact per column; Vấn đề and Việc xử lý are left out when no order on this tab has one */
+  const issue = o => o.state === "issue" && o.title || "", waits = o => o.state === "wait" && !noData(o);
+  const todo = o => S.tab === "apv" ? leadOf(o).name : waits(o) ? `${nextOf(o)}<div class="sub small">Ân hạn đến hết ${o.grace.slice(0, 5)}</div>` : o.state === "issue" ? nextOf(o) : "";
+  const hasIssue = r.some(issue), hasTodo = r.some(todo);
+  return `<div class="wrap list"><table class="ordt"><thead><tr><th>Mã đơn</th>${hasIssue ? "<th>Vấn đề</th>" : ""}<th>Kênh</th><th>Đối tác</th><th class="num">Phải về</th><th class="num">Đã về</th><th class="num">${S.tab==="refund"?"Đề xuất hoàn":"Chênh lệch"}</th>${hasTodo ? "<th>Việc xử lý</th>" : ""}<th>Trạng thái</th></tr></thead><tbody>
+    ${r.map(o => `<tr data-go="${o.id}" ${(o.state === "issue" || S.tab === "apv") && lead(o) ? `data-a="${leadOf(o).id}"` : ""}><td><a href="#/don/${o.id}">${o.id}</a></td>${hasIssue ? `<td>${issue(o)}</td>` : ""}<td>${CH[o.ch]}</td><td>${o.p}</td><td class="num">${o.net != null || o.got + o.exp ? f(o.net == null ? o.got + o.exp : o.net) : '<span class="sub">Chưa xác định</span>'}</td><td class="num">${cashOrder(o)?"Theo kiểm quỹ":sg(o.got)}</td><td class="num">${o.state === "issue" ? diff(o) : '<span class="sub">0</span>'}</td>${hasTodo ? `<td>${todo(o)}</td>` : ""}<td>${chip(S.tab === "apv" ? ST[leadOf(o).st] : waits(o) ? ["Đang về", "s"] : status(o))}</td></tr>`).join("")}</tbody></table></div>
     <div class="cards">${r.map(o => `<button class="row" data-go="${o.id}" ${S.tab === "apv" ? `data-a="${leadOf(o).id}"` : ""}>${logo(o.p)}<span class="t">${o.id}</span><span class="a num">${o.state === "issue" ? diff(o) : f(o.net || 0)}</span><span class="d">${o.state === "issue" ? (o.title || `${CH[o.ch]} · ${o.p}`) : o.state === "wait" ? `Dự kiến ${o.due.slice(0, 5)} · Ân hạn đến hết ${o.grace.slice(0, 5)}` : `${CH[o.ch]} · ${o.p}`}</span><span class="e">${chip(S.tab === "apv" ? ST[leadOf(o).st] : status(o))}</span></button>`).join("")}</div>`;
 }
 function ordersView() {
@@ -1133,7 +1135,7 @@ const CMD = {
   first() {
     document.querySelectorAll(".setup button").forEach(b => b.disabled = true);
     const go = $('[data-do="first"]'); go.classList.add("busy"); go.innerHTML = `<span class="spin" aria-hidden="true"></span>Đang đối soát…`;
-    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; if (S.pick[S.shop]) S.ord[S.shop] = S.pick[S.shop]; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
+    run(() => { const x = {}; used().forEach(k => { if (!S.on[k]) x[k] = true; }); S.off[S.shop] = x; say("Đồng ý nguồn dữ liệu", used().filter(k => S.on[k]).map(k => SRC[k][0]).join(", "), "", WHO.own); say("Đối soát lần đầu", `${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý`, "", BOT, `Dữ liệu ${D.shops[S.shop].from} đến ${D.cutoff}`); S.ready = true; open_("#/hom-nay"); toast(`Đã đối soát ${cnt(whole())} đơn, ${cnt(live())} đơn cần xử lý.`); });
   },
   finish() { S.ready = true; open_("#/hom-nay"); toast("Đã hoàn thành thiết lập."); },
   sales() { toast("Chưa hỗ trợ trong bản demo."); },
@@ -1238,7 +1240,7 @@ document.addEventListener("change", e => {
   else if (d.set === "role") { S.role = v; render(true); }
   else if (d.set === "shop") setShop(v);
   else if (d.set === "alt") { S.alt[S.shop] = v; say("Chỉ định người duyệt thứ hai", v || "Bỏ chỉ định", "", null, "Áp dụng khi shop không có kế toán"); toast("Đã lưu."); render(true); }
-  else if (d.set === "ord") { if (route()[0] === "bat-dau") { S.pick[S.shop] = v; return; } S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
+  else if (d.set === "ord") { S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
   else if (d.set === "ch") { S.ch = v; render(true); }
   else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
   else { S[d.set] = v; $("#list").innerHTML = listHtml(); }
