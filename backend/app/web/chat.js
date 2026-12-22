@@ -110,7 +110,7 @@
     if (!r || (!r.ok && !had)) { b.disabled = false; return toast((r && r.data.detail) || "Chưa tạo được việc. Thử lại sau."); }
     t.done = true;
     draw();
-    await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã tạo việc. Việc chờ duyệt ở mục Việc cần làm.");
+    await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã tạo việc. Duyệt ở Đơn hàng, tab Chờ duyệt.");
   }
 
   function draw() {

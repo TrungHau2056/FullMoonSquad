@@ -1,31 +1,66 @@
 /* Full Moon Squad — merchant profile onboarding (dependency-free).
-   Demo identity only: selecting a role must not grant real authorization. */
+   Demo identity only: the profile's role must not grant real authorization. */
 (function () {
   'use strict';
   const KEY = 'fms.demoMerchantProfile.v1';
   const CONSENT_VERSION = 'demo-draft-v1';
+  const ACCOUNTS = 'fms.demoAccounts.v1';
   const ROLES = ['owner','accountant'];
   const validEmail = email => email.length <= 254 && /^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+$/.test(email);
+  // Vietnamese phone number in one form: 0xxxxxxxxx. Empty string when it is not one.
+  const phoneOf = value => {
+    const digits = String(value || '').replace(/[\s.()-]/g, '').replace(/^(\+?84)(?=\d{9}$)/, '0');
+    return /^0\d{9}$/.test(digits) ? digits : '';
+  };
+  // Registration asks for a phone number; staff may also be invited, and sign in, by email.
+  const contactOf = value => {
+    const text = String(value || '').trim(), phone = phoneOf(text);
+    return {phone, email: !phone && validEmail(text) ? text : ''};
+  };
   let inMemory;
-  function normalize(value, allowMissingEmail = false) {
+  function normalize(value, allowMissingContact = false) {
     if (!value || typeof value !== 'object') return null;
     const companyName = typeof value.companyName === 'string' ? value.companyName.trim() : '';
     const fullName = typeof value.fullName === 'string' ? value.fullName.trim() : '';
     const email = typeof value.email === 'string' ? value.email.trim() : '';
     if (!companyName || companyName.length > 120 || !fullName || fullName.length > 100 || !ROLES.includes(value.role)) return null;
-    if (!validEmail(email) && !(allowMissingEmail && !email)) return null;
+    const phone = phoneOf(value.phone);
+    if (email ? !validEmail(email) : !phone && !allowMissingContact) return null;
+    // Only the owner agrees to the shop's terms; staff join by invitation.
+    if (value.role !== 'owner') return {companyName, fullName, email, phone, role: value.role};
     const consent = value.consent;
     if (!consent || consent.accepted !== true || consent.version !== CONSENT_VERSION ||
       typeof consent.acceptedAt !== 'string' || !Number.isFinite(Date.parse(consent.acceptedAt))) return null;
-    return {companyName, fullName, email, role: value.role, consent: {accepted:true, version:CONSENT_VERSION, acceptedAt:consent.acceptedAt}};
+    return {companyName, fullName, email, phone, role: value.role, consent: {accepted:true, version:CONSENT_VERSION, acceptedAt:consent.acceptedAt}};
   }
-  function getProfile(allowMissingEmail = false) {
+  function getProfile(allowMissingContact = false) {
     if (inMemory !== undefined) return inMemory;
-    try { return normalize(JSON.parse(sessionStorage.getItem(KEY)), allowMissingEmail); } catch { return null; }
+    try { return normalize(JSON.parse(sessionStorage.getItem(KEY)), allowMissingContact); } catch { return null; }
   }
-  function clearProfile() {
+  // Accounts known in this browser tab, so signing out and in again does not mean registering again. No password is kept.
+  let accounts;
+  function known() {
+    if (!accounts) { try { accounts = JSON.parse(sessionStorage.getItem(ACCOUNTS)); } catch {} }
+    return accounts = Array.isArray(accounts) ? accounts.map(a => normalize(a)).filter(Boolean) : [];
+  }
+  const same = (a, b) => (!!a.phone && a.phone === b.phone) || (!!a.email && a.email.toLowerCase() === b.email.toLowerCase());
+  function remember(profile) {
+    accounts = [profile, ...known().filter(a => !same(a, profile))];
+    try { sessionStorage.setItem(ACCOUNTS, JSON.stringify(accounts)); } catch {}
+  }
+  function login(contact) {
+    const profile = known().find(a => same(a, contactOf(contact)));
+    if (profile) saveProfile(profile);
+    return profile || null;
+  }
+  function addStaff({companyName, fullName, contact, role}) {
+    const profile = normalize({companyName, fullName, role, ...contactOf(contact)});
+    if (profile && profile.role !== 'owner' && !known().some(a => same(a, profile))) remember(profile);
+  }
+  function clearProfile(all) {
     inMemory = null;
     try { sessionStorage.removeItem(KEY); } catch {}
+    if (all === true) { accounts = []; try { sessionStorage.removeItem(ACCOUNTS); } catch {} }
   }
   function saveProfile(profile) {
     inMemory = profile;
@@ -64,15 +99,11 @@
         .input {margin-top:8px;display:block;width:100%;height:48px;padding:0 14px;border:1px solid #cfd9d3;border-radius:9px;font:inherit;font-size:15px;font-weight:400;color:#202724;background:#fff;outline:none}
         .input::placeholder {color:#8b9690}
         .input:focus {border-color:#087d47;box-shadow:0 0 0 3px #e0f2e7}
-        fieldset {border:0;margin:4px 0 0;padding:0;min-width:0}
-        legend {font-size:14px;font-weight:650;padding:0;margin-bottom:10px}
-        .choices {display:grid;grid-template-columns:1fr 1fr;gap:12px}
-        .choice {position:relative;display:flex;align-items:center;gap:10px;padding:13px;border:1px solid #dce5df;border-radius:10px;cursor:pointer;min-height:78px;background:#fff}
-        .choice:has(input:checked) {background:#eff9f2;border-color:#087d47;box-shadow:0 0 0 1px #087d47}
-        .choice:has(input:focus-visible) {outline:3px solid #91d9ad;outline-offset:2px}
-        .choice input {accent-color:#087d47;flex-shrink:0;width:18px;height:18px;margin:0}
-        .choice .name {font-size:14px;font-weight:680;display:block}
-        .choice .desc {font-size:12px;color:#65766d;display:block;line-height:1.35;margin-top:4px}
+        .switch {display:flex;gap:4px;padding:4px;margin-bottom:16px;background:#e6ebe8;border-radius:10px}
+        .switch button {flex:1;min-height:44px;border:0;border-radius:7px;background:none;font:inherit;font-size:14px;font-weight:600;color:#4d5b54;cursor:pointer}
+        .switch button[aria-pressed=true] {background:#fff;color:#08783f}
+        .switch button:focus-visible {outline:3px solid #91d9ad}
+        .hint {font-size:13px;color:#66736c;margin:0}
         .error {font-size:13px;color:#ae2727;min-height:0;margin:12px 0 0}
         .error:empty {display:none}
         .footer {margin-top:18px}
@@ -91,7 +122,6 @@
           .card {padding-block:16px}
           .track,h2,label.field,.heading {margin-bottom:8px}
           .input {height:44px;margin-top:6px}
-          .choice {min-height:64px;padding:10px}
           .footer {margin-top:14px}
         }
         @media(max-width:600px){
@@ -103,7 +133,7 @@
           h1 {font-size:25px;margin-bottom:6px}
           .track,.heading,h2,label.field {margin-bottom:8px}
           .card {padding:12px 16px;border-radius:12px}
-          .choice {min-height:60px;gap:8px;padding:8px}
+          .switch {margin-bottom:10px}
           .footer,.action {margin:0 -16px;background:#fff;padding:12px 16px 0}
           .footer {border-top:1px solid #e2e8e4;margin-top:12px}
           .consent {margin-bottom:8px;line-height:1.5}
@@ -112,7 +142,7 @@
           input {scroll-margin-bottom:90px}
           .demo {font-size:11px}
         }
-        @media(max-width:350px){.choices{grid-template-columns:1fr}.choice{min-height:56px}.progress{font-size:11px}}
+        @media(max-width:350px){.progress{font-size:11px}}
       </style>
       <div class="screen" role="dialog" aria-modal="true" aria-labelledby="title">
         <header class="bar">
@@ -120,6 +150,7 @@
           <span class="demo">Bản demo</span>
         </header>
         <main class="content">
+          <div class="switch" id="switch"><button type="button" aria-pressed="true">Đăng ký</button><button type="button" aria-pressed="false" id="toLogin">Đăng nhập</button></div>
           <div class="progress"><b>Thiết lập cửa hàng</b><span>Bước 1/3: Hồ sơ</span></div>
           <div class="track" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1"></div>
           <section class="heading"><h1 id="title">Thiết lập hồ sơ</h1><p class="subtitle">Nhập thông tin để bắt đầu quản lý và đối soát doanh thu.</p></section>
@@ -132,16 +163,10 @@
               <label class="field">Họ và tên <span class="required" aria-hidden="true">*</span>
                 <input class="input" id="fullName" name="fullName" placeholder="Nhập họ và tên của bạn" autocomplete="name" maxlength="100" required>
               </label>
-              <label class="field">Email <span class="required" aria-hidden="true">*</span>
-                <input class="input" id="email" name="email" type="email" placeholder="Ví dụ: ten@email.com" autocomplete="email" maxlength="254" required>
+              <label class="field">Số điện thoại <span class="required" aria-hidden="true">*</span>
+                <input class="input" id="phone" name="phone" type="tel" inputmode="tel" placeholder="Ví dụ: 0912 345 678" autocomplete="tel" maxlength="20" required>
               </label>
-              <fieldset>
-                <legend>Vai trò của bạn <span class="required" aria-hidden="true">*</span></legend>
-                <div class="choices">
-                  <label class="choice"><input type="radio" name="role" value="owner" required><span><span class="name">Chủ shop</span><span class="desc">Quản lý doanh thu</span></span></label>
-                  <label class="choice"><input type="radio" name="role" value="accountant" required><span><span class="name">Kế toán</span><span class="desc">Kiểm tra đối soát</span></span></label>
-                </div>
-              </fieldset>
+              <p class="hint">Bạn đăng ký với vai trò chủ shop. Kế toán và nhân viên được mời, phân quyền sau ở mục Hệ thống.</p>
               <p class="error" role="alert" id="error"></p>
             </section>
             <footer class="footer">
@@ -161,6 +186,8 @@
       fb.addEventListener('click', () => opts.onFeedback());
       shadow.querySelector('.screen').append(fb);
     }
+    if (typeof opts.onLogin === 'function') shadow.querySelector('#toLogin').addEventListener('click', () => { unmount(); opts.onLogin(); });
+    else shadow.querySelector('#switch').remove();
     const consentInput = shadow.querySelector('#consent');
     let submitting = false;
     consentInput.addEventListener('change', () => {submit.disabled = submitting || !consentInput.checked;});
@@ -175,8 +202,7 @@
     if (initial) {
       form.elements.companyName.value = initial.companyName;
       form.elements.fullName.value = initial.fullName;
-      form.elements.email.value = initial.email;
-      shadow.querySelector('input[name="role"][value="' + initial.role + '"]').checked = true;
+      form.elements.phone.value = initial.phone;
     }
     function unmount() {
       host.remove();
@@ -190,14 +216,15 @@
       error.textContent = '';
       const data = new FormData(form);
       if (!consentInput.checked) {error.textContent = 'Vui lòng đồng ý với các điều khoản để tiếp tục.';return;}
-      if (!validEmail(data.get('email').trim())) {
-        error.textContent = 'Vui lòng nhập địa chỉ email hợp lệ.';
-        form.elements.email.focus();
+      const phone = phoneOf(data.get('phone'));
+      if (!phone) {
+        error.textContent = 'Vui lòng nhập số điện thoại 10 số.';
+        form.elements.phone.focus();
         return;
       }
-      const profile = normalize({companyName:data.get('companyName'),fullName:data.get('fullName'),email:data.get('email'),role:data.get('role'),consent:{accepted:true,version:CONSENT_VERSION,acceptedAt:new Date().toISOString()}});
+      const profile = normalize({companyName:data.get('companyName'),fullName:data.get('fullName'),phone,role:'owner',consent:{accepted:true,version:CONSENT_VERSION,acceptedAt:new Date().toISOString()}});
       if (!profile) {
-        error.textContent = 'Vui lòng nhập đầy đủ thông tin và chọn vai trò.';
+        error.textContent = 'Vui lòng nhập đầy đủ thông tin.';
         const empty = [...form.querySelectorAll('.input')].find(el => !el.value.trim());
         if (empty) empty.focus();
         return;
@@ -207,6 +234,7 @@
       try {
         await opts.onComplete(profile);
         saveProfile(profile);
+        remember(profile);
         unmount();
       } catch {
         error.textContent = 'Chưa thể hoàn tất. Vui lòng thử lại.';
@@ -218,5 +246,5 @@
     title.focus({preventScroll:true});
     return {unmount, host};
   }
-  window.FMSOnboarding = Object.freeze({mount,getProfile,clearProfile});
+  window.FMSOnboarding = Object.freeze({mount,getProfile,clearProfile,login,addStaff});
 })();
