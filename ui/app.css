@@ -643,3 +643,4 @@ body{background:#f0f6f3}
 .msgs{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px} .msgs h4{margin:0;font-size:15px} .msgs .acts{align-items:center}
 .ordt td{font-size:14.5px;line-height:1.4;padding:14px 8px} .ordt th{padding:10px 8px} .ordt td:first-child,.ordt .chip{white-space:nowrap} .ordt tr>:first-child{padding-left:0} .ordt tr>:last-child{padding-right:0}
 @media (max-width:1200px){.wrap.list:has(.ordt){display:none} .list+.cards{display:block;margin-top:4px}}
+.work-card.own .work-priority{background:#e8edf1;color:#46535e} .work-card.own .work-meta a{color:var(--green-d)} .work-card.own .work-open{cursor:grab} .work-heading .acts0{display:flex;flex-wrap:wrap;gap:8px}

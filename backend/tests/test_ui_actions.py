@@ -92,6 +92,34 @@ def test_reset_clears_one_shop_and_keeps_the_audit_trail(client, login, shop):
     assert _approve(client, acct, again, "u-018-acct").json()["status"] == "APPROVED"
 
 
+def test_own_tasks_stay_in_their_shop_and_out_of_the_reconciliation(client, login, shop):
+    acct, owner = shop
+    url, other = f"{API}/tasks", login("u-011-owner")
+    body = dict(title="Gọi J&T hỏi lịch trả tiền, số 0912345678", assignee="accountant", due_on="2026-12-05", order_id="ORD-00047")
+    before = client.get(f"{API}/overview", headers=owner).json(), client.get(f"{API}/actions", headers=owner).json()["data"]
+    r = _post(client, "/tasks", owner, **body)
+    assert r.status_code == 201, r.text
+    t = r.json()
+    assert t["status"] == "TODO" and "0912345678" not in t["title"]  # số điện thoại không được lưu
+    free = _post(client, "/tasks", acct, **body | dict(title="Kiểm kho", order_id=None)).json()
+    assert [x["task_id"] for x in client.get(url, headers=acct).json()["data"]] == [t["task_id"], free["task_id"]]
+    for bad, code in ((dict(order_id="ORD-00373"), "order_unknown"), (dict(title="    "), "title_required"), (dict(assignee="rm"), None), (dict(due_on="x"), None)):
+        r = _post(client, "/tasks", owner, **body | bad)
+        assert r.status_code == 422 and code in (None, r.json()["code"]), r.text
+    one = f"{url}/{t['task_id']}"
+    assert client.get(url, headers=other).json()["data"] == []
+    assert client.put(one, json=dict(status="DONE"), headers=other).status_code == 404 == client.delete(one, headers=other).status_code
+    assert client.get(url, headers=login("u-rm")).status_code == 403
+    assert client.put(one, json=dict(status="WAITING"), headers=acct).json()["status"] == "WAITING"
+    assert client.put(one, json=dict(status="PAID"), headers=acct).status_code == 422
+    assert before == (client.get(f"{API}/overview", headers=owner).json(), client.get(f"{API}/actions", headers=owner).json()["data"])
+    assert client.delete(one, headers=owner).json()["removed"] and client.delete(one, headers=owner).status_code == 404
+    log = [e["event_type"] for e in client.get(f"{API}/audit", params=dict(subject=t["task_id"]), headers=owner).json()["data"]]
+    assert [e for e in log if e.startswith("TASK_")] == ["TASK_REMOVED", "TASK_MOVED", "TASK_ADDED"]  # lượt gửi sai cũng được ghi
+    _post(client, "/demo/reset", acct)
+    assert client.get(url, headers=owner).json()["data"] == []
+
+
 def test_reset_needs_a_shop_member_and_demo_mode(client, login, monkeypatch):
     assert client.post(f"{API}/demo/reset").status_code == 401
     assert _post(client, "/demo/reset", login("u-rm")).status_code == 403
