@@ -29,6 +29,7 @@ from .services.imports import ImportService
 from .services.reconciliation import reconcile_all
 from .services.reviews import ReviewService
 from .services.shop_settings import ShopSettings
+from .services.bank_view import BankView
 from .services.own_tasks import OwnTasks
 
 
@@ -45,6 +46,7 @@ class Container:
     fees: FeeService
     settings: ShopSettings
     tasks: OwnTasks
+    bank: BankView
     imports: ImportService
     reviews: ReviewService
     lock: threading.RLock = field(default_factory=threading.RLock)
@@ -96,7 +98,7 @@ def build(reset: bool = True) -> Container:
     fees, settings = FeeService(conn, bus, approvals), ShopSettings(conn, bus)
     c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
                   root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals),
-                  fees=fees, settings=settings, tasks=OwnTasks(conn, bus),
+                  fees=fees, settings=settings, tasks=OwnTasks(conn, bus), bank=BankView(conn, bus, fees),
                   imports=ImportService(conn, bus, fees, settings), reviews=ReviewService(conn, bus))
     reconcile_all(conn, bus)
     if hasattr(conn, "state"):

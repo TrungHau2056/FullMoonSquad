@@ -173,22 +173,22 @@ function frame() {
   const opt = (v, t, cur) => `<option value="${v}" ${v === cur ? "selected" : ""}>${t}</option>`, setup = route()[0] === "bat-dau";
   $("#demo").innerHTML = `<b>Bản demo, số liệu giả lập</b>
     ${setup ? "" : `<label>Vai trò <select data-set="role">${Object.entries(WHO).map(([k, w]) => opt(k, w.title, S.role)).join("")}</select></label>`}
-    <label>Shop <select data-set="shop">${Object.entries(D.shops).map(([k, s]) => opt(k, s.name, S.shop)).join("")}</select></label>
+    ${S.role === "rm" && !setup && window.BANKNAV ? "" : `<label>Shop <select data-set="shop">${Object.entries(D.shops).map(([k, s]) => opt(k, s.name, S.shop)).join("")}</select></label>`}
     ${setup ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
     ${setup ? '<button data-do="skip">Bỏ qua thiết lập</button>' : ""}<button data-do="reset">Đặt lại demo</button>`;
-  const w = displayUser(), s = D.shops[S.shop], cur = route()[0], N = {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || S.role === "rm";
-  $("#head").innerHTML = `<a class="brand" href="#/${setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a><div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>
+  const w = displayUser(), s = D.shops[S.shop], cur = route()[0], rm = S.role === "rm", N = rm ? {viec: [window.BANKTODO ? BANKTODO() : 0, "shop cần liên hệ"]} : {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || (rm && !window.BANKNAV);
+  $("#head").innerHTML = `<a class="brand" href="#/${setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a><div class="shop">${rm && !setup ? "<b>VPBank</b><span>Khách hàng doanh nghiệp nhỏ và hộ kinh doanh</span>" : `<b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span>`}</div>
     <details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
       <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
       <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Hệ thống</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div></details>`;
   $("#shell").classList.toggle("bare", bare);
   $("#nav").hidden = bare;
-  $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
+  $("#nav").innerHTML = (rm && window.BANKNAV || NAV).map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
 }
 function render(keep) {
   if (!S.profile) return showProfile();
-  frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", route()[0] === "bat-dau" || S.role === "rm");
+  frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", route()[0] === "bat-dau" || (S.role === "rm" && !window.BANKNAV));
   const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
   const boardLeft = keep && a === "viec" && $(".work-board")?.scrollLeft;
   $("#main").innerHTML = a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
@@ -902,7 +902,7 @@ function shareTab(own) {
   const fin = S.fin[S.shop];
   return `${head("Chia sẻ dữ liệu", "")}${ro(own)}
     <h3 class="grp">Doanh thu với VPBank</h3>${fin ? `${kv([["Trạng thái", '<span class="chip g">Đang chia sẻ</span>'], ["Mục đích", esc(fin.purpose)], ["Phạm vi", "Doanh thu đã xác minh theo kênh"], ["Ngày đồng ý", fin.at], ["Hết hạn", fin.exp]])}${own ? '<div class="acts"><button class="btn sm x" data-do="unshare">Ngừng chia sẻ</button></div>' : ""}`
-      : `${kv([["Trạng thái", '<span class="chip">Chưa chia sẻ</span>'], ["VPBank đang xem", "Số lượng đơn"]])}${own ? '<div class="acts"><button class="btn sm" data-do="share">Chia sẻ doanh thu</button></div>' : ""}`}
+      : `${kv([["Trạng thái", '<span class="chip">Chưa chia sẻ</span>'], ["VPBank đang xem", "Không có số liệu nào"]])}${own ? '<div class="acts"><button class="btn sm" data-do="share">Chia sẻ doanh thu</button></div>' : ""}`}
     <h3 class="grp">Dữ liệu người mua</h3><div class="box"><div class="line"><div><b>Ẩn thông tin người mua</b><div class="sub small">Tên, số điện thoại, địa chỉ</div></div><span class="swt on">Luôn bật</span></div></div>`;
 }
 function settings(kind, force) {
@@ -914,9 +914,9 @@ function settings(kind, force) {
 }
 function bankView() {
   const s = D.shops[S.shop], all = whole(), ok = all.filter(o => o.state === "ok" && !noData(o)), fin = S.fin[S.shop], t = y => y.reduce((q, o) => q + o.got, 0);
-  return `<div class="hi"><div><h1>${esc(s.name)}</h1><p class="sub">Dữ liệu đến hết ngày ${D.cutoff}</p></div></div><section class="card"><div class="tiles"><div class="tile c"><span>Tổng đơn</span><b>${cnt(all)}</b></div><div class="tile"><span>Đơn đã khớp</span><b>${cnt(ok)}</b></div>${fin ? `<div class="tile b"><span>Doanh thu đã xác minh</span><b class="num">${vnd(t(ok))}</b></div>` : ""}</div></section>
+  return `<div class="hi"><div><h1>${esc(s.name)}</h1><p class="sub">Dữ liệu đến hết ngày ${D.cutoff}</p></div></div>${!fin ? "" : `<section class="card"><div class="tiles"><div class="tile c"><span>Tổng đơn</span><b>${cnt(all)}</b></div><div class="tile"><span>Đơn đã khớp</span><b>${cnt(ok)}</b></div><div class="tile b"><span>Doanh thu đã xác minh</span><b class="num">${vnd(t(ok))}</b></div></div></section>`}
     <section class="card">${fin ? `<h2>Doanh thu đã xác minh theo kênh</h2>${kv(Object.keys(s.ch).map(c => [CH[c], f(t(ok.filter(o => o.ch === c)))]))}<p class="note g">Mục đích: ${esc(fin.purpose).toLowerCase()}. Hết hạn: ${fin.exp}. Chỉ gồm tiền đã nhận của các đơn đã khớp.</p>`
-      : '<h2>Doanh thu chưa được chia sẻ</h2><p class="sub">Cần chủ shop đồng ý để xem doanh thu theo kênh.</p>'}</section>`;
+      : '<h2>Shop chưa đồng ý chia sẻ</h2><p class="sub">Cán bộ VPBank chưa xem được số liệu nào của shop này.</p>'}</section>`;
 }
 
 /* ---------- dialogs ---------- */

@@ -298,6 +298,11 @@ class ConsentIn(BaseModel):
     days: int = Field(default=180, ge=1, le=365)
 
 
+class LeadIn(BaseModel):
+    model_config = _example(stage="CONTACTED")
+    stage: Literal["NEW", "CONTACTED", "INTERESTED", "PILOT", "ACTIVE", "DECLINED"]
+
+
 class ChannelsIn(BaseModel):
     model_config = _example()
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
@@ -472,6 +477,32 @@ async def rm_merchants(request: Request, authorization=Depends(bearer)):
     c = C()
     return [m | dict(shared=bool(consent_svc.active(c.conn, m["merchant_id"], "RM_VIEW")))
             for m in db.rows(c.conn, "SELECT merchant_id, trade_name, business_type FROM merchants ORDER BY merchant_id")]
+
+
+@r.get("/rm/portfolio", **doc(CHANNEL, "Danh sách shop cho cán bộ VPBank", validates=False))
+async def rm_portfolio(request: Request, authorization=Depends(bearer)):
+    """Shop đã đồng ý (`RM_VIEW`) có số tổng và gợi ý dịch vụ; shop chưa đồng ý chỉ có tên. Số cộng chung chỉ gồm shop đã đồng ý."""
+    uid = gate().sessions.resolve(_token(request))
+    if USERS[uid]["role"] != "rm":
+        u = USERS[uid]
+        raise gate()._deny(403, "role_forbidden", "Chỉ cán bộ VPBank dùng API này.",
+                           Principal(user_id=uid, name=u["name"], role=u["role"], home_merchant=u["merchant_id"]), request)
+    return C().bank.portfolio()
+
+
+@r.get("/rm/merchants/{merchant_id}", **doc(CHANNEL, "Hồ sơ một shop cho cán bộ VPBank"))
+async def rm_merchant(merchant_id: Annotated[str, PathParam(pattern=MERCHANT)], request: Request, authorization=Depends(bearer)):
+    """Cần consent `RM_VIEW`. Doanh thu để xét vốn chỉ có khi shop đồng ý riêng cho mục đích `FINANCING`."""
+    p = gate().check(request, authorization, "bank_view", merchant_id)
+    return C().bank.detail(p.merchant_id)
+
+
+@r.put("/rm/merchants/{merchant_id}/leads/{product}", **doc(CHANNEL, "Cập nhật tiến độ tư vấn một dịch vụ", {
+    404: "Dịch vụ không có trong gợi ý cho shop (`offer_unknown`)"}))
+async def rm_move_lead(merchant_id: Annotated[str, PathParam(pattern=MERCHANT)], product: Annotated[str, PathParam(max_length=20)],
+                       body: LeadIn, request: Request, authorization=Depends(bearer)):
+    p = gate().check(request, authorization, "bank_view", merchant_id)
+    return C().bank.move(p.merchant_id, p.actor, product, body.stage)
 
 
 # ------------------------------------------------------------------ sơ đồ 2: nạp dữ liệu, đối soát
@@ -1209,6 +1240,11 @@ async def feedback(body: FeedbackIn):
 @app.get("/shop.js", include_in_schema=False)
 async def ui_shop():
     return Response((WEB_DIR / "shop.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
+@app.get("/bank.js", include_in_schema=False)
+async def bank_js():
+    return Response((WEB_DIR / "bank.js").read_text(encoding="utf-8"), media_type="text/javascript")
 
 
 @app.get("/chat.js", include_in_schema=False)

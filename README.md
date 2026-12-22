@@ -170,7 +170,7 @@ Mở `http://127.0.0.1:8000/` để vào giao diện, `http://127.0.0.1:8000/api
 | `u-018-owner`, `u-018-acct`, `u-018-appr2` | Chủ shop, kế toán, người duyệt thứ hai | MCH-018 Organic Góc Bếp |
 | `u-011-owner`, `u-011-acct` | Chủ shop, kế toán | MCH-011 Denim Dust Studio |
 | `u-015-owner`, `u-015-acct` | Chủ shop (hộ kinh doanh), kế toán | MCH-015 |
-| `u-rm` | Cán bộ VPBank (chỉ xem số tổng hợp, và chỉ khi merchant đã đồng ý) | Tất cả |
+| `u-rm` | Cán bộ VPBank: doanh thu và tình trạng shop, bảng việc tư vấn. Chỉ xem số tổng hợp của shop đã đồng ý; 12 shop được đồng ý mẫu để demo danh sách | Tất cả |
 
 **AI.** Mặc định dùng AI giả lập tất định, không cần khóa, kết quả lặp lại được. Để dùng Claude thật: chép `.env.example` thành `.env`, điền `ANTHROPIC_API_KEY`, đặt `LLM_PROVIDER=anthropic` (model mặc định `claude-sonnet-5-5`). Tùy chọn `LLM_PROVIDER=claude-cli` dùng lệnh `claude -p`. File `.env` không lên git.
 
