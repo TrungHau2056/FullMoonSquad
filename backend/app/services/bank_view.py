@@ -26,7 +26,7 @@ GROUP_OF = {"ESCROW": "market", "COD": "carrier", "VIETQR": "qr", "TRANSFER": "q
 # Vấn đề đã thấy trong dữ liệu mà dịch vụ thu tiền có thể giúp. Mã khác (sai sổ, trợ giá sàn…) không phải lý do để chào dịch vụ.
 # Mỗi mã: (vấn đề, câu mở lời cho cán bộ).
 REASONS = {
-    "COD_NOT_REMITTED": ("đơn COD chưa được hãng vận chuyển trả tiền", "Hỏi shop có muốn thử cho khách quét QR trả trước với một nhóm đơn không."),
+    "COD_NOT_REMITTED": ("đơn COD chưa được hãng vận chuyển trả tiền", "Hỏi hãng vận chuyển đã trả tiền chưa, rồi gợi ý thử QR trả trước cho các đơn sau."),
     "DUPLICATE_CAPTURE": ("đơn khách bị trừ tiền hai lần", "Hỏi shop đã hoàn tiền cho khách chưa, rồi mới giới thiệu cách chặn thu trùng."),
     "TRANSFER_UNMATCHED": ("khoản chuyển khoản không ghi mã đơn", "Hỏi shop có muốn thử QR riêng cho từng đơn để tiền về tự khớp không."),
     "SETTLEMENT_LATE": ("đơn đối tác trả tiền trễ hạn", "Hỏi shop đang chờ tiền từ đối tác nào, có ảnh hưởng tới vốn nhập hàng không."),

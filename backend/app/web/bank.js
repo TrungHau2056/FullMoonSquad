@@ -12,6 +12,7 @@
   const STATUS = { stuck: ["Đang vướng tiền", "r"], down: ["Doanh thu giảm", "o"], ok: ["Ổn định", "g"] };
   const LANES = [["NEW", "Cần liên hệ", "todo", "Không có shop nào cần gọi."], ["CONTACTED", "Đã liên hệ", "msg", "Gọi xong thì kéo thẻ vào đây."], ["INTERESTED", "Shop quan tâm", "list", "Shop muốn nghe thêm."],
     ["PILOT", "Chạy thử", "clock", "Shop đang thử dịch vụ."], ["DONE", "Kết thúc", "mark", "Đang dùng hoặc từ chối."]];
+  const gap = () => (list.cutoff_date === "2026-12-02" ? "Từ 21 đến 27/11 dữ liệu thiếu đơn ở mọi shop, nên mức giảm có thể cao hơn thực tế." : "");
   const TYPE = { household: "Hộ kinh doanh", company: "Công ty" };
   let list = null, one = {}, stale = true, busy = false, error = "", tab = "all", drag = null;
 
@@ -59,9 +60,9 @@
         ${tile("stuck", "refund", "Đang vướng tiền", `${n.stuck} shop`, "Trễ hạn, bị giữ hoặc chưa khớp")}
         ${tile("down", "b", "Doanh thu giảm", `${n.down} shop`, `Giảm từ ${-d.rule.down_pct}% trở lên`)}
         <div class="tile c"><span>Tiền về ngân hàng khác</span><b class="num">${pc(d.elsewhere_vnd, d.inflow_vnd)}</b><small class="sub">${f(d.elsewhere_vnd)} VND</small></div>
-      </div></section>
-      <section class="card"><div class="rhd"><h2>Cần liên hệ</h2><a class="link" href="#/viec">Xem cả ${now.length} việc →</a></div>
-        ${now.length ? now.slice(0, 5).map(({ r, o }) => `<a class="row" href="#/khach/${r.merchant_id}">${mark(r)}<span class="t">${esc(r.trade_name)}</span><span class="a num">${stuck(o)} VND</span><span class="d">${why(r)}</span><span class="e"><span class="chip g">${NAME[o.product]}</span></span></a>`).join("") : '<p class="sub">Không có shop nào cần gọi lúc này.</p>'}</section>
+      </div>${gap() ? `<p class="sub small bkn">${gap()}</p>` : ""}</section>
+      <section class="card"><div class="rhd"><h2>Cần liên hệ</h2><a class="link" href="#/viec">Xem cả ${now.length} việc →</a></div><p class="sub small">Đơn vị: VND</p>
+        ${now.length ? now.slice(0, 5).map(({ r, o }) => `<a class="row" href="#/khach/${r.merchant_id}">${mark(r)}<span class="t">${esc(r.trade_name)}</span><span class="a num">${stuck(o)}</span><span class="d">${why(r)}</span><span class="e"><span class="chip g">${NAME[o.product]}</span></span></a>`).join("") : '<p class="sub">Không có shop nào cần gọi lúc này.</p>'}</section>
       <section class="card"><h2>Tiền của shop đang về đâu</h2><p class="sub small">Từ 01/09. Đơn vị: VND</p>
         <ul class="vbs bkf">${Object.entries(d.by_group).map(([k, g]) => `<li><span>${GROUP[k]}</span><i class="trk"><i style="width:${g.total_vnd / max * 100}%"><i style="flex:${g.total_vnd - g.elsewhere_vnd};background:#00a14b"></i><i style="flex:${g.elsewhere_vnd};background:#a9b3bb"></i></i></i><b class="num">${f(g.total_vnd)}</b></li>`).join("")}</ul>
         <p class="vkey bkk"><span class="v1">Về VPBank</span><span class="v2">Về ngân hàng khác</span></p></section>`;
@@ -97,7 +98,7 @@
         <div class="cards">${rows.map(row).join("")}</div>`;
     return `<div class="hi"><h1>Khách hàng</h1><span class="sub small">Đơn vị: VND</span></div>
       <section class="card"><div class="tabs" role="tablist">${tabs.map(([k, t]) => `<button role="tab" aria-selected="${tab === k}" data-bk="${k}">${t}<em>${list.data.filter(r => inTab(r, k)).length}</em></button>`).join("")}</div>${body}
-        ${off ? "" : '<p class="sub small bkn">Doanh thu không gồm đơn hủy và trả lại.</p>'}</section>`;
+        ${off ? "" : `<p class="sub small bkn">Doanh thu không gồm đơn hủy và trả lại. ${gap()}</p>`}</section>`;
   }
 
   /* một dòng mỗi dịch vụ; lý do đã nằm ở thẻ vấn đề chính thì không nhắc lại */
@@ -115,7 +116,7 @@
         ${tile("", "Doanh thu 30 ngày", vnd(r.revenue.last_vnd), `${trend(r.revenue)} so với 30 ngày trước`)}
         ${tile("c", "Tiền đã về từ 01/09", vnd(r.inflow_vnd), `Về ${esc(r.bank_name)} · Đang về ${f(r.in_transit_vnd)}`)}
         ${tile("", "Đơn đã khớp", pc(r.matched, r.orders), `${r.matched}/${r.orders} đơn`)}
-        ${tile("b", "Quá hạn", r.overdue_orders ? about(r.overdue_vnd) : "0", `${r.overdue_orders} đơn · VND`)}</div></section>
+        ${tile("b", "Quá hạn", r.overdue_orders ? `${about(r.overdue_vnd)} VND` : "0 VND", `${r.overdue_orders} đơn`)}</div></section>
       <section class="card"><h2>Dịch vụ nên tư vấn</h2>${good.map(o => offer(o, id, x)).join("") || '<p class="sub">Chưa có dịch vụ nào có lý do rõ.</p>'}
         ${rest.length ? `<details class="bkd"><summary>Chưa nên chào lúc này (${rest.length})</summary>${rest.map(o => offer(o, id)).join("")}</details>` : ""}
         <p class="sub small bkn">Phí và thời gian tiền về của VPBank chưa có nguồn chính thức, cần kiểm tra trước khi tư vấn.</p></section>
@@ -144,6 +145,7 @@
         Object.assign(o, { stage, updated_at: x.updated_at });
         r.moment = r.offers.some(o => ["CONTACTED", "INTERESTED", "PILOT"].includes(o.stage)) ? "doing" : r.offers.some(o => o.now && o.stage === "NEW") ? "now" : "watch"; // cùng quy tắc với _moment ở backend
       }
+      if (busy) stale = true; // lượt tải đang dở mang số cũ về: tải lại một lần nữa
       L.toast(`${NAME[product]}: ${STAGE[stage][0].toLowerCase()}.`);
     } catch (e) { stale = true; L.toast(e.message); }
     render(true);

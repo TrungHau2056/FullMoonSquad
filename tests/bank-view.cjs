@@ -28,6 +28,7 @@ const port = Number(process.env.OWNER_PORT || 8000);
     await p.selectOption("[data-lead=MerchantQR]", "CONTACTED"); await p.waitForFunction(() => window.BANKTODO() === 6);
     await p.selectOption("[data-lead=MerchantQR]", "NEW"); await p.waitForFunction(() => window.BANKTODO() === 7);
 
+    const job020 = s => p.locator(`[data-stage=${s}] [data-job='MCH-020/MerchantQR']`);
     // board: move by the select, then by dragging; "Kết thúc" must ask which result
     await p.evaluate(() => { location.hash = "#/viec"; });
     const lane = s => p.locator(`[data-stage=${s}]`), job = s => lane(s).locator("[data-job='MCH-018/MerchantQR']");
@@ -45,6 +46,11 @@ const port = Number(process.env.OWNER_PORT || 8000);
     await p.click("#sheet form button.btn.p");
     await p.waitForSelector("[data-do=share][data-p=adv]");
     await role("rm"); await p.evaluate(() => { location.hash = "#/khach/MCH-018"; }); await text("chưa đồng ý chia sẻ");
+    // a change made while the list is still loading must not jump back when the older response arrives
+    await p.evaluate(() => { location.hash = "#/viec"; }); await job020("NEW").waitFor();
+    await p.route("**/rm/portfolio", async r => { const old = await r.fetch(); await new Promise(f => setTimeout(f, 700)); await r.fulfill({ response: old }); }, { times: 1 });
+    await p.evaluate(() => { location.hash = "#/hom-nay"; }); await p.waitForTimeout(250); await p.evaluate(() => { history.replaceState(null, "", "#/viec"); render(true); });
+    await job020("NEW").locator("select").selectOption("PILOT"); await p.waitForTimeout(1500); assert.equal(await job020("PILOT").count(), 1, "the card jumped back");
     // sample shops have no login of their own: a demo reset must clear their advice stage too
     const stage = await p.evaluate(async () => {
       const get = async () => (await API_BRIDGE.get("u-rm", "/rm/merchants/MCH-020")).data.offers.find(o => o.product === "MerchantQR").stage;

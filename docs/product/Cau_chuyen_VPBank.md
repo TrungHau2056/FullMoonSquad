@@ -6,7 +6,7 @@ Cập nhật 23/12/2026. Dùng cho slide và video, không phải yêu cầu c�
 
 1. **Shop có lý do để dùng.** Ứng dụng tìm ra tiền bán hàng chưa về đủ và chỉ việc cần làm.
 2. **Shop đồng ý chia sẻ số tổng với VPBank.** Đồng ý riêng cho từng mục đích, rút lại được.
-3. **Cán bộ VPBank gọi đúng lúc, nói đúng vấn đề.** Ví dụ: "Shop có 2 đơn COD chưa được trả tiền, anh chị có muốn thử QR trả trước không?"
+3. **Cán bộ VPBank gọi đúng lúc, nói đúng vấn đề.** Ví dụ: "Shop có 2 đơn COD chưa được trả tiền, hãng đã trả chưa? Các đơn sau anh chị có muốn thử QR trả trước không?"
 4. **Shop dùng thêm dịch vụ và nhận tiền về VPBank.** Ứng vốn là bước sau, nằm ở lộ trình.
 
 **Câu chốt:** VPBank không phải chào mọi dịch vụ cho mọi shop. VPBank biết shop nào đang vướng gì và dịch vụ nào giúp được.
@@ -25,6 +25,7 @@ Tính từ sao kê 40 shop trong bộ dữ liệu của BTC, 01/09 đến 01/12/
 
 - Khoảng 620 triệu đang đi qua các nhóm mà VPBank có dịch vụ tương ứng.
 - **Luôn nói kèm:** đây là dữ liệu mô phỏng. BTC chia đều mỗi ngân hàng 4 shop, nên 95.7% không phải thị phần thật.
+- **Không dùng mức giảm doanh thu làm luận điểm:** từ 21 đến 27/11 dữ liệu BTC gần như trống đơn ở mọi shop.
 - Màn cán bộ VPBank hiện số khác bảng này, vì chỉ cộng các shop đã đồng ý.
 
 ## Lợi ích cho VPBank, xếp theo độ chắc
