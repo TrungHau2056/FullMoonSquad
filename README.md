@@ -1,121 +1,65 @@
-# Full Moon Squad · Hack4Biz Round 2 · AI Merchant Revenue Assurance Agent
+# Full Moon Squad | AI Merchant Revenue Assurance Agent
 
-Chủ đề 2 của VPBank × Hack4Biz. MVP giúp merchant biết mỗi đơn **đáng lẽ nhận bao nhiêu và khi nào**, đơn nào lệch và **vì sao**, **ai phải xử lý**, rồi đề xuất hành động có người duyệt. Agent chỉ đề xuất, không bao giờ tự hoàn tiền, ghi sổ hay gửi claim.
+**Bán được hàng rồi, liệu tiền đã về đủ chưa?**
 
-| | |
+Hack4Biz Round 2 · VPBank × Hack4Biz · Chủ đề 2
+
+Một trợ lý AI giúp chủ shop và kế toán theo dõi dòng tiền từng đơn hàng, phát hiện chênh lệch, tìm nguyên nhân và đề xuất cách xử lý có người duyệt.
+
+[**Trải nghiệm MVP →**](https://full-moon-squad-mvp.vercel.app) · [Bốn tình huống demo](#2-bốn-tình-huống-demo) · [Chạy dự án](#4-cài-đặt-và-chạy) · [Hồ sơ nộp bài](#8-hồ-sơ-nộp-bài)
+
+| Thông tin demo | Chi tiết |
 | --- | --- |
-| **Commit nộp bài** | `<điền kết quả của git rev-parse HEAD khi nộp>` |
-| **Video demo (3–5 phút)** | `<điền liên kết>` |
-| **Bản deploy** | [full-moon-squad-mvp.vercel.app](https://full-moon-squad-mvp.vercel.app) (chạy trên dataset 2.400 đơn của BTC) |
-| **Ngày chốt dữ liệu** | 02/12/2026 23:59:59 giờ Việt Nam |
+| Dữ liệu | 2.400 đơn hàng thuộc 40 merchant, do BTC cung cấp |
+| Mốc đối soát | 02/12/2026, 23:59:59 (giờ Việt Nam) |
+| Video demo (3–5 phút) | Chờ bổ sung liên kết |
+| Commit nộp bài | Chờ chốt SHA của phiên bản nộp |
 
-## 1. MVP làm gì
+## 1. Câu chuyện bắt đầu từ một đơn hàng
 
-Luồng chạy trên **mọi đơn** của 40 merchant (2.400 đơn), theo bốn năng lực của đề §6.2:
+Organic Góc Bếp bán hàng qua website và cửa hàng. Khi khách chọn trả tiền khi nhận hàng (COD), hãng vận chuyển thu hộ rồi chuyển tiền cho shop theo kỳ quyết toán.
 
-| Năng lực | MVP làm | Code chính |
+Ngày 02/09/2026, shop có đơn ORD-00047 với tổng tiền khách trả là 436.000 ₫. Theo hợp đồng với J&T, sau khi trừ phí 17.540 ₫, shop dự kiến nhận 418.460 ₫ vào ngày 14/09. Nhưng đến ngày chốt dữ liệu 02/12, khoản tiền ấy vẫn chưa xuất hiện trên sao kê.
+
+Để tìm ra vấn đề, kế toán phải lần theo đơn hàng, vận đơn, hợp đồng, báo cáo quyết toán và sao kê ngân hàng. Khi shop bán qua nhiều kênh, việc kiểm tra thủ công từng đơn trở nên khó khăn.
+
+Full Moon Squad xây dựng một nơi để trả lời bốn câu hỏi cho từng đơn hàng.
+
+- **Đáng lẽ shop nhận bao nhiêu và vào ngày nào?** Tính theo hợp đồng, phí và lịch quyết toán.
+- **Tiền thực tế đã về chưa?** Đối chiếu dữ liệu thanh toán, quyết toán, ngân hàng và sổ sách.
+- **Nếu có chênh lệch, nguyên nhân là gì?** Hiển thị số tiền, chứng từ và mức độ ưu tiên.
+- **Ai cần làm gì tiếp theo?** Soạn phương án xử lý để người có thẩm quyền xem xét và duyệt.
+
+![Tổng quan dòng tiền của Organic Góc Bếp](docs/product/deck-visuals/03_tong-quan.png)
+
+*Ảnh giao diện minh họa từ bộ UI ngày 19/12.*
+
+### Kết quả trên dữ liệu BTC
+
+| Đã khớp | Đang chờ tiền về | Cần xử lý |
+| :---: | :---: | :---: |
+| **1.813 đơn** | **220 đơn** | **367 đơn** |
+| Đối soát khớp | Còn trong hạn hoặc chưa xác nhận thu tiền | Có ngoại lệ cần kiểm tra |
+
+Trong bộ dữ liệu mô phỏng này, merchant còn thiếu **55.150.719 ₫**, đang giữ thừa **17.436.254 ₫** và có **125.672.038 ₫** đang về. Kết quả tập luyện tập đạt **50/50 đơn** khớp số tiền thực nhận dự kiến và ngày quyết toán.
+
+## 2. Bốn tình huống demo
+
+Mỗi tình huống đặt người dùng trước một quyết định khác nhau, tùy vào dòng tiền, thời hạn và chứng từ.
+
+| Tình huống | Agent phát hiện | Việc cần làm |
 | --- | --- | --- |
-| **Analyze** | Theo merchant và kênh: tỷ lệ khớp, khấu trừ, phí hiệu dụng, tốc độ quyết toán, khoản chưa xử lý, exposure, tuổi nợ. Tách báo có phi doanh thu (lãi, phí tài khoản, góp vốn). | `rules/metrics.py`, `rules/classifiers.py` |
-| **Forecast** | Mỗi đơn: net hợp đồng và ngày payout dự kiến theo hợp đồng có hiệu lực, lịch làm việc, cut-off, SLA (Phụ lục A). | `rules/fees.py`, `rules/calendar.py`, `rules/money.py` |
-| **Evaluate** | So dự kiến với thực tế qua payment, settlement, bank, sổ; quyết định ngoại lệ; gán mã nguyên nhân thuộc `root_causes.csv`; tính exposure có dấu và có nguồn. Tiền còn trong hạn là `WAIT`, không bao giờ là mất. | `rules/evaluate.py`, `rules/context.py` |
-| **Recommend** | Mỗi ngoại lệ: hành động tương xứng, đội chịu trách nhiệm, đường duyệt, chứng cứ; tiền của khách xếp đầu (P0). Mỗi merchant: giữ, đổi, thêm hoặc bỏ kênh, kèm phương án VPBank gần nhất (đề §6.3). | `rules/routing.py`, `rules/channels.py`, `agents/` |
+| ORD-00047 · COD quá hạn | Shop thiếu **418.460 ₫** từ J&T, đã trễ 79 ngày | Soạn hồ sơ tra soát, một người duyệt |
+| ORD-00373 · Khách bị thu tiền hai lần | Shop giữ thừa 922.807 ₫ sau phí, ưu tiên P0 | Đề xuất hoàn khách **931.000 ₫** (một người duyệt) và sửa sổ (hai người duyệt) |
+| ORD-02186 · Tiền đang về | **120.990 ₫** còn trong hạn quyết toán | Chờ ngày kiểm tra tiếp theo, exposure bằng 0 |
+| ORD-00220 · Gắn nhầm mã đơn | 178.000 ₫ đã về nhưng thanh toán gắn nhầm đơn | Điều tra chứng từ, đề xuất sửa liên kết với hai người duyệt |
 
-**Chia việc giữa rule và AI.** Rule tính mọi số tiền, ngày, mức ưu tiên và kiểm soát. AI (hai agent: Investigator và Advisor) điều tra ca có chứng cứ mâu thuẫn và soạn đề xuất có nguồn. Mọi chữ AI viết đều qua validator 8 lớp (số tiền và ngày phải khớp rule, mã nguyên nhân thuộc danh mục, bản ghi thuộc đúng merchant, không lộ dữ liệu cá nhân, không khẳng định đã thực thi). Trượt thì thử lại một lần, vẫn trượt thì chặn output và chỉ hiện kết quả rule. Xem [prompt-engineering.md](docs/tech/backend/prompt-engineering.md).
+![Chi tiết đơn COD quá hạn và đề xuất xử lý](docs/product/deck-visuals/06_don-jt.png)
 
-**Bảo vệ người dùng (đề §6.4).**
+*Ảnh giao diện minh họa ca ORD-00047.*
 
-- Agent chỉ tạo đề xuất `PROPOSED`. Việc làm thật diễn ra ngoài app, người dùng ghi lại mã tham chiếu.
-- Mỗi hành động cần một người duyệt có tên. Cần người duyệt thứ hai, khác người thứ nhất và khác người lập, khi số tiền **trên 1.000.000 ₫** hoặc có thay đổi sổ.
-- Nhật ký chỉ ghi thêm, nối bằng chuỗi băm, gắn từng phát hiện và hành động với bản ghi nguồn và người duyệt (`GET /audit`, `GET /audit/verify`, trang `/trace`).
-- Consent ghi lại mục đích, phạm vi, thời hạn và người đồng ý. Thiếu consent thì `GET /financing/verified-revenue` trả `409 consent_missing`.
-- Dữ liệu cá nhân người mua được token hóa khi nạp, trước khi vào log, prompt hay màn hình. Mỗi merchant chỉ thấy dữ liệu của mình; truy cập chéo bị chặn và ghi nhật ký.
-
-## 2. Bản đồ hồ sơ nộp
-
-| # | Hồ sơ | Ở đâu |
-| --- | --- | --- |
-| 1 | Project Overview (.pptx, ≤ 10 slide) | Nộp qua form |
-| 2 | BRD (.docx) | [spec/brd/](spec/brd/revenue-assurance-brd-external.docx), nộp qua form |
-| 3 | Business Flow As-Is / To-Be | [spec/bpmn/](spec/bpmn/merchant-bpmn-as-is-to-be.md) |
-| 4 | Use Cases & User Stories (có ca WAIT) | [docs/product/Use_Cases.md](docs/product/Use_Cases.md) |
-| 5 | Wireframe / UI mockup | [docs/product/deck-visuals/](docs/product/deck-visuals/README.md) và UI chạy thật ở `ui/` |
-| 6 | Sequence Diagram | [docs/tech/Sequence_Diagram.md](docs/tech/Sequence_Diagram.md) |
-| 7 | API Specification | [docs/tech/backend/api-spec.md](docs/tech/backend/api-spec.md), Swagger ở `/api/v1/docs` |
-| 8 | Prompt Engineering | [docs/tech/backend/prompt-engineering.md](docs/tech/backend/prompt-engineering.md), có test `test_prompt_doc.py` kiểm tài liệu khớp code |
-| 9 | Source code | Repo này, commit ở đầu trang |
-| 10 | README | File này |
-| 11 | Video demo | Liên kết ở đầu trang |
-
-Kiến trúc: [architecture.md](docs/tech/backend/architecture.md) và [kien-truc.html](docs/tech/backend/kien-truc.html). Cấu trúc bảng: [schema.md](docs/data/schema.md).
-
-Roadmap sau MVP: [Roadmap.md](docs/product/Roadmap.md).
-
-## 3. Cài đặt và chạy
-
-Cần Python 3.11 trở lên (đã chạy thử trên 3.13) và PowerShell. Chạy từ thư mục gốc.
-
-```powershell
-py -3 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-```
-
-**Chạy ứng dụng trên dataset của BTC** (cách dùng để chấm):
-
-```powershell
-$env:DATA_SOURCE="official"; $env:DATA_DIR="$PWD\dataset\ai-merchant-revenue-assurance"
-cd backend; ..\.venv\Scripts\python.exe -m uvicorn app.api.main:app --port 8000
-```
-
-Mở `http://127.0.0.1:8000/` để vào giao diện, `http://127.0.0.1:8000/api/v1/docs` cho Swagger. Server nạp 2.400 đơn trong vài giây. Không đặt hai biến trên thì app chạy trên bộ dữ liệu tự dựng `data/fixture/`, dùng cho test.
-
-**Tài khoản demo** (đăng nhập bằng thanh Bản demo trên giao diện, hoặc `POST /api/v1/auth/login`):
-
-| Mã | Vai trò | Merchant |
-| --- | --- | --- |
-| `u-018-owner`, `u-018-acct`, `u-018-appr2` | Chủ shop, kế toán, người duyệt thứ hai | MCH-018 Organic Góc Bếp |
-| `u-011-owner`, `u-011-acct` | Chủ shop, kế toán | MCH-011 Denim Dust Studio |
-| `u-015-owner`, `u-015-acct` | Chủ shop (hộ kinh doanh), kế toán | MCH-015 |
-| `u-rm` | Cán bộ VPBank (chỉ xem số tổng hợp, và chỉ khi merchant đã đồng ý) | Tất cả |
-
-**AI.** Mặc định dùng AI giả lập tất định, không cần khóa, kết quả lặp lại được. Để dùng Claude thật: chép `.env.example` thành `.env`, điền `ANTHROPIC_API_KEY`, đặt `LLM_PROVIDER=anthropic` (model mặc định `claude-sonnet-5-5`). Tùy chọn `LLM_PROVIDER=claude-cli` dùng lệnh `claude -p`. File `.env` không lên git.
-
-**Kiểm thử và tái hiện bốn tình huống:**
-
-```powershell
-cd backend; ..\.venv\Scripts\python.exe -m pytest -q      # 464 passed, 11 skipped (phần Postgres cần TEST_DATABASE_URL)
-cd ..
-.venv\Scripts\python.exe scripts\doi_soat_dataset.py       # số liệu 2.400 đơn, tập luyện tập 50 đơn, bốn ca
-.venv\Scripts\python.exe scripts\chay_4_ca.py --ai mock --data official   # bốn tình huống đầy đủ, ghi reports\bon-ca-demo-dataset.md
-```
-
-`chay_4_ca.py` còn nhận `--ai anthropic` (Claude API) và `--ai claude-cli`. Bấm đúp `kiem-thu.cmd` để chạy 45 kịch bản và mở báo cáo HTML trong `reports/`. Thư mục `reports/` do script tạo, không nằm trong git.
-
-## 4. Giả định
-
-1. **Quy tắc binding** là hợp đồng trong `merchant_provider_contracts.csv`, lịch sandbox và Phụ lục A của đề. Mốc chốt 02/12/2026 23:59:59, ngày làm việc từ thứ Hai đến thứ Sáu trừ 02/09/2026. Quá hạn khi ngày chốt vượt ngày payout dự kiến cộng một ngày làm việc ân hạn.
-2. **Rail thẻ:** dùng rail có phí khớp với phí thực tế đã trừ (dòng payout hoặc bản ghi thanh toán), không có thì dùng rail nội địa theo đề.
-3. **Exposure có dấu:** dương là merchant đang thiếu, âm là merchant đang giữ thừa (tiền của khách). Tiền trong hạn có exposure 0 và trạng thái `WAIT`. COD đòi theo net sau phí vận chuyển.
-4. **Nối chứng từ** theo bằng chứng đối soát, không theo nội dung mô tả: `bank_reference` với `end_to_end_id` cho lô payout; dòng payout với đơn bằng `channel_order_ref` đã bỏ khoảng trắng, không có thì `provider_txn_id`. Khi mã nội bộ mâu thuẫn mã phía cổng, tin mã phía cổng và đưa sang điều tra. Dòng `adjustment` không có mã đơn là chi phí kỳ, chỉ ghi ở cấp lô.
-5. **Phí và SLA của VPBank không có trong gói dữ liệu**, nên luôn ghi là *giả định* và không bao giờ lấy lại phí sandbox. Danh mục dịch vụ lấy từ `vpbank-merchant-services-snapshot.md`, nguồn công khai kèm ngày kiểm tra nằm trong `rules/channels.py`.
-6. **Chỉ đổi kênh khi đủ mẫu:** kênh dưới 30 đơn chỉ được "giữ và theo dõi", không bị khuyến nghị đổi, dù tỷ lệ lệch cao.
-7. **Tích hợp được mô phỏng** (đề cho phép): cổng thanh toán, sàn, hãng vận chuyển và ngân hàng đọc từ file CSV, kèm webhook mô phỏng HMAC cho SePay, VNPAY, GHN (`PARTNER_SIM=1`, chỉ chạy ở máy).
-8. **Tiền mặt và chống rửa tiền:** tiền mặt được đối soát qua chênh lệch quỹ (`CASH_DRAWER_SHORT`). Khoản chủ tự nạp được ghi nhận là tín hiệu AML, không tính doanh thu. MVP không phát hiện nạp tiền mặt chia nhỏ, đó là việc giám sát của ngân hàng.
-
-## 5. Giới hạn
-
-- **Phí và thời gian tiền về của VPBank là giả định**, cần đối chiếu biểu phí chính thức trước khi dùng để ra quyết định. Với merchant chỉ bán trên sàn (MCH-011: Shopee, TikTok Shop) hệ thống không đưa phương án VPBank cho hai kênh sàn vì VPBank không có dịch vụ tương đương trong snapshot; phương án VPBank áp dụng cho từng cách thu tiền trên web: EcomPay cho thẻ, ví và cổng QR; MerchantQR cho VietQR, chuyển khoản và COD.
-- **Không thực thi giao dịch:** không hoàn tiền, không gửi claim, không ghi sổ, không trả lời chargeback. Mọi hành động dừng ở `PROPOSED` hoặc `APPROVED`.
-- **Hạn khiếu nại đã xác minh chưa có trong dữ liệu**, nên thứ tự ưu tiên dùng loại sự việc, số tiền và tuổi khoản, không dùng hạn khiếu nại.
-- **Vay vốn dựa trên doanh thu đã xác minh** chỉ có điểm ghi nhận consent và API `verified-revenue`, chưa có luồng cho vay (đề xếp vào roadmap).
-- **Chatbot hỏi đáp** bị giới hạn số lượt mỗi ngày (`CHAT_DAILY_LIMIT`) và chỉ đọc nhóm dữ liệu được phép (`CHAT_DATA`).
-- Dữ liệu mô phỏng có nhiều ngoại lệ hơn thực tế và **không chứng minh quy mô thị trường**. Các con số tổng hợp bên dưới chỉ mô tả bộ dataset này.
-- Trên Vercel, SQLite và vault nằm ở `/tmp`, mất khi instance khởi động lại. Chạy nghiêm túc cần `DATABASE_URL` (Postgres).
-
-## 6. Testing
-
-Mọi kết quả dưới đây sinh ra từ luồng phần mềm trên dataset BTC với `scripts/chay_4_ca.py --ai mock --data official` và có test tự động tương ứng. Không có đáp án nào được gõ cứng theo mã đơn: rule chỉ đọc bản ghi đối soát.
-
-### 6.1. Bốn tình huống
+<details>
+<summary>Xem chứng từ, cách tính và lập luận cho cả bốn ca</summary>
 
 #### Tiền có rủi ro · ORD-00047 · MCH-018 (COD, J&T)
 
@@ -150,9 +94,16 @@ Mọi kết quả dưới đây sinh ra từ luồng phần mềm trên dataset 
 - **Đề xuất:** `LINK_CORRECTION` 178.000 ₫, đội `payment_ops`, **hai người duyệt** vì đổi liên kết trong sổ. Chủ hộ không có kế toán vẫn cần người duyệt độc lập thứ hai.
 - **Vì sao đúng:** quyết định dựa trên mã phía cổng và dòng quyết toán chứ không dựa vào mô tả hay thứ tự dòng.
 
-### 6.2. Hai góc nhìn merchant và khuyến nghị kênh
+</details>
 
-Mở giao diện, trên thanh Bản demo chọn shop Organic Góc Bếp (MCH-018) hoặc Denim Dust Studio (MCH-011), vào **Kênh bán → Đề xuất theo kênh**. Hoặc `POST /api/v1/channels/recommend`.
+### Từ đối soát từng đơn đến quyết định kinh doanh
+
+Chủ shop có thể xem hiệu quả từng kênh bán, chi phí thực tế, tốc độ tiền về và các khoản cần xử lý. Organic Góc Bếp có thể cân nhắc QR động trả trước cho đơn web. Denim Dust Studio cần ưu tiên kiểm soát thu trùng và hoàn tiền.
+
+<details>
+<summary>Xem số liệu và khuyến nghị cụ thể cho hai merchant</summary>
+
+Mở giao diện, đăng nhập `u-018-owner` hoặc `u-011-owner`, vào **Tổng quan → Khuyến nghị kênh**. Hoặc `POST /api/v1/channels/recommend`.
 
 | Merchant | Trạng thái đơn | Tiền | Khuyến nghị kênh |
 | --- | --- | --- | --- |
@@ -161,7 +112,85 @@ Mở giao diện, trên thanh Bản demo chọn shop Organic Góc Bếp (MCH-018
 
 Mọi phí và thời gian tiền về của VPBank trong khuyến nghị ghi là **giả định** (`vpbank_fee_note`), kèm nguồn công khai có ngày.
 
-### 6.3. Edge case và kiểm soát đã có test
+</details>
+
+## 3. Hệ thống hoạt động như thế nào?
+
+Dữ liệu từ đơn hàng đi qua các bước đối soát trước khi AI giải thích và đưa ra phương án xử lý.
+
+![Luồng sản phẩm từ kết nối đến đối soát và theo dõi](docs/product/deck-visuals/00_product-flow.png)
+
+### Bốn năng lực của MVP
+
+Luồng chạy trên **mọi đơn** của 40 merchant (2.400 đơn), theo bốn năng lực của đề §6.2:
+
+| Năng lực | MVP làm | Code chính |
+| --- | --- | --- |
+| **Analyze** | Theo merchant và kênh: tỷ lệ khớp, khấu trừ, phí hiệu dụng, tốc độ quyết toán, khoản chưa xử lý, exposure, tuổi nợ. Tách báo có phi doanh thu (lãi, phí tài khoản, góp vốn). | `rules/metrics.py`, `rules/classifiers.py` |
+| **Forecast** | Mỗi đơn: net hợp đồng và ngày payout dự kiến theo hợp đồng có hiệu lực, lịch làm việc, cut-off, SLA (Phụ lục A). | `rules/fees.py`, `rules/calendar.py`, `rules/money.py` |
+| **Evaluate** | So dự kiến với thực tế qua payment, settlement, bank, sổ; quyết định ngoại lệ; gán mã nguyên nhân thuộc `root_causes.csv`; tính exposure có dấu và có nguồn. Tiền còn trong hạn là `WAIT`, không bao giờ là mất. | `rules/evaluate.py`, `rules/context.py` |
+| **Recommend** | Mỗi ngoại lệ: hành động tương xứng, đội chịu trách nhiệm, đường duyệt, chứng cứ; tiền của khách xếp đầu (P0). Mỗi merchant: giữ, đổi, thêm hoặc bỏ kênh, kèm phương án VPBank gần nhất (đề §6.3). | `rules/routing.py`, `rules/channels.py`, `agents/` |
+
+### Vai trò của rule và AI
+
+Rule tính mọi số tiền, ngày, mức ưu tiên và kiểm soát. AI (hai agent: Investigator và Advisor) điều tra ca có chứng cứ mâu thuẫn và soạn đề xuất có nguồn. Mọi chữ AI viết đều qua validator 8 lớp (số tiền và ngày phải khớp rule, mã nguyên nhân thuộc danh mục, bản ghi thuộc đúng merchant, không lộ dữ liệu cá nhân, không khẳng định đã thực thi). Trượt thì thử lại một lần, vẫn trượt thì chặn output và chỉ hiện kết quả rule. Xem [prompt-engineering.md](docs/tech/backend/prompt-engineering.md).
+
+### Bảo vệ người dùng (đề §6.4)
+
+- Agent chỉ tạo đề xuất `PROPOSED`. Việc làm thật diễn ra ngoài app, người dùng ghi lại mã tham chiếu.
+- Mỗi hành động cần một người duyệt có tên. Cần người duyệt thứ hai, khác người thứ nhất và khác người lập, khi số tiền **trên 1.000.000 ₫** hoặc có thay đổi sổ.
+- Nhật ký chỉ ghi thêm, nối bằng chuỗi băm, gắn từng phát hiện và hành động với bản ghi nguồn và người duyệt (`GET /audit`, `GET /audit/verify`, trang `/trace`).
+- Consent ghi lại mục đích, phạm vi, thời hạn và người đồng ý. Thiếu consent thì `GET /financing/verified-revenue` trả `409 consent_missing`.
+- Dữ liệu cá nhân người mua được token hóa khi nạp, trước khi vào log, prompt hay màn hình. Mỗi merchant chỉ thấy dữ liệu của mình; truy cập chéo bị chặn và ghi nhật ký.
+
+Xem thêm [kiến trúc hệ thống](docs/tech/backend/architecture.md), [sơ đồ kiến trúc](docs/tech/backend/kien-truc.html) và [cấu trúc dữ liệu](docs/data/schema.md).
+
+## 4. Cài đặt và chạy
+
+Cần Python 3.11 trở lên (đã chạy thử trên 3.13) và PowerShell. Chạy từ thư mục gốc.
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+```
+
+**Chạy ứng dụng trên dataset của BTC** (cách dùng để chấm):
+
+```powershell
+$env:DATA_SOURCE="official"; $env:DATA_DIR="$PWD\dataset\ai-merchant-revenue-assurance"
+cd backend; ..\.venv\Scripts\python.exe -m uvicorn app.api.main:app --port 8000
+```
+
+Mở `http://127.0.0.1:8000/` để vào giao diện, `http://127.0.0.1:8000/api/v1/docs` cho Swagger. Server nạp 2.400 đơn trong vài giây. Không đặt hai biến trên thì app chạy trên bộ dữ liệu tự dựng `data/fixture/`, dùng cho test.
+
+**Tài khoản demo** (đăng nhập bằng thanh Bản demo trên giao diện, hoặc `POST /api/v1/auth/login`):
+
+| Mã | Vai trò | Merchant |
+| --- | --- | --- |
+| `u-018-owner`, `u-018-acct`, `u-018-appr2` | Chủ shop, kế toán, người duyệt thứ hai | MCH-018 Organic Góc Bếp |
+| `u-011-owner`, `u-011-acct` | Chủ shop, kế toán | MCH-011 Denim Dust Studio |
+| `u-015-owner`, `u-015-acct` | Chủ shop (hộ kinh doanh), kế toán | MCH-015 |
+| `u-rm` | Cán bộ VPBank (chỉ xem số tổng hợp, và chỉ khi merchant đã đồng ý) | Tất cả |
+
+**AI.** Mặc định dùng AI giả lập tất định, không cần khóa, kết quả lặp lại được. Để dùng Claude thật: chép `.env.example` thành `.env`, điền `ANTHROPIC_API_KEY`, đặt `LLM_PROVIDER=anthropic` (model mặc định `claude-sonnet-5-5`). Tùy chọn `LLM_PROVIDER=claude-cli` dùng lệnh `claude -p`. File `.env` không lên git.
+
+**Kiểm thử và tái hiện bốn tình huống:**
+
+```powershell
+cd backend; ..\.venv\Scripts\python.exe -m pytest -q      # 429 passed, 11 skipped (phần Postgres cần TEST_DATABASE_URL)
+cd ..
+.venv\Scripts\python.exe scripts\doi_soat_dataset.py       # số liệu 2.400 đơn, tập luyện tập 50 đơn, bốn ca
+.venv\Scripts\python.exe scripts\chay_4_ca.py --ai mock --data official   # bốn tình huống đầy đủ, ghi reports\bon-ca-demo-dataset.md
+```
+
+`chay_4_ca.py` còn nhận `--ai anthropic` (Claude API) và `--ai claude-cli`. Bấm đúp `kiem-thu.cmd` để chạy 45 kịch bản và mở báo cáo HTML trong `reports/`. Thư mục `reports/` do script tạo, không nằm trong git.
+
+## 5. Kiểm thử và bằng chứng
+
+Mọi kết quả dưới đây sinh ra từ luồng phần mềm trên dataset BTC với `scripts/chay_4_ca.py --ai mock --data official` và có test tự động tương ứng. Không có đáp án nào được gõ cứng theo mã đơn: rule chỉ đọc bản ghi đối soát.
+
+<details>
+<summary>Xem các edge case, kiểm soát và test tương ứng</summary>
 
 | Nhóm | Kiểm tra | Test |
 | --- | --- | --- |
@@ -180,7 +209,7 @@ Mọi phí và thời gian tiền về của VPBank trong khuyến nghị ghi l�
 | Nhật ký | Chuỗi băm phát hiện sửa dòng nhật ký | `test_security.py::test_audit_chain_detects_tamper` |
 | Đồng thời | Hai người duyệt cùng lúc chỉ một người thắng, hai bản nháp cùng lúc tạo một hành động, không hoàn quá số khách đã trả | `test_concurrency.py` |
 
-Chạy lại toàn bộ: `pytest` (429 test đạt, 11 bỏ qua do cần Postgres hoặc dataset ngoài), `kiem-thu.cmd` (45 kịch bản tính tay trong `data/scenarios/`), và bộ kiểm thử giao diện bên dưới.
+Kết quả kiểm thử đã ghi nhận. `pytest` (429 test đạt, 11 bỏ qua do cần Postgres hoặc dataset ngoài), `kiem-thu.cmd` (45 kịch bản tính tay trong `data/scenarios/`), và bộ kiểm thử giao diện bên dưới.
 
 **Kiểm thử giao diện (prototype HTML trong `docs/`)** dùng Node.js, Edge và Playwright Core:
 
@@ -190,7 +219,10 @@ $env:NODE_PATH="$env:TEMP/h4b-test/node_modules"
 node tests/prototype.cjs
 ```
 
-### 6.4. Số liệu tổng hợp trên dataset BTC (02/12/2026)
+</details>
+
+<details>
+<summary>Xem thống kê chi tiết và mốc dữ liệu</summary>
 
 | | Số đơn |
 | --- | ---: |
@@ -201,7 +233,61 @@ node tests/prototype.cjs
 
 Toàn dataset: cửa hàng đang thiếu 55.150.719 ₫, đang giữ thừa 17.436.254 ₫, tiền đang về 125.672.038 ₫ (không tính là ngoại lệ). 367 ngoại lệ phân bổ trên 20 mã nguyên nhân của `root_causes.csv`; bảng đầy đủ in bởi `doi_soat_dataset.py`.
 
-## 7. Cấu trúc repo
+</details>
+
+## 6. Giả định và giới hạn
+
+<details>
+<summary>Các giả định nghiệp vụ và dữ liệu</summary>
+
+1. **Quy tắc binding** là hợp đồng trong `merchant_provider_contracts.csv`, lịch sandbox và Phụ lục A của đề. Mốc chốt 02/12/2026 23:59:59, ngày làm việc từ thứ Hai đến thứ Sáu trừ 02/09/2026. Quá hạn khi ngày chốt vượt ngày payout dự kiến cộng một ngày làm việc ân hạn.
+2. **Rail thẻ:** dùng rail có phí khớp với phí thực tế đã trừ (dòng payout hoặc bản ghi thanh toán), không có thì dùng rail nội địa theo đề.
+3. **Exposure có dấu:** dương là merchant đang thiếu, âm là merchant đang giữ thừa (tiền của khách). Tiền trong hạn có exposure 0 và trạng thái `WAIT`. COD đòi theo net sau phí vận chuyển.
+4. **Nối chứng từ** theo bằng chứng đối soát, không theo nội dung mô tả: `bank_reference` với `end_to_end_id` cho lô payout; dòng payout với đơn bằng `channel_order_ref` đã bỏ khoảng trắng, không có thì `provider_txn_id`. Khi mã nội bộ mâu thuẫn mã phía cổng, tin mã phía cổng và đưa sang điều tra. Dòng `adjustment` không có mã đơn là chi phí kỳ, chỉ ghi ở cấp lô.
+5. **Phí và SLA của VPBank không có trong gói dữ liệu**, nên luôn ghi là *giả định* và không bao giờ lấy lại phí sandbox. Danh mục dịch vụ lấy từ `vpbank-merchant-services-snapshot.md`, nguồn công khai kèm ngày kiểm tra nằm trong `rules/channels.py`.
+6. **Chỉ đổi kênh khi đủ mẫu:** kênh dưới 30 đơn chỉ được "giữ và theo dõi", không bị khuyến nghị đổi, dù tỷ lệ lệch cao.
+7. **Tích hợp được mô phỏng** (đề cho phép): cổng thanh toán, sàn, hãng vận chuyển và ngân hàng đọc từ file CSV, kèm webhook mô phỏng HMAC cho SePay, VNPAY, GHN (`PARTNER_SIM=1`, chỉ chạy ở máy).
+8. **Tiền mặt và chống rửa tiền:** tiền mặt được đối soát qua chênh lệch quỹ (`CASH_DRAWER_SHORT`). Khoản chủ tự nạp được ghi nhận là tín hiệu AML, không tính doanh thu. MVP không phát hiện nạp tiền mặt chia nhỏ, đó là việc giám sát của ngân hàng.
+
+</details>
+
+### Giới hạn của MVP
+
+- **Phí và thời gian tiền về của VPBank là giả định**, cần đối chiếu biểu phí chính thức trước khi dùng để ra quyết định. Với merchant chỉ bán trên sàn (MCH-011: Shopee, TikTok Shop) hệ thống không đưa phương án VPBank cho hai kênh sàn vì VPBank không có dịch vụ tương đương trong snapshot; phương án VPBank áp dụng cho từng cách thu tiền trên web: EcomPay cho thẻ, ví và cổng QR; MerchantQR cho VietQR, chuyển khoản và COD.
+- **Không thực thi giao dịch:** không hoàn tiền, không gửi claim, không ghi sổ, không trả lời chargeback. Mọi hành động dừng ở `PROPOSED` hoặc `APPROVED`.
+- **Hạn khiếu nại đã xác minh chưa có trong dữ liệu**, nên thứ tự ưu tiên dùng loại sự việc, số tiền và tuổi khoản, không dùng hạn khiếu nại.
+- **Vay vốn dựa trên doanh thu đã xác minh** chỉ có điểm ghi nhận consent và API `verified-revenue`, chưa có luồng cho vay (đề xếp vào roadmap).
+- **Chatbot hỏi đáp** bị giới hạn số lượt mỗi ngày (`CHAT_DAILY_LIMIT`) và chỉ đọc nhóm dữ liệu được phép (`CHAT_DATA`).
+- Dữ liệu mô phỏng có nhiều ngoại lệ hơn thực tế và **không chứng minh quy mô thị trường**. Các con số tổng hợp bên dưới chỉ mô tả bộ dataset này.
+- Trên Vercel, SQLite và vault nằm ở `/tmp`, mất khi instance khởi động lại. Chạy nghiêm túc cần `DATABASE_URL` (Postgres).
+
+## 7. Hướng phát triển
+
+MVP đặt nền tảng cho việc theo dõi dòng tiền theo từng đơn. Các giai đoạn tiếp theo gồm kết nối API thực tế, báo cáo phục vụ thuế, đối soát gần thời gian thực và sử dụng doanh thu đã xác minh để hỗ trợ ngân hàng xét hạn mức khi merchant đồng ý.
+
+Xem [Roadmap](docs/product/Roadmap.md) để biết phạm vi và điều kiện của từng giai đoạn.
+
+## 8. Hồ sơ nộp bài
+
+| # | Hồ sơ | Ở đâu |
+| --- | --- | --- |
+| 1 | Project Overview (.pptx, ≤ 10 slide) | Nộp qua form |
+| 2 | BRD (.docx) | [spec/brd/](spec/brd/revenue-assurance-brd-external.docx), nộp qua form |
+| 3 | Business Flow As-Is / To-Be | [spec/bpmn/](spec/bpmn/merchant-bpmn-as-is-to-be.md) |
+| 4 | Use Cases & User Stories (có ca WAIT) | [docs/product/Use_Cases.md](docs/product/Use_Cases.md) |
+| 5 | Wireframe / UI mockup | [docs/product/deck-visuals/](docs/product/deck-visuals/README.md) và UI chạy thật ở `ui/` |
+| 6 | Sequence Diagram | [docs/tech/Sequence_Diagram.md](docs/tech/Sequence_Diagram.md) |
+| 7 | API Specification | [docs/tech/backend/api-spec.md](docs/tech/backend/api-spec.md), Swagger ở `/api/v1/docs` |
+| 8 | Prompt Engineering | [docs/tech/backend/prompt-engineering.md](docs/tech/backend/prompt-engineering.md), có test `test_prompt_doc.py` kiểm tài liệu khớp code |
+| 9 | Source code | Repo này, commit ở đầu trang |
+| 10 | README | File này |
+| 11 | Video demo | Liên kết ở đầu trang |
+
+Kiến trúc: [architecture.md](docs/tech/backend/architecture.md) và [kien-truc.html](docs/tech/backend/kien-truc.html). Cấu trúc bảng: [schema.md](docs/data/schema.md).
+
+Roadmap sau MVP: [Roadmap.md](docs/product/Roadmap.md).
+
+## 9. Cấu trúc repo
 
 | Thư mục | Nội dung |
 | --- | --- |
@@ -214,7 +300,8 @@ Toàn dataset: cửa hàng đang thiếu 55.150.719 ₫, đang giữ thừa 17.4
 | [spec/](spec/), [project-plan/](project-plan/) | Đề, BRD, BPMN, kế hoạch và ghi chú mentor |
 | [api/](api/), [vercel.json](vercel.json) | Điểm vào deploy Vercel |
 
-## 8. Dữ liệu và chạy trên dataset BTC
+<details>
+<summary>Chi tiết xử lý dữ liệu BTC</summary>
 
 Hai biến môi trường chọn nguồn: `DATA_SOURCE=csv` (mặc định, `DATA_DIR=data/fixture`) hoặc `DATA_SOURCE=official` với `DATA_DIR` trỏ vào thư mục gói.
 
@@ -223,6 +310,8 @@ Hai biến môi trường chọn nguồn: `DATA_SOURCE=csv` (mặc định, `DAT
 - PII được token hóa khi nạp: tên và số điện thoại khách, tên người trả, tên người chuyển trên sao kê, số tài khoản, email, địa chỉ merchant. Chữ tự do được quét trước khi ghi xuống SQLite.
 - Bộ test `backend/tests/test_official_dataset.py` tự chạy khi có gói ở đường dẫn trên hoặc ở `OFFICIAL_DATASET_DIR`.
 
-## 9. Góp ý prototype HTML
+</details>
+
+## 10. Góp ý prototype HTML
 
 Trên [bản prototype](https://h4b-full-moon-squad.vercel.app), chọn **Góp ý** rồi bấm vào khối cần nhận xét. Mỗi phản hồi lưu cùng màn hình, cửa hàng và mã đơn đang xem. Để deploy prototype có chức năng này, dùng thư mục `docs/` làm thư mục dự án Vercel và nối một Vercel Blob store với môi trường production. Bản MVP ở trên không dùng chức năng này.
