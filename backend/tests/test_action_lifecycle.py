@@ -59,6 +59,8 @@ def test_claim_tracked_until_full_bank_credit_then_receipt_entries(client, login
 
 def test_request_info_then_partial_recovery_and_two_person_write_off(client, login):
     acct, owner, appr2 = login("u-015-acct"), login("u-015-owner"), login("u-015-appr2")
+    first = dict(single_approver_limit_vnd=1_000_000, approval_order="accountant_first")
+    assert client.put("/api/v1/settings/approval", headers=owner, json=first).status_code == 200
     a = _draft(client, acct, "ORD-F1501")
     aid = a["action_id"]
     assert a["amount_vnd"] == 430000  # FALSE_PAYMENT_SUCCESS: số khách phải trả (SAMPLE-18 của BTC)
@@ -86,6 +88,7 @@ def test_request_info_then_partial_recovery_and_two_person_write_off(client, log
     assert _decide(client, owner, w["action_id"], "u-015-owner").json()["status"] == "CLOSED"
     parent = client.get(f"/api/v1/actions/{aid}", headers=owner).json()
     assert parent["status"] == "CLOSED" and parent["written_off_vnd"] == 405160 and parent["recovered_vnd"] == 24840
+    client.put("/api/v1/settings/approval", headers=owner, json=first | dict(approval_order="any"))
 
 
 def test_recheck_cancels_when_money_already_arrived(client, login):

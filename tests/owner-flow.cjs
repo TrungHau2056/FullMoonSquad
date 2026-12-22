@@ -75,7 +75,7 @@ async function check(browser, width) {
   await click("#list [data-go='ORD-00373']:visible");
   await p.waitForSelector(".case");
   assert.match(await p.innerText(".case"),/931,000/);
-  assert.equal(await p.locator("[data-act=yes]").count(),0);
+  assert.equal(await p.locator("[data-act=yes]").count(),2); // by default the owner may approve first
   await go("viec");
   assert.equal(await p.locator("[data-wt=duyet],[data-wt=other]").count(),0);
   await click(".note [data-tab=apv]");

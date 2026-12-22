@@ -153,3 +153,35 @@ def test_system_tells_the_ui_when_servers_do_not_share_state(client, monkeypatch
     assert client.get(f"{API}/system").json()["state_shared"] is True
     monkeypatch.setattr(config, "MULTI_SERVER", True)
     assert client.get(f"{API}/system").json()["state_shared"] is hasattr(C().conn, "state")  # chỉ Postgres là dùng chung
+
+
+def test_message_is_a_step_after_the_task_and_ai_runs_only_when_asked(client, shop, monkeypatch):
+    from app.api.main import C
+    acct, owner = shop
+    calls, real = [], C().runner.steps
+    monkeypatch.setattr(C().approvals.runner, "steps", lambda *a, **k: (calls.append(a[0]), real(*a, **k))[1])
+    a = client.post(f"{API}/findings/ORD-00047/draft", headers=acct, json=dict(action_type="CLAIM_CARRIER", rule_text="")).json()["action"]
+    url = f"/actions/{a['action_id']}/message"
+    assert _post(client, url, acct).json()["code"] == "wrong_state"  # việc chưa tạo xong: chưa soạn tin
+    assert _approve(client, acct, a["action_id"], "u-018-acct").json()["status"] == "APPROVED"
+    assert calls == []  # tạo và duyệt việc không gọi AI
+    done = _post(client, url, owner).json()
+    assert calls == ["advisor"] and done["status"] == "APPROVED" and done["amount_vnd"] == a["amount_vnd"]
+    assert done["draft"]["written_by"] == "ai" and "418.460" in done["draft"]["text"]
+    good = dict(amounts_ok=True, cause_ok=True, evidence_ok=True, action_ok=True)
+    assert _post(client, "/ai/reviews", acct, subject_type="draft", subject_id=a["action_id"], **good).status_code < 300
+    mine = _post(client, url, acct, text="Nhờ J&T kiểm tra. Gọi 0912345678").json()["draft"]  # lưu chữ người viết
+    assert calls == ["advisor"] and mine["edited_by"] == "u-018-acct" and "0912345678" not in mine["text"]
+    assert client.post(f"{API}/actions/{a['action_id']}/outcome", headers=acct | {"Idempotency-Key": "msg-step-0001"},
+                       json=dict(kind="executed", external_ref="JT-1")).status_code == 200
+    assert _post(client, url, acct, text="Sửa sau khi gửi").json()["code"] == "wrong_state"
+
+
+def test_failed_message_leaves_the_task_alone(client, shop):
+    acct, _ = shop
+    a = _rule(client, acct, "ORD-00047", "CLAIM_CARRIER").json()["action"]
+    _approve(client, acct, a["action_id"], "u-018-acct")
+    bad = _post(client, f"/actions/{a['action_id']}/message", acct, simulate="wrong_amount")
+    assert bad.status_code == 422 and bad.json()["code"] == "ai_draft_unavailable"
+    after = client.get(f"{API}/actions/{a['action_id']}", headers=acct).json()
+    assert after["status"] == "APPROVED" and (after["draft"] or {}).get("written_by") != "ai"

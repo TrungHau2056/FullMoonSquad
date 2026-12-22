@@ -6,15 +6,16 @@
   PROPOSED, REVIEWED ─yêu cầu bổ sung─► PROPOSED (xóa các lượt duyệt, duyệt lại từ lượt 1)
   APPROVED ─ghi đã làm ngoài app─► COMPLETED_EXTERNALLY ─rule thấy đủ tiền─► CLOSED
                                                         └─thấy một phần─► PARTLY_RECOVERED ─thấy đủ─► CLOSED
-  Không thu hồi được: lập hành động WRITE_OFF (kế toán duyệt, rồi chủ shop duyệt); duyệt xong thì cả hai CLOSED.
+  Không thu hồi được: lập hành động WRITE_OFF (chủ shop và một người nữa duyệt); duyệt xong thì cả hai CLOSED.
 
-Chính sách duyệt (đề 6.4, phỏng vấn merchant 18/12):
-- Lượt 1: kế toán. Chủ shop chỉ ký lượt 1 khi shop không còn kế toán nào khác người lập; khi đó người duyệt thứ hai ký lượt 2.
-- Lượt 2: chủ shop hoặc người duyệt thứ hai.
-- Chủ shop vẫn được từ chối hoặc yêu cầu bổ sung ngay ở lượt 1.
-- Mỗi lượt là một người có tên, khác người lập và khác người duyệt lượt trước.
-- Ghi lỗ (WRITE_OFF): kế toán ký lượt 1, chủ shop ký lượt 2, không ai thay được. Hai vai khác nhau nên luôn đủ hai người,
-  vì vậy kế toán được ký lượt 1 cho đề xuất ghi lỗ do chính mình lập.
+Chính sách duyệt (đề 6.4). Shop chọn thứ tự khi thiết lập, sửa được trong Cài đặt:
+- ANY (mặc định): kế toán hoặc chủ shop duyệt đều được, một người là đủ với khoản trong hạn mức. Việc cần hai người thì
+  phải có chủ shop và một người nữa (kế toán hoặc người duyệt thay), ai ký trước cũng được.
+- ACCOUNTANT_FIRST: kế toán ký lượt 1, chủ shop hoặc người duyệt thứ hai ký lượt 2. Chủ shop chỉ ký lượt 1 khi shop không còn
+  kế toán nào khác người lập. Ghi lỗ: kế toán rồi chủ shop, không ai thay được.
+- Chủ shop luôn được từ chối hoặc yêu cầu bổ sung ngay ở lượt 1.
+- Mỗi lượt là một người có tên, khác người lập và khác người duyệt lượt trước. Riêng ghi lỗ (WRITE_OFF) người lập được ký một
+  lượt, vì luôn cần đủ hai vai khác nhau.
 - Agent và tài khoản hệ thống không bao giờ duyệt, không bao giờ thực thi.
 - Duyệt chỉ đổi trạng thái. App không chuyển tiền, không ghi sổ, không gửi gì ra ngoài.
 """
@@ -37,6 +38,7 @@ BOOK_WORK = {"LEDGER_FIX", "LINK_CORRECTION", "RECEIPT_ENTRY", "WRITE_OFF"}
 def finished(a: dict) -> bool:
     return a["status"] in TERMINAL or (a["status"] == COMPLETED_EXTERNALLY and a["action_type"] in BOOK_WORK)
 
+ANY, ACCOUNTANT_FIRST = "any", "accountant_first"  # thứ tự duyệt shop chọn
 L1_ROLES = {"accountant", "owner"}
 L2_ROLES = {"owner", "approver2"}
 OUTCOME_ROLES = {"accountant", "owner"}
@@ -70,31 +72,33 @@ def level(a: dict) -> int:
     raise DomainError("wrong_state", f"Hành động đang ở trạng thái {a['status']}, không chờ duyệt.")
 
 
-def guard_decision(a: dict, actor: Actor, decision: str, accountant_available: bool = True) -> int:
+def guard_decision(a: dict, actor: Actor, decision: str, accountant_available: bool = True, order: str = ANY) -> int:
     """Kiểm người này có được ra quyết định ở lượt hiện tại không. Trả về lượt (1 hoặc 2).
 
-    accountant_available: shop có kế toán nào khác người lập để ký lượt 1 không."""
+    accountant_available: shop có kế toán nào khác người lập để ký lượt 1 không.
+    order: thứ tự duyệt shop chọn khi thiết lập (ANY hoặc ACCOUNTANT_FIRST)."""
     _human(actor)
     if decision not in DECISIONS:
         raise DomainError("bad_request", f"Quyết định không hợp lệ: {decision}.", 422)
     lv = level(a)
-    if a["action_type"] == "WRITE_OFF":
-        role, who = (("accountant", "kế toán"), ("owner", "chủ shop"))[lv - 1]
-        if actor.role != role:
-            raise DomainError("role_forbidden", f"Ghi lỗ: lượt duyệt {lv} do {who} thực hiện.", 403)
-        return lv
-    if lv == 1:
-        if actor.role not in L1_ROLES:
-            raise DomainError("role_forbidden", "Lượt duyệt 1 do kế toán hoặc chủ shop thực hiện.", 403)
-        if actor.user_id == a.get("maker"):
-            raise DomainError("self_approval", "Người duyệt phải khác người lập đề xuất.", 403)
-        if decision == "approve" and actor.role == "owner" and accountant_available:
-            raise DomainError("accountant_first", "Kế toán duyệt trước, chủ shop duyệt sau.", 403)
+    first, write_off = a.get("approval_1") or {}, a["action_type"] == "WRITE_OFF"
+    if lv == 2 and first.get("role") == "owner":  # chủ shop đã ký: người thứ hai kiểm tra chéo
+        roles, who = {"accountant", "approver2"}, "kế toán hoặc người duyệt thay"
+    elif write_off and order == ACCOUNTANT_FIRST:
+        roles, who = (({"accountant"}, "kế toán"), ({"owner"}, "chủ shop"))[lv - 1]
+    elif lv == 1:
+        roles, who = L1_ROLES, "kế toán hoặc chủ shop"
+    elif order == ACCOUNTANT_FIRST or (a.get("maker_info") or {}).get("role") == "owner" and not write_off:
+        roles, who = L2_ROLES, "chủ shop hoặc người duyệt thứ hai"  # chủ shop tự lập thì đã đồng ý, người khác ký thay lượt 2
     else:
-        if actor.role not in L2_ROLES:
-            raise DomainError("role_forbidden", "Lượt duyệt 2 do chủ shop hoặc người duyệt thứ hai thực hiện.", 403)
-        if actor.user_id in (a.get("maker"), (a.get("approval_1") or {}).get("user_id")):
-            raise DomainError("self_approval", "Người duyệt lượt 2 phải khác người lập và người duyệt lượt 1.", 403)
+        roles, who = {"owner"}, "chủ shop"
+    if actor.role not in roles:
+        raise DomainError("role_forbidden", f"{'Ghi lỗ: lượt' if write_off else 'Lượt'} duyệt {lv} do {who} thực hiện.", 403)
+    # Ghi lỗ luôn cần hai vai khác nhau nên người lập được ký một lượt.
+    if actor.user_id == first.get("user_id") or (actor.user_id == a.get("maker") and not write_off):
+        raise DomainError("self_approval", "Người duyệt phải khác người lập đề xuất và người duyệt lượt trước.", 403)
+    if lv == 1 and decision == "approve" and actor.role == "owner" and order == ACCOUNTANT_FIRST and accountant_available:
+        raise DomainError("accountant_first", "Kế toán duyệt trước, chủ shop duyệt sau.", 403)
     return lv
 
 
@@ -117,14 +121,14 @@ def guard_outcome(a: dict, actor: Actor, kind: str) -> None:
         raise DomainError("wrong_state", f"Chỉ ghi phản hồi hoặc đề xuất xóa nợ khi đang theo dõi (đang là {a['status']}).")
 
 
-def allowed_decisions(a: dict, actor: Actor, accountant_available: bool = True) -> list[str]:
+def allowed_decisions(a: dict, actor: Actor, accountant_available: bool = True, order: str = ANY) -> list[str]:
     """Các quyết định người này bấm được trên hành động (UI dùng để bật/tắt nút)."""
     if a["status"] not in PENDING_APPROVAL:
         return []
     out = []
     for decision in DECISIONS:
         try:
-            guard_decision(a, actor, decision, accountant_available)
+            guard_decision(a, actor, decision, accountant_available, order)
             out.append(decision)
         except DomainError:
             pass

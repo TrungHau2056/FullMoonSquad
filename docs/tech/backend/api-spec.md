@@ -27,7 +27,7 @@ Tài liệu mô tả API của backend, đi theo luồng nghiệp vụ trong `do
 | 1. Kế toán đăng nhập | `POST /auth/login` `{"user_id": "u-018-acct"}` | `access_token` |
 | 2. Xem đơn | `GET /findings/ORD-00047` | Phải nhận 418.460, đã nhận 0, hạn 14/09/2026, trễ 79 ngày |
 | 3. Lập đề xuất | `POST /findings/ORD-00047/draft` `{"action_type": "CLAIM_CARRIER", "rule_text": "Đề nghị J&T đối soát vận đơn SHP-000003."}` | `201`, `ACT-ORD-00047-1` ở `PROPOSED`, cần 1 người duyệt |
-| 4. Duyệt | `POST /actions/ACT-ORD-00047-1/approve` `{"approver_id": "u-018-acct", "decision": "approve"}` | `APPROVED`. Chủ shop gọi trước kế toán thì nhận `403 accountant_first` |
+| 4. Duyệt | `POST /actions/ACT-ORD-00047-1/approve` `{"approver_id": "u-018-acct", "decision": "approve"}` | `APPROVED`. Chủ shop cũng duyệt được. Shop chọn "Kế toán luôn duyệt trước" thì chủ shop gọi trước nhận `403 accountant_first` |
 | 5. Ghi việc đã làm | `POST /actions/ACT-ORD-00047-1/outcome` `{"kind": "executed", "external_ref": "JNT-2026-001"}` | `COMPLETED_EXTERNALLY`, chờ tiền về. Thấy đủ tiền trong sao kê mới thành `CLOSED` |
 
 Bước 3, 4, 5 cần thêm header `Idempotency-Key`. Response của bước 2 (rút gọn):
@@ -52,7 +52,7 @@ Bước 3, 4, 5 cần thêm header `Idempotency-Key`. Response của bước 2 (
 }
 ```
 
-Response lỗi khi chủ shop duyệt trước kế toán:
+Response lỗi khi chủ shop duyệt trước kế toán, ở shop chọn `approval_order = accountant_first`:
 
 ```json
 {
@@ -75,7 +75,7 @@ Response lỗi khi chủ shop duyệt trước kế toán:
 | Merchant | Merchant luôn lấy theo phiên đăng nhập. `merchant_id` trong body hoặc header `X-Merchant-Id` chỉ để đối chiếu, nếu lệch thì trả `403 cross_merchant` và ghi audit. RM phải truyền merchant, và merchant đó phải có consent `RM_VIEW` còn hiệu lực. | |
 | Lỗi | Problem Details, `Content-Type: application/problem+json`: `{type, title, status, detail, instance, code, request_id, …}`. `type` = `urn:fullmoonsquad:problem:<code>`; Client xử lý theo `code`, còn `detail` là câu tiếng Việt để hiển thị. Lỗi schema thêm `fields`; lỗi AI thêm `ai_run_id`, `ai_status`. | RFC 9457 |
 | Request ID | Client có thể gửi `X-Request-ID` (tối đa 64 ký tự `A-Za-z0-9._:-`) và nhận lại đúng giá trị đó. Nếu không gửi hoặc sai định dạng thì server tự tạo. Mã này có trong log máy chủ và trong `payload.request_id` của audit. `traceparent` được giữ nguyên trong response. | W3C Trace Context |
-| Chống ghi trùng | Bắt buộc header `Idempotency-Key` (8–128 ký tự) trên `POST /findings/{id}/draft`, `/actions/{id}/approve`, `/actions/{id}/outcome`, `POST /consent`. Nếu cùng user gửi lại cùng khóa và cùng nội dung thì server trả response cũ kèm header `Idempotent-Replayed: true`, không xử lý lại. Cùng khóa mà khác nội dung thì báo `422 idempotency_key_reused`, thiếu khóa thì báo `400 idempotency_key_required`. Chỉ lưu response thành công. | IETF draft-ietf-httpapi-idempotency-key-header |
+| Chống ghi trùng | Bắt buộc header `Idempotency-Key` (8–128 ký tự) trên `POST /findings/{id}/draft`, `/actions/{id}/approve`, `/actions/{id}/message`, `/actions/{id}/outcome`, `POST /consent`. Nếu cùng user gửi lại cùng khóa và cùng nội dung thì server trả response cũ kèm header `Idempotent-Replayed: true`, không xử lý lại. Cùng khóa mà khác nội dung thì báo `422 idempotency_key_reused`, thiếu khóa thì báo `400 idempotency_key_required`. Chỉ lưu response thành công. | IETF draft-ietf-httpapi-idempotency-key-header |
 | Danh sách | `GET /findings`, `/actions`, `/audit` trả `{data[], next_cursor, limit}`; tham số `limit` (1–200, mặc định 50) và `cursor` (lấy từ `next_cursor` của trang trước). Dữ liệu thay đổi giữa hai lần gọi không làm lệch trang. | |
 | Tiền | Số nguyên VND (ISO 4217 không có chữ số thập phân), tên trường kết thúc `_vnd`; tài nguyên có `currency: "VND"`. | ISO 4217 |
 | Thời gian | Ngày `YYYY-MM-DD`; thời điểm ISO 8601 có múi giờ `+07:00`. | ISO 8601 / RFC 3339 |
@@ -153,6 +153,7 @@ Ca `NEEDS_REVIEW` hoặc `needs_ai` (chứng từ mâu thuẫn): Investigator ch
 | `GET /actions` | `view_actions` | `status?`, `limit`, `cursor` | `{data[action + allowed_decisions + allowed_outcomes], next_cursor, limit}` |
 | `GET /actions/{id}` | `view_actions` | – | Hành động (mục 3.2) |
 | `POST /actions/{id}/approve` | `act` | `{approver_id, decision: approve / reject / request_info, comment, text?}`. `text` là lời nhắn gửi đối tác đã được người duyệt sửa. `comment` bắt buộc khi reject hoặc request_info. Header `Idempotency-Key`. Gọi một lần cho mỗi người duyệt. | Hành động sau quyết định |
+| `POST /actions/{id}/message` | `run_ai` (AI soạn) hoặc `act` (lưu chữ người viết) | `{text?}`. Chỉ dùng khi việc đã tạo xong và chưa làm. Bỏ trống `text`: AI soạn mẫu gửi đối tác. Có `text`: chỉ lưu, không gọi AI. Header `Idempotency-Key`. | Hành động sau khi lưu; số tiền, trạng thái và lượt duyệt không đổi. Việc chưa tạo xong hoặc đã làm: `409 wrong_state`. AI lỗi: `ai_draft_unavailable`, việc giữ nguyên |
 | `POST /actions/{id}/outcome` | `act` (owner, kế toán) | `{kind: executed / partner_reply / write_off, external_ref, note, reply?, amount_vnd?, remind_on?}`. `amount_vnd` không được quá số đã duyệt. Header `Idempotency-Key`. | `{action, write_off}` |
 
 Máy trạng thái (`approvals/fsm.py`):
@@ -170,9 +171,10 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | Quy tắc | Chi tiết |
 |---|---|
 | Người lập (`maker`) | `agent:advisor` khi AI viết, user khi lập tay, `system:rule-engine` cho bút toán ghi nhận tiền về |
-| Lượt 1 | kế toán, khác người lập. Chủ shop chỉ ký lượt 1 khi shop không còn kế toán nào khác người lập (`accountant_first`), nhưng vẫn được từ chối hoặc yêu cầu bổ sung |
-| Lượt 2 | chủ shop hoặc người duyệt thứ hai, khác người lập và người duyệt lượt 1 |
-| Ghi lỗ (`WRITE_OFF`) | lượt 1 chỉ kế toán, kể cả khi kế toán là người lập; lượt 2 chỉ chủ shop |
+| Thứ tự duyệt | `approval_order` của shop, chọn khi thiết lập: `any` (mặc định) hoặc `accountant_first` |
+| Lượt 1 | `any`: kế toán hoặc chủ shop, khác người lập. `accountant_first`: chủ shop chỉ ký lượt 1 khi shop không còn kế toán nào khác người lập, nhưng vẫn được từ chối hoặc yêu cầu bổ sung |
+| Lượt 2 | chủ shop đã ký lượt 1: kế toán hoặc người duyệt thay. Kế toán đã ký lượt 1: `any` chỉ chủ shop (người duyệt thay ký được nếu chủ shop là người lập), `accountant_first` chủ shop hoặc người duyệt thay. Luôn khác người lập và người duyệt lượt 1 |
+| Ghi lỗ (`WRITE_OFF`) | `any`: chủ shop và một người nữa, thứ tự nào cũng được. `accountant_first`: lượt 1 chỉ kế toán, lượt 2 chỉ chủ shop. Người lập được ký một lượt |
 | Cần 2 người | `amount_vnd > 1.000.000` (từng hành động, BRD) hoặc thay đổi sổ (`LEDGER_FIX`, `LINK_CORRECTION`, `WRITE_OFF`, `RECEIPT_ENTRY`) |
 | Agent, hệ thống | không được duyệt hay ghi kết quả |
 | Bằng chứng đóng ca | đòi tiền (`CLAIM_*`, `PROVIDER_REQUEST`): báo có ngân hàng; hoàn tiền: bản ghi hoàn; sửa sổ: bút toán trong sổ. Phản hồi của đối tác chỉ được ghi lại, không tự đóng ca. |
@@ -261,7 +263,7 @@ Nội dung do người dùng nhập (`comment`, `note`, `text`, `external_ref`) 
 | 403 | `aggregate_only` | RM lọc `GET /overview`: lọc hẹp dần thì ra số của từng đơn |
 | 403 | `approver_mismatch` | `approver_id` khác user đang đăng nhập |
 | 403 | `agent_cannot_approve` | Agent hoặc hệ thống duyệt, ghi kết quả |
-| 403 | `accountant_first` | Chủ shop duyệt trước khi kế toán duyệt |
+| 403 | `accountant_first` | Chủ shop duyệt trước khi kế toán duyệt, ở shop chọn kế toán luôn duyệt trước |
 | 403 | `self_approval` | Người duyệt trùng người lập hoặc người duyệt lượt 1 |
 | 404 | `not_found` | Không có đơn, finding, hành động, consent |
 | 409 | `wrong_state` | Thao tác không hợp lệ với trạng thái hiện tại |
@@ -379,7 +381,7 @@ Hai mức cùng ngày bắt đầu thì trả `409 fee_period_overlap` kèm `con
 | `GET /overview` | `view_aggregate` | `channel?`, `provider?`, `date_from?`, `date_to?` | `orders, matched, waiting, handled, need_action, match_rate, gmv_vnd, received_vnd, in_transit_vnd, missing_vnd, overdue_orders, overdue_vnd, by_channel[], online_only` |
 | `GET /findings` | `view_orders` | thêm `channel`, `provider`, `date_from`, `date_to` | Danh sách đơn theo bộ lọc. `detail=true` có thêm `fee_check`: phí theo hợp đồng, phí đối tác đã trừ, phí đã ghi sổ |
 | `GET /settings` | `view_settings` | – | Hạn mức duyệt, kênh đã thêm, nhân viên đã mời, nguồn dữ liệu, tình trạng thiết lập |
-| `PUT /settings/approval` | `edit_settings` | `{single_approver_limit_vnd (1 đến 1.000.000), second_approver_invite_id?}` | Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ giữ số người duyệt cũ |
+| `PUT /settings/approval` | `edit_settings` | `{single_approver_limit_vnd (1 đến 1.000.000), second_approver_invite_id?, approval_order? (any, accountant_first)}` | Áp dụng cho đề xuất lập sau đó; đề xuất đang chờ giữ số người duyệt cũ. Thứ tự duyệt áp dụng ngay |
 | `PUT /settings/setup` | `edit_settings` | – | Đánh dấu đã thiết lập xong |
 | `POST /channels` | `operate` | `{channel, data_source: oms / marketplace / file}` | `201`. Đã có thì `409 channel_exists` |
 | `POST /staff/invitations` | `edit_settings` | `{name, contact, role: accountant / approver2 / viewer}` | `201`. Liên hệ chỉ lưu bản che và mã thay thế. Bản demo không gửi tin mời |
@@ -430,4 +432,4 @@ Giới hạn theo người dùng: AI 20 lượt mỗi phút; hỏi đáp 30 lư�
 3. **Đổi phí:** kế toán nhập, chủ shop xác nhận, rồi đối soát lại mới đổi kết quả. Với shop nhỏ có rườm rà không?
 4. **Khoảng ngày đối soát:** đang giới hạn 100 ngày một lần chạy, đủ phủ dữ liệu từ 01/09 đến 02/12. Có hợp lý không?
 5. **Lịch đồng bộ:** khi có kết nối thật, đề xuất tự đồng bộ mỗi đêm và có nút đồng bộ ngay. Như vậy có đủ với shop bán nhiều kênh không?
-6. **Người duyệt:** kế toán luôn duyệt trước; shop không có kế toán thì chủ shop duyệt trước, người được chỉ định duyệt sau. Nhờ xác nhận lại quy tắc này.
+6. **Người duyệt:** shop chọn khi thiết lập. Mặc định kế toán hoặc chủ shop duyệt trước đều được; việc cần hai người luôn có chủ shop.
