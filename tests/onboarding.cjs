@@ -103,10 +103,12 @@ async function check(browser, width, contact) {
   await page.fill('#login [name="u"]', contact);
   await page.click("#login .btn");
   await page.waitForFunction(() => route()[0] !== "dang-nhap");
+  await page.waitForSelector("#head .shop"); // the address changes before the page is drawn
   await ready();
   await page.evaluate(() => inviteLogin("Lê Thu Kế", "+84 987 654 321", "acc"));
   await signIn("0987654321");
   await page.waitForFunction(() => route()[0] !== "dang-nhap");
+  await page.waitForSelector("#head .shop"); // the address changes before the page is drawn
   assert.equal(await page.inputValue('[data-set="role"]'), "acc");
   assert.equal(await page.textContent("#head summary b"), "Lê Thu Kế");
   await page.evaluate(() => CMD.logout());

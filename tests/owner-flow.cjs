@@ -56,10 +56,10 @@ async function check(browser, width) {
   assert.equal(await p.locator(".prog .pgs button").count(),4);
   await click(".prog .pgs [data-wt=cho]");
   await p.waitForFunction(()=>route()[0]==="viec");
-  assert.equal(await p.getAttribute("[data-wt=cho]","aria-selected"),"true");
+  await p.waitForSelector("[role=tab][data-wt=cho][aria-selected=true]");
   await go("hom-nay");
   await click(".prog .pgf a");
-  await p.waitForFunction(()=>route()[0]==="viec");
+  await p.waitForSelector("[role=tab][data-wt]");
   await p.evaluate(()=>{S.wt="";});
   await go("hom-nay");
   assert.equal(await p.locator(".aibar").count(),0);
