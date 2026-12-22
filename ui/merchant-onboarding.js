@@ -4,7 +4,7 @@
   'use strict';
   const KEY = 'fms.demoMerchantProfile.v1';
   const CONSENT_VERSION = 'demo-draft-v1';
-  // One text for the form and for Hệ thống. It states what is shared with VPBank, why and for how long.
+  // One text for the form and for Thiết lập. It states what is shared with VPBank, why and for how long.
   const TERMS = `<ul>
       <li>Ứng dụng chỉ đọc dữ liệu từ các nguồn shop kết nối. Không tự chuyển tiền, hoàn tiền, gửi tin hay sửa sổ kế toán.</li>
       <li>Tên, số điện thoại và địa chỉ người mua được thay bằng mã trước khi lưu và trước khi đưa cho AI.</li>
@@ -150,7 +150,7 @@
               <label class="field">Số điện thoại <span class="required" aria-hidden="true">*</span>
                 <input class="input" id="phone" name="phone" type="tel" inputmode="tel" placeholder="Ví dụ: 0912 345 678" autocomplete="tel" maxlength="20" required>
               </label>
-              <p class="hint">Bạn là chủ shop. Kế toán, nhân viên được mời sau ở mục Hệ thống.</p>
+              <p class="hint">Bạn là chủ shop. Kế toán, nhân viên được mời sau ở mục Thiết lập.</p>
               <p class="error" role="alert" id="error"></p>
             </section>
             <footer class="footer">

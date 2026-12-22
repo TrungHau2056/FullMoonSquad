@@ -155,7 +155,7 @@ function displayUser() {
 }
 
 /* ---------- frame ---------- */
-const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng"], ["viec", "todo", "Việc cần làm"], ["kenh", "shop", "Kênh bán"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
+const NAV = [["hom-nay", "home", "Tổng quan"], ["kenh", "shop", "Kênh bán"], ["don-hang", "list", "Đơn hàng"], ["viec", "todo", "Việc cần làm"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Thiết lập"]];
 const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b, c]; };
 const queue = () => shopActs().filter(mine).sort(arank);
 const todoN = () => [...shopActs(), ...ownTasks()].filter(a => a.st === "ok" && S.role === asgOf(a)).length;
@@ -181,7 +181,7 @@ function frame() {
     <details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
       <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
-      <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Hệ thống</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div></details>`;
+      <div class="msec">${setup || S.role === "rm" ? "" : `<button role="menuitem" data-do="goset">${ic("user", 18)}Tài khoản</button><a role="menuitem" href="#/he-thong">${ic("set", 18)}Thiết lập</a><a role="menuitem" href="#/nhat-ky">${ic("log", 18)}Nhật ký</a>`}<button role="menuitem" data-do="fb">${ic("msg", 18)}Gửi góp ý</button></div></details>`;
   $("#shell").classList.toggle("bare", bare);
   $("#nav").hidden = bare;
   $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
@@ -910,7 +910,7 @@ function settings(kind, force) {
   if (force) S[key] = force;
   const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
   const body = {profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, share: shareTab, log: logTab}[t](own);
-  return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Hệ thống"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Hệ thống"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
+  return `<div class="hi"><h1>${kind === "acc" ? "Tài khoản" : "Thiết lập"}</h1></div><div class="setl"><nav class="snav card" aria-label="${kind === "acc" ? "Tài khoản" : "Thiết lập"}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
 }
 function bankView() {
   const s = D.shops[S.shop], all = whole(), ok = all.filter(o => o.state === "ok" && !noData(o)), fin = S.fin[S.shop], t = y => y.reduce((q, o) => q + o.got, 0);
@@ -1159,7 +1159,7 @@ const CMD = {
     sheet.showModal();
   },
   fb() {
-    const [r, id] = route(), name = r === "bat-dau" ? "Thiết lập" : r === "don" ? `Đơn ${id}` : r === "cai-dat" ? "Tài khoản" : r === "nhat-ky" ? "Nhật ký" : (NAV.find(x => x[0] === r) || [, , "Tổng quan"])[2];
+    const [r, id] = route(), name = r === "bat-dau" ? "Thiết lập ban đầu" : r === "don" ? `Đơn ${id}` : r === "cai-dat" ? "Tài khoản" : r === "nhat-ky" ? "Nhật ký" : (NAV.find(x => x[0] === r) || [, , "Tổng quan"])[2];
     sheet.innerHTML = `<header><h2>Góp ý &amp; báo lỗi</h2><button class="link" data-x>Đóng</button></header><form class="body" novalidate>
       ${kv([["Màn hình", name], ["Shop", D.shops[S.shop].name], ...(r === "bat-dau" ? [] : [["Vai trò", WHO[S.role].title]])])}
       <div class="pills">${[["ai", "AI trả lời sai"], ["bug", "Lỗi ứng dụng"], ["idea", "Ý tưởng"], ["other", "Khác"]].map(([v, t], i) => `<label class="pill"><input type="radio" name="t" value="${t}" ${i ? "" : "checked"}><span>${t}</span></label>`).join("")}</div>
