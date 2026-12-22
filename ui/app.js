@@ -120,6 +120,8 @@ const nextOf = o => noData(o) || o.state === "ok" || ended(o) ? "" : o.state ===
 
 /* Keep demo identity separate from the fixture actors, orders and merchant IDs. */
 const profileRole = profile => profile.role === "owner" ? "own" : "acc";
+/* The app opens without registering: until someone does, the sample shop's own owner and accountant are shown. No terms are recorded as accepted. */
+const guest = () => ({guest: true, role: "owner", fullName: WHO.own.name, email: "", phone: "", get companyName() { return D.shops[S.shop].name; }});
 const enter = profile => { S.profile = profile; S.role = profileRole(profile); };
 function showProfile() {
   FMSOnboarding.mount({
@@ -135,14 +137,14 @@ function showProfile() {
 }
 function displayUser() {
   const w = WHO[S.role], p = S.profile;
-  if (!p || S.role !== profileRole(p)) return w;
+  if (!p || p.guest || S.role !== profileRole(p)) return w;
   const initials = p.fullName.split(/\s+/).slice(-2).map(part => [...part][0]).join("").toUpperCase();
   return {...w, name: esc(p.fullName), ini: esc(initials), email: esc(p.email) || "Chưa có", phone: esc(p.phone) || "Chưa có"};
 }
 
 /* ---------- frame ---------- */
 const NAV = [["hom-nay", "home", "Tổng quan"], ["don-hang", "list", "Đơn hàng"], ["viec", "todo", "Việc cần làm"], ["kenh", "shop", "Kênh bán"], ["ket-noi", "plug", "Kết nối dữ liệu", "Kết nối"], ["he-thong", "set", "Hệ thống"]];
-const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || (S.ready ? "hom-nay" : "bat-dau"), b, c]; };
+const route = () => { const [a, b, c] = location.hash.replace(/^#\/?/, "").split("/"); return [a || "hom-nay", b, c]; };
 const queue = () => shopActs().filter(mine).sort(arank);
 const todoN = () => shopActs().filter(a => a.st === "ok" && S.role === asgOf(a)).length;
 /* orders with a proposal still waiting for approval; an order handled together with another one is listed once */
@@ -163,7 +165,7 @@ function frame() {
     ${setup || route()[0] === "dang-nhap" ? "" : `<label><input type="checkbox" data-set="ai" ${S.aiDown ? "checked" : ""}> Giả lập AI lỗi</label>`}${early()}
     ${setup ? '<button data-do="skip">Bỏ qua thiết lập</button>' : ""}<button data-do="reset">Đặt lại demo</button>`;
   const login = !S.auth || route()[0] === "dang-nhap", w = displayUser(), s = D.shops[S.shop], cur = route()[0], N = {viec: [todoN(), "việc"], "don-hang": [mineN(), "đơn chờ bạn duyệt"]}, bare = setup || login || S.role === "rm";
-  $("#head").innerHTML = `<a class="brand" href="#/${login ? "dang-nhap" : setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a>${login ? "" : `<div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${esc(s.name)} · ${S.shop}</span></div>`}
+  $("#head").innerHTML = `<a class="brand" href="#/${login ? "dang-nhap" : setup ? "bat-dau" : "hom-nay"}">${ic("mark", 28, 2)}<span>Đối soát doanh thu</span></a>${login ? "" : `<div class="shop"><b>${esc(S.profile.companyName)}</b><span>Mẫu · ${S.profile.guest ? "" : esc(s.name) + " · "}${S.shop}</span></div>`}
     ${login ? "" : `<details class="who"><summary aria-label="Tài khoản"><i>${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></summary><div class="menu" role="menu">
       <div class="mhead"><i class="av">${w.ini}</i><div><b>${w.name}</b><span>${w.title}</span></div></div>
       ${S.role === "rm" && !setup ? "" : `<div class="msec"><span class="mlab">Cửa hàng</span>${Object.entries(D.shops).map(([k, x]) => `<button role="menuitemradio" aria-checked="${k === S.shop}" data-do="shopsw" data-s="${k}"><i class="sav">${esc(x.name[0])}</i><span><b>${esc(x.name)}</b><small>${x.type} · ${k}</small></span>${k === S.shop ? ic("ok", 16, 2.4) : ""}</button>`).join("")}</div>`}
@@ -174,7 +176,10 @@ function frame() {
   $("#nav").innerHTML = NAV.map(([k, i, t, m]) => `<a href="#/${k}" data-k="${k}" ${cur === k || (k === "don-hang" && cur === "don") || (k === "he-thong" && cur === "nhat-ky") ? 'aria-current="page"' : ""}>${ic(i)}<span class="lf">${t}</span><span class="ls">${m || t}</span>${N[k] && N[k][0] ? `<span class="badge" aria-label="${N[k].join(" ")}">${N[k][0]}</span>` : ""}</a>`).join("");
 }
 function render(keep) {
-  if (S.auth && !S.profile && route()[0] !== "dang-nhap") return showProfile();
+  if (S.auth && (!S.profile || S.profile.guest) && route()[0] !== "dang-nhap") {
+    const p = FMSOnboarding.getProfile();
+    if (p) enter(p); else if (route()[0] === "bat-dau") { S.profile = null; return showProfile(); } else S.profile = S.profile || guest();
+  }
   frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", ["bat-dau", "dang-nhap"].includes(route()[0]) || S.role === "rm");
   const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
   $("#main").innerHTML = a === "dang-nhap" || !S.auth ? loginView() : a === "bat-dau" ? setupView() : S.role === "rm" ? bankView() : (V[a] || home)();
@@ -948,7 +953,7 @@ function wizard(k0, choose) {
   draw(); sheet.classList.add("wide"); if (!sheet.open) sheet.showModal();
 }
 const CMD = {
-  reset() { FMSOnboarding.clearProfile(true); reset(); open_("#/bat-dau"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
+  reset() { FMSOnboarding.clearProfile(true); reset(); S.ready = true; open_("#/hom-nay"); }, run: rerun, ai() { S.aiDown = false; render(true); }, back() { history.length > 1 ? history.back() : open_("#/hom-nay"); },
   allon() { S.how = S.how || {}; used().forEach(k => { if (!S.on[k]) { S.on[k] = true; S.how[k] = k === "bank" ? {kind: isVP() ? "neo" : "file"} : {kind: "api", name: pick(k)[0]}; } }); render(true); },
   link(el) {
     const k = el.dataset.s; S.how = S.how || {};

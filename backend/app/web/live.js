@@ -269,7 +269,7 @@
     reset0();
     S.shop = shop; // bản gốc luôn quay về shop đầu tiên
     Object.keys(store).forEach(apply);
-    try { await api(bridge.post(uid("acc", shop), "/demo/reset")); await sync(shop); S.ready = false; S.step = 0; render(true); toast0(`Đã đặt lại dữ liệu demo của ${D.shops[shop].name}.`); }
+    try { await api(bridge.post(uid("acc", shop), "/demo/reset")); await sync(shop); S.step = 0; render(true); toast0(`Đã đặt lại dữ liệu demo của ${D.shops[shop].name}.`); }
     catch (e) { toast0(e.message); }
   };
 
