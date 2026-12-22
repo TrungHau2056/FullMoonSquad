@@ -42,7 +42,7 @@ const port = Number(process.env.OWNER_PORT || 8000);
     // two people: owner first, then the accountant; the owner cannot sign twice
     [o, k] = await pick(true); await open(o); await yes(k);
     assert.equal(await st(k), "p2"); assert(!(await acts(k)).includes("yes"));
-    assert.match(await p.innerText(".prop:has(.wt)"), /Chờ kế toán đồng ý/); await shot("owner-signed");
+    assert.match(await p.innerText(".tasks"), /Chờ kế toán đồng ý/); await shot("owner-signed");
     await role("acc"); assert.deepEqual(await acts(k), ["yes", "no"]); await yes(k); assert.equal(await st(k), "ok");
 
     // the owner asks before anything is saved; the accountant answers; the owner agrees
