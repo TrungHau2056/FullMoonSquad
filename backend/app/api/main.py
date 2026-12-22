@@ -252,6 +252,12 @@ class DraftIn(BaseModel):
     simulate: str | None = None
 
 
+class MessageIn(BaseModel):
+    model_config = _example()
+    text: str | None = Field(default=None, max_length=2000, description="Chữ người viết. Bỏ trống thì AI soạn mẫu.")
+    simulate: str | None = None
+
+
 class DecisionIn(BaseModel):
     model_config = _example(approver_id="u-018-acct", decision="approve", comment="Đã xem chứng từ")
     approver_id: str = Field(max_length=40)
@@ -748,6 +754,31 @@ async def approve(action_id: ActionId, body: DecisionIn, request: Request, autho
     return await idempotent(request, c.conn, p.user_id,
                             lambda: (200, c.approvals.decide(p.merchant_id, action_id, p.actor, body.decision,
                                                              body.comment, body.text)))
+
+
+@r.post("/actions/{action_id}/message", **doc(APPROVAL, "Soạn hoặc lưu tin nhắn của một việc", {
+    404: NOT_FOUND, 409: "Việc chưa được tạo xong hoặc đã làm rồi (`wrong_state`), loại việc không cần AI soạn tin (`no_message`)",
+    422: "Sai định dạng (`invalid_input`), AI trượt kiểm tra (`ai_draft_unavailable`), dùng lại khóa (`idempotency_key_reused`)",
+    429: RATE_LIMITED, 503: "Không gọi được model (`ai_draft_unavailable`)"}, idempotency=True))
+async def message(action_id: ActionId, body: MessageIn, request: Request, authorization=Depends(bearer),
+                  xm=Depends(x_merchant)):
+    """Bước riêng sau khi việc đã tạo: bỏ trống `text` thì AI soạn mẫu gửi đối tác; có `text` thì chỉ lưu, không gọi AI."""
+    p = gate().check(request, authorization, "run_ai" if body.text is None else "act", x_merchant=xm)
+    if body.simulate and (not config.DEMO_MODE or body.simulate not in FAULT_MODES):
+        raise ProblemError(422, "bad_request", "Chế độ mô phỏng không hợp lệ.")
+    c = C()
+    _check_action_access(c, p, request, action_id)
+
+    async def run():
+        res = await adrive(c.approvals.message_steps(p.merchant_id, action_id, p.actor, text=body.text, simulate=body.simulate))
+        if res["action"] is None:
+            run_ = res["ai_run"]
+            down = run_["status"] == "BLOCKED" and run_.get("blocked_reason") == "llm_unavailable"
+            raise ProblemError(503 if down else 422, "ai_draft_unavailable", res["message"],
+                               ai_run_id=run_["run_id"], ai_status=run_["status"])
+        return 200, c.approvals.view(res["action"], p.actor)
+
+    return await idempotent(request, c.conn, p.user_id, run)
 
 
 @r.post("/actions/{action_id}/outcome", **doc(APPROVAL, "Ghi kết quả đã làm ngoài app", {

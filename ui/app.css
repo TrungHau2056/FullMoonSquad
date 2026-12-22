@@ -539,3 +539,4 @@ table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a 
 .tiles.money-tiles{grid-template-columns:repeat(4,minmax(0,1fr))} div.tile{cursor:default}
 @media (max-width:1100px){.tiles.money-tiles{grid-template-columns:1fr 1fr} .money-tiles .tile.b{grid-column:auto} .money-tiles .tile b,.money-tiles .tile.b b{font-size:17px}}
 .ordp,.sheet label.ordp{display:flex;align-items:center;justify-content:flex-start;gap:12px;cursor:pointer} .ordp input{flex:none;width:18px;height:18px;accent-color:var(--green-d)}
+.msgs{margin:12px 0;padding:12px 14px;border:1px solid var(--line);border-radius:10px} .msgs h4{margin:0;font-size:15px} .msgs .acts{align-items:center}
