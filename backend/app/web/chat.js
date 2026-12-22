@@ -100,7 +100,7 @@
 
   /* Việc AI chuẩn bị theo đề xuất của rule. Chưa lưu gì: người dùng bấm "Tạo việc" thì mới lưu, và vẫn phải duyệt như mọi yêu cầu. */
   const task = (t, i, j) => `<div class="cp-task"><b>${esc(t.label)}</b><span>${t.order_id}, ${t.amount_vnd.toLocaleString("en-US")} VND${t.partner ? `, ${esc(t.partner)}` : ""}. Cần ${t.approvals_needed} người duyệt.</span>${t.done
-    ? `<a href="#/don/${t.order_id}">Đã tạo việc, mở để duyệt</a>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
+    ? `<a href="#/don/${t.order_id}" data-open="${t.action_type}">Đã tạo việc, mở để duyệt</a>` : `<button class="btn sm p" type="button" data-task="${i}.${j}">Tạo việc</button>`}</div>`;
   async function create(key, b) {
     const [i, j] = key.split("."), t = thread().items[i].tasks[j], u = user();
     b.disabled = true;
@@ -109,8 +109,8 @@
     const had = r && r.data.code === "duplicate_action";
     if (!r || (!r.ok && !had)) { b.disabled = false; return toast((r && r.data.detail) || "Chưa tạo được việc. Thử lại sau."); }
     t.done = true;
-    draw();
     await window.LIVE?.after(had ? "Việc này đã có trong danh sách." : "Đã tạo việc. Duyệt ở Đơn hàng, tab Chờ duyệt.");
+    draw(); // tải xong danh sách việc rồi mới hiện link mở việc
   }
 
   function draw() {
@@ -252,6 +252,12 @@
     else if (b.dataset.rt) window.RATE(b, draw);
     else if (b.dataset.askQ) ask(b.dataset.askQ, pageOrder());
     else if (b.dataset.retry) { const t = thread(), m = t.items[+b.dataset.retry]; t.items.splice(+b.dataset.retry - 1, 2); ask(m.q0, m.o0); }
+    else if (b.dataset.open) { // mở đúng việc vừa tạo, kể cả khi đang ở sẵn trang đơn đó; khung chat che phần duyệt nên đóng lại
+      e.preventDefault();
+      const id = b.hash.split("/")[2], a = shopActs().find(x => x.oid === id && x.type === b.dataset.open);
+      close();
+      open_(`#/don/${id}${a ? `/${a.id}` : ""}`);
+    }
     else if (b.tagName === "A" && innerWidth <= 860) close();
   });
   box.querySelector("form").addEventListener("submit", e => {
