@@ -23,7 +23,6 @@ from ..approvals.service import now
 from ..rules import calendar as cal
 from ..rules.channels import PROVIDER_NAMES
 from ..rules.fees import FEE_FIELDS, FeesOf, conflicting, fee_text, scope_of, with_versions
-from .period import ensure_open
 from .reconciliation import analyse, reconcile_merchant
 
 def _dmy(iso: str) -> str:
@@ -154,7 +153,6 @@ class FeeService:
             raise DomainError("date_range_invalid", "Ngày áp dụng không hợp lệ.", 422)
         if end and end < start:
             raise DomainError("date_range_invalid", "Ngày kết thúc phải sau ngày áp dụng.", 422)
-        ensure_open(self.conn, merchant_id, start, pick=True)
         at = now()
         v = dict(fee_version_id=f"FEE-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, base_contract_id=base["contract_id"],
                  **{k: int(base[k] or 0) if body.get(k) is None else body[k] for k in FEE_FIELDS},
@@ -237,7 +235,6 @@ class FeeService:
                 raise DomainError("not_found", f"Shop không có mức phí {version_id}.", 404)
             if v["voided_at"]:
                 raise DomainError("wrong_state", "Mức phí này đã hủy rồi.")
-            ensure_open(self.conn, merchant_id, v["effective_from"])
             v |= dict(voided_by=actor.user_id, voided_at=now(), void_reason=reason)
             repo.save_shop(self.conn, "fee_versions", v)
             base = next(c for c in self._contracts(merchant_id) if c["contract_id"] == v["base_contract_id"])
@@ -253,8 +250,6 @@ class FeeService:
             raise DomainError("date_range_invalid", "Ngày kết thúc phải sau ngày bắt đầu.", 422)
         if (date.fromisoformat(date_to) - date.fromisoformat(date_from)).days >= MAX_RUN_DAYS:
             raise DomainError("date_range_too_long", f"Mỗi lần đối soát tối đa {MAX_RUN_DAYS} ngày.", 422)
-        if not trigger:  # tiền mới về cho đơn cũ vẫn phải tính, nên lần chạy sau khi nhập dữ liệu không bị chặn
-            ensure_open(self.conn, merchant_id, date_from, pick=True)
         started = now()
         with self.lock, self.dirty_on_error(merchant_id):
             self.refresh(merchant_id)
@@ -298,10 +293,6 @@ class FeeService:
                                  | dict(updated_actions=updated))
             self._built[merchant_id] = r["run_id"]
         return r
-
-    def run_all(self, merchant_id: str, actor: Actor, trigger: str) -> dict:
-        """Tính lại cả kỳ dữ liệu sau khi có tiền mới."""
-        return self.run(merchant_id, actor, cal.FIRST_DATE.isoformat(), cal.CUTOFF_DATE.isoformat(), trigger=trigger)
 
     def runs(self, merchant_id: str) -> list[dict]:
         return self._runs(merchant_id)

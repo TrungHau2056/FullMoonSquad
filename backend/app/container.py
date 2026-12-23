@@ -24,10 +24,8 @@ from .ai_gateway.gateway import AIGateway
 from .approvals.service import ApprovalService
 from .audit import log as audit
 from .chat.service import ChatService
-from .services.credits import CreditService
 from .services.fees import FeeService
 from .services.imports import ImportService
-from .services.period import PeriodService
 from .services.reconciliation import reconcile_all
 from .services.reviews import ReviewService
 from .services.shop_settings import ShopSettings
@@ -51,8 +49,6 @@ class Container:
     bank: BankView
     imports: ImportService
     reviews: ReviewService
-    credits: CreditService
-    period: PeriodService
     lock: threading.RLock = field(default_factory=threading.RLock)
 
 
@@ -103,8 +99,7 @@ def build(reset: bool = True) -> Container:
     c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
                   root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals),
                   fees=fees, settings=settings, tasks=OwnTasks(conn, bus), bank=BankView(conn, bus, fees),
-                  imports=ImportService(conn, bus, fees, settings), reviews=ReviewService(conn, bus),
-                  credits=CreditService(conn, bus, fees, approvals), period=PeriodService(conn, bus, fees, approvals))
+                  imports=ImportService(conn, bus, fees, settings), reviews=ReviewService(conn, bus))
     reconcile_all(conn, bus)
     if hasattr(conn, "state"):
         copied = sum(conn.mirror(USERS).values())
