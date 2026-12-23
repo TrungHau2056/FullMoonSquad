@@ -14,7 +14,19 @@ const url = `http://127.0.0.1:${Number(process.env.OWNER_PORT || 8000)}/`;
     };
     const step2 = async (p, why) => assert.match(await p.innerText("#main"), /Kết nối dữ liệu bán hàng/, why);
     let p = await visit(""); await step2(p, "shop not set up yet");
-    await p.click("[data-do=next]"); await p.click("[data-do=first]"); await p.waitForFunction(() => location.hash === "#/hom-nay" && !LIVE.busy()); // finished once, saved for everyone
+    const grants = [];
+    p.on("request", r => { if (r.method() === "POST" && r.url().endsWith("/consent")) grants.push(r.url()); });
+    await p.click("[data-do=next]");
+    assert.equal(await p.locator(".setup [data-agree]").count(), 0);
+    assert.doesNotMatch(await p.innerText("#main"), /Chia sẻ với VPBank/);
+    await p.click("[data-do=first]"); await p.waitForFunction(() => location.hash === "#/hom-nay" && !LIVE.busy()); // finished once, saved for everyone
+    assert.deepEqual(grants, []);
+    await p.evaluate(() => location.hash = "#/he-thong");
+    await p.click('[data-do="stab"][data-t="terms"]');
+    assert.match(await p.innerText(".stab"), /Tư vấn dịch vụ thu tiền[\s\S]*Xem xét vốn/);
+    assert.equal(await p.locator('.stab [data-do="share"], .stab [data-do="unshare"]').count(), 2);
+    await p.evaluate(() => location.hash = "#/hom-nay");
+    await p.waitForFunction(() => location.hash === "#/hom-nay");
     await p.reload(); await p.waitForFunction(() => /đơn đã đối soát/.test(document.querySelector("#main").innerText)); // a returning visitor is not asked again
     await p.context().close();
     for (const hash of ["", "#/hom-nay", "#/bat-dau"]) {
