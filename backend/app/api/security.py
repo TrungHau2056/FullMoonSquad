@@ -57,6 +57,7 @@ PERMISSIONS: dict[str, set[str]] = {
     "operate": {"owner", "accountant"},  # nhập mức phí, thêm kênh, đối soát lại
     "financing": {"owner", "rm"},
     "bank_view": {"rm"},  # hồ sơ tổng hợp của shop đã đồng ý và tiến độ tư vấn
+    "offers": {"owner"},  # nhận và trả lời đề xuất dịch vụ của VPBank
     "review_ai": {"owner", "accountant"},  # chấm câu trả lời của AI
     "audit": {"owner", "accountant", "approver2"},
 }

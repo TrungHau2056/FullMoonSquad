@@ -102,7 +102,10 @@
   }
 
   /* một dòng mỗi dịch vụ; lý do đã nằm ở thẻ vấn đề chính thì không nhắc lại */
-  const offer = (o, id, said) => `<div class="line bko"><div><b>${NAME[o.product]}</b><div class="sub small">${WHAT[o.product]}</div>${o.reasons.filter(x => x !== said).map(x => `<p class="small">${x.orders} ${x.text}${x.amount_vnd ? `, khoảng ${f(x.amount_vnd)} VND` : ""}</p>`).join("")}<p class="sub small">${esc(o.condition)}</p></div>${pick(o, id)}</div>`;
+  const SENT = { SENT: "shop chưa xem", READ: "shop đã xem, chưa trả lời", INTERESTED: "shop quan tâm", DECLINED: "shop không cần" };
+  const waiting = o => o.sent && ["SENT", "READ"].includes(o.sent.status);
+  const sendBox = (o, id, ask) => `${o.sent ? `<p class="small"><b>Đã gửi đề xuất ${day(o.sent.sent_at)}:</b> ${SENT[o.sent.status]}</p>` : ""}${!ask || waiting(o) || ["ACTIVE", "DECLINED"].includes(o.stage) ? "" : `<div class="acts"><button class="btn sm" data-offer="${o.product}" data-m="${id}">Gửi đề xuất</button></div>`}`;
+  const offer = (o, id, said, ask) => `<div class="line bko"><div><b>${NAME[o.product]}</b><div class="sub small">${WHAT[o.product]}</div>${o.reasons.filter(x => x !== said).map(x => `<p class="small">${x.orders} ${x.text}${x.amount_vnd ? `, khoảng ${f(x.amount_vnd)} VND` : ""}</p>`).join("")}<p class="sub small">${esc(o.condition)}</p>${sendBox(o, id, ask)}</div>${pick(o, id)}</div>`;
   function client(id) {
     const r = one[id], back = `<a class="link" href="#/khach">${ic("back", 18)}Khách hàng</a>`;
     if (list && !list.data.some(x => x.merchant_id === id)) return `${back}<section class="card"><h2>Không tìm thấy shop này</h2></section>`;
@@ -117,7 +120,7 @@
         ${tile("c", "Tiền đã về từ 01/09", vnd(r.inflow_vnd), `Về ${esc(r.bank_name)} · Đang về ${f(r.in_transit_vnd)} VND`)}
         ${tile("", "Đơn đã khớp", pc(r.matched, r.orders), `${r.matched}/${r.orders} đơn`)}
         ${tile("b", "Quá hạn", r.overdue_orders ? `${about(r.overdue_vnd)}\u00a0VND` : "0 VND", `${r.overdue_orders} đơn`)}</div></section>
-      <section class="card"><h2>Dịch vụ nên tư vấn</h2>${good.map(o => offer(o, id, x)).join("") || '<p class="sub">Chưa có dịch vụ nào có lý do rõ.</p>'}
+      <section class="card"><h2>Dịch vụ nên tư vấn</h2>${good.map(o => offer(o, id, x, !r.sample)).join("") || '<p class="sub">Chưa có dịch vụ nào có lý do rõ.</p>'}
         ${rest.length ? `<details class="bkd"><summary>Chưa nên chào lúc này (${rest.length})</summary>${rest.map(o => offer(o, id)).join("")}</details>` : ""}
         <p class="sub small bkn">Phí và thời gian tiền về của VPBank chưa có nguồn chính thức, cần kiểm tra trước khi tư vấn.</p></section>
       ${fin.consent ? `<section class="card"><h2>Xem xét vốn</h2>${kv([["Doanh thu đã xác minh", vnd(fin.verified_received_vnd)], ["Shop đồng ý đến", day(fin.expires_at)]])}<p class="sub small bkn">Chỉ để tham khảo. Ứng dụng không chấm điểm tín dụng.</p></section>` : ""}
@@ -151,6 +154,27 @@
     render(true);
   }
   document.addEventListener("change", e => { const el = e.target; if (el.dataset?.lead) { el.disabled = true; save(el.dataset.m, el.dataset.lead, el.value); } });
+
+  /* gửi đề xuất tới hộp thông báo của chủ shop; cán bộ xem và sửa lời trước khi gửi */
+  function compose(id, product) {
+    const o = one[id]?.offers.find(x => x.product === product), box = document.getElementById("sheet"); if (!o) return;
+    box.className = "sheet";
+    box.innerHTML = `<header><h2>Gửi đề xuất ${NAME[product]}</h2><button class="link" type="button" data-x>Đóng</button></header><form class="body"><p>Gửi tới chủ shop <b>${esc(one[id].trade_name)}</b>.</p>
+      <p><b>${OFFER_TITLE[product]}</b></p><label>Mô tả ngắn<textarea class="in" name="m" rows="2" minlength="10" maxlength="120" required>${esc(o.draft)}</textarea></label>
+      <p class="err" role="alert"></p><div class="acts"><button class="btn p">Gửi</button></div></form>`;
+    const form = box.querySelector("form"), send = form.querySelector(".btn.p"), key = crypto.randomUUID();
+    box.querySelector("[data-x]").onclick = () => box.close();
+    form.onsubmit = async e => {
+      e.preventDefault(); send.disabled = true; form.querySelector(".err").textContent = "";
+      try {
+        await L.api(bridge.post(RM, `/rm/merchants/${id}/offers`, { product, message: form.m.value }, key));
+        box.close(); stale = true; render(true);
+        L.toast("Đã gửi tới chủ shop.");
+      } catch (err) { send.disabled = false; form.querySelector(".err").textContent = err.message; }
+    };
+    box.showModal();
+  }
+  document.addEventListener("click", e => { const b = e.target.closest("[data-offer]"); if (b) compose(b.dataset.m, b.dataset.offer); });
 
   /* kéo thẻ giữa các cột. Cột Kết thúc có hai kết quả nên phải hỏi, không tự đoán */
   function finish(id, product) {

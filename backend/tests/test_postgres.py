@@ -21,11 +21,11 @@ def test_every_state_table_goes_to_postgres_and_source_tables_stay_local():
                               "chat_turns", "once_marks", "feedback", "audit_log", "fee_versions", "reconciliation_runs",
                               "reconciliation_run_items", "approval_settings", "merchant_channels", "staff_invitations",
                               "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews", "own_tasks",
-                              "bank_leads"}
+                              "bank_leads", "service_offers"}
     assert pg._pg("SELECT details FROM actions WHERE a = ? AND b LIKE 'x%'") == "SELECT details FROM fms.actions WHERE a = %s AND b LIKE 'x%%'"
     for t in db.SOURCE_TABLES + db.REFERENCE_TABLES + ("findings", "analysis", "ingest_issues"):
         assert not pg._TABLE.search(f"SELECT * FROM {t}")
-    assert len(repo.COLUMNS) == 47 and "vault" not in repo.COLUMNS
+    assert len(repo.COLUMNS) == 48 and "vault" not in repo.COLUMNS
 
 
 @pytest.fixture()
@@ -234,9 +234,9 @@ def test_upgrade_tables_reject_bad_rows(official):
 
 
 @needs_pg
-@pytest.mark.parametrize("table, mark", [("own_tasks", "schema3"), ("bank_leads", "schema4")])
-def test_later_upgrades_add_one_table_and_keep_existing_rows(official, table, mark):
-    """Database đang ở bản 2 (web hiện tại): khởi động thêm đúng một bảng, dữ liệu cũ còn nguyên, lần sau không chạy lại."""
+@pytest.mark.parametrize("table, mark", [("own_tasks", "schema3"), ("bank_leads", "schema4"), ("service_offers", "schema5")])
+def test_later_upgrades_add_their_tables_and_keep_existing_rows(official, table, mark):
+    """Database đang ở bản 2 (web hiện tại): khởi động thêm đúng các bảng của bản mới, dữ liệu cũ còn nguyên, lần sau không chạy lại."""
     url = pg.psycopg.conninfo.make_conninfo(URL, dbname="fms_official")
     with pg.psycopg.connect(url, autocommit=True) as c:
         c.execute(f"DROP TABLE fms.{table}")
@@ -244,7 +244,8 @@ def test_later_upgrades_add_one_table_and_keep_existing_rows(official, table, ma
         before = c.execute("SELECT count(*) FROM fms.sales_orders").fetchone()[0], c.execute("SELECT count(*) FROM fms.audit_log").fetchone()[0]
         for _ in range(2):
             pg.PgState(url).close()
-        assert c.execute(f"SELECT to_regclass('fms.{table}') IS NOT NULL").fetchone()[0]
+        names = [t.removeprefix("fms.") for t in table.split(", ")]
+        assert all(c.execute(f"SELECT to_regclass('fms.{t}') IS NOT NULL").fetchone()[0] for t in names)
         assert c.execute(f"SELECT count(*) FROM fms.once_marks WHERE mark LIKE '{mark}:%'").fetchone()[0] == 1
         assert before == (c.execute("SELECT count(*) FROM fms.sales_orders").fetchone()[0], c.execute("SELECT count(*) FROM fms.audit_log").fetchone()[0])
-        assert c.execute(f"SELECT relrowsecurity FROM pg_class WHERE oid = 'fms.{table}'::regclass").fetchone()[0]
+        assert all(c.execute(f"SELECT relrowsecurity FROM pg_class WHERE oid = 'fms.{t}'::regclass").fetchone()[0] for t in names)
