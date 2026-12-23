@@ -37,28 +37,31 @@ PRIORITY_ORDER = {"P0": 0, "P1": 1, "P2": 2, "WAIT": 3, "": 4}
 ACTION_LABELS = {
     "REFUND": "Đề xuất hoàn tiền khách",
     "LEDGER_FIX": "Đề xuất bút toán sửa sổ",
-    "CLAIM_CARRIER": "Hồ sơ đòi tiền hãng vận chuyển",
-    "CLAIM_PROVIDER": "Đòi lại khoản đối tác trừ sai",
-    "PROVIDER_REQUEST": "Yêu cầu đối tác xác nhận và chuyển tiền",
+    "CLAIM_CARRIER": "Đề nghị đối tác chuyển tiền COD",
+    "CLAIM_PROVIDER": "Đề nghị đối tác xem lại khoản đã trừ",
+    "PROVIDER_REQUEST": "Đề nghị đối tác xác nhận và chuyển tiền",
     "LINK_CORRECTION": "Đề xuất sửa liên kết chứng từ",
     "COLLECT_BALANCE": "Thu nốt phần khách còn thiếu",
-    "CASH_SHORTAGE_REVIEW": "Truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ",
+    "CASH_SHORTAGE_REVIEW": "Kiểm tra lại ca thu ngân, ghi nhận phần thiếu quỹ",
     "WRITE_OFF": "Đề xuất xóa khoản không thu hồi được",
     "RECEIPT_ENTRY": "Bút toán ghi nhận tiền về (Nợ 112 / Có 131)",
 }
 # Cùng là đòi đối tác, nhưng tên việc phải nói đúng nguyên nhân của đơn.
 CLAIM_LABELS = {
-    "FEE_OVERCHARGE": "Đòi lại phí thu dư",
-    "CHARGEBACK": "Khiếu nại tranh chấp thẻ",
-    "SHIPPING_OMITTED": "Đòi phí ship còn thiếu",
-    "PAYOUT_NETTING": "Đòi lại tiền phạt",
+    "FEE_OVERCHARGE": "Đề nghị đối tác hoàn phí thu dư",
+    "CHARGEBACK": "Phản hồi tranh chấp thẻ",
+    "SHIPPING_OMITTED": "Đề nghị đối tác bổ sung phí ship",
+    "PAYOUT_NETTING": "Đề nghị đối tác xem lại tiền phạt",
 }
 
 
+WALLET_METHODS = ("EWALLET", "ESCROW")  # trả tiền vào ví hoặc số dư của shop, shop tự rút về ngân hàng
 POS_CHECK_LABEL = "Kiểm tra máy POS, thu lại khách hoặc ghi nhận thất thoát"  # PROVIDER_REQUEST chưa rõ đối tác
 
 
-def action_label(action_type: str, code: str | None) -> str:
+def action_label(action_type: str, code: str | None, method: str | None = None) -> str:
+    if action_type == "PROVIDER_REQUEST" and code == "SETTLEMENT_LATE" and method in WALLET_METHODS:
+        return "Kiểm tra số dư ví đối tác"  # tiền có thể đã vào ví: xem ví, có thì rút, chưa có mới hỏi đối tác
     if action_type == "LEDGER_FIX" and code == "CHARGEBACK":
         return "Ghi sổ khoản bị trừ tranh chấp"
     return (CLAIM_LABELS.get(code) if action_type == "CLAIM_PROVIDER" else None) or ACTION_LABELS[action_type]
@@ -131,7 +134,7 @@ def recommended_actions(f: dict, limit: int = config.TWO_APPROVER_THRESHOLD_VND)
     elif code is None:
         out.append(("LINK_CORRECTION", 0, "merchant_finance", None))
 
-    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=POS_CHECK_LABEL if atype == "PROVIDER_REQUEST" and not recipient else action_label(atype, code),
+    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=POS_CHECK_LABEL if atype == "PROVIDER_REQUEST" and not recipient else action_label(atype, code, f.get("method")),
                  amount_vnd=int(amount or 0), owner=owner, recipient=recipient,
                  required_approvals=required_approvals(atype, int(amount or 0), limit), priority=f["priority"])
             for i, (atype, amount, owner, recipient) in enumerate(out, 1)]

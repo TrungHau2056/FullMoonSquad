@@ -58,15 +58,25 @@ Mức độ: **P0** người dùng không hiểu hoặc không làm tiếp đư�
 | UX-37 | NG | Onboarding | Merchant có thể chưa có email; phải đăng ký lại nhiều lần | P1 | Hồ sơ shop hỏi số điện thoại thay cho email, có nút điền thông tin mẫu. Bản demo bỏ hẳn màn đăng ký, đăng nhập, vào thẳng onboarding | Đã sửa |
 | UX-38 | NG | Onboarding, Nhân viên | Chọn vai trò lúc đăng ký gây rối, chủ shop nên phân quyền | P1 | Người làm onboarding là chủ shop, mời và phân quyền nhân viên ở mục Hệ thống | Đã sửa |
 | UX-39 | NG | Đăng ký | Shop chưa đăng ký kinh doanh: cần yêu cầu giấy tờ gì | P2 | Chưa làm, cần chốt yêu cầu pháp lý | Mở, cần team chốt |
+| UX-40 | 23/12 | Tổng quan | "Duyệt 8 đơn" và "Mở Việc cần làm" không thấy khác nhau | P1 | Còn một nút chính theo việc đang chờ người xem | Đã sửa |
+| UX-41 | 23/12 | Trang đơn | Chủ shop và kế toán đều "tạo việc", nhập nhằng | P1 | Bản mới cho chủ shop hoặc kế toán duyệt trước đều được. Khuê chốt giữ nguyên chữ trên nút | Giữ nguyên |
+| UX-42 | 23/12 | Trang đơn | AI soạn tin mẫu mất mấy phút | P0 | Có sẵn tin mẫu từ số liệu đối soát; AI viết lại ở nền, tối đa khoảng 30 giây. Chưa đo với AI thật | Đã sửa, cần đo |
+| UX-43 | Cô góp ý | Trang đơn | Đề xuất do app hay người tạo | P1 | Dấu sao ở góc thẻ việc hệ thống tự đề xuất | Đã sửa |
+| UX-44 | Cô góp ý | Tổng quan | Tuổi nợ trung bình theo đối tác | P1 | Bảng đối tác có số ngày trễ trung bình và lâu nhất | Đã sửa |
+| UX-45 | Cô góp ý | Tổng quan | Số tổng hợp lấy từ nguồn nào | P1 | Mục "Số liệu lấy từ … nguồn", kèm số đơn đủ dữ liệu | Đã sửa |
+| UX-46 | Cô góp ý | Trợ lý AI | Gợi ý nhiều lựa chọn hơn | P2 | Gợi ý theo tình trạng đơn, bỏ câu đã hỏi | Đã sửa |
+| UX-47 | Cô góp ý | Đối soát | Kết quả tại thời điểm trong quá khứ | P2 | Đưa vào Roadmap, API hiện tính chưa đúng | Mở |
+| UX-48 | Cô góp ý | Toàn app | Đổi tên thành "Đối soát công nợ" | P1 | Khuê đang cân nhắc | Mở, cần team chốt |
+| UX-49 | 23/12 | Toàn app | Gọi chung là "thiếu" cả tiền quá hạn chưa về ngân hàng, có thể còn ở ví | P1 | Tách "Có chênh lệch", "Quá hạn chưa về", "Đang ở ví". Ứng dụng và app ngân hàng không đọc được số dư ví. Bỏ chữ "đòi", "nợ", dùng từ trung tính | Đã sửa |
 
 ## Tổng hợp
 
 | Trạng thái | Số góp ý |
 |---|---|
-| Đã sửa | 26 (gồm UX-17, còn cần người rành kế toán xem) |
+| Đã sửa | 33 (gồm UX-42, còn cần đo; gồm UX-17, còn cần người rành kế toán xem) |
 | Một phần | 4 (UX-16, 18, 21, 23) |
-| Mở | 5 (UX-19, 20, 22, 25, 28) |
-| Mở, cần team chốt | 2 (UX-26, 39) |
+| Mở | 6 (UX-19, 20, 22, 25, 28, 47) |
+| Mở, cần team chốt | 3 (UX-26, 39, 48) |
 | Chuyển team | 2 (UX-24, 27) |
 
 ## Đề xuất ưu tiên trước khi nộp (23/12)

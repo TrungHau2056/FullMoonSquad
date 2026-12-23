@@ -53,7 +53,7 @@ def recommend(merchant: dict, channels: list[dict]) -> dict:
             decision, why = "CHANGE", f"Tiền quá hạn bằng {ratio:.0%} doanh thu của kênh, vượt ngưỡng {EXPOSURE_CHANGE_RATIO:.0%}"
         elif ratio > EXPOSURE_CHANGE_RATIO:
             decision, why = "KEEP", (f"Tiền quá hạn bằng {ratio:.0%} doanh thu của kênh nhưng chỉ có {ch['orders']} đơn "
-                                     f"(dưới {MIN_ORDERS_FOR_CHANGE}, chưa đủ cơ sở để đổi); đòi tiền trước "
+                                     f"(dưới {MIN_ORDERS_FOR_CHANGE}, chưa đủ cơ sở để đổi); liên hệ đối tác về khoản này trước "
                                      "và theo dõi thêm")
         elif ch["exceptions"]:
             decision, why = "KEEP", f"Giữ kênh, xử lý {ch['exceptions']} đơn có vấn đề"
@@ -115,9 +115,9 @@ def _advice(channel: str, items: list[dict]) -> dict:
         if not market and len(high) > len(change):
             few = [name(i) for i in high if i not in change]
             who = _join(few) if change else "Mỗi bên" if len(few) > 1 else "Đối tác này"
-            why.append(f"{who} có dưới {MIN_ORDERS_FOR_CHANGE} đơn nên chưa đủ cơ sở để đổi, hãy đòi tiền trước.")
+            why.append(f"{who} có dưới {MIN_ORDERS_FOR_CHANGE} đơn nên chưa đủ cơ sở để đổi, hãy liên hệ về khoản này trước.")
     elif overdue:
-        why.append("Có tiền quá hạn nhưng còn ít so với doanh thu, nên đòi tiền trước và chưa cần đổi.")
+        why.append("Có tiền quá hạn nhưng còn ít so với doanh thu, nên liên hệ đối tác trước và chưa cần đổi.")
     if market:
         if not codes:
             why.append("Không có đơn cần xử lý.")

@@ -426,14 +426,14 @@ class ShippingOmitted(Classifier):
 
 @register(order=78)
 class MoneyInWallet(Classifier):
-    """Sàn đã quyết toán đơn nhưng tiền còn ở ví người bán, chưa vào ngân hàng: chỉ nhắc shop rút, không đòi sàn."""
+    """Sàn hoặc ví điện tử đã quyết toán đơn nhưng ngân hàng chưa nhận: tiền ở ví của shop, chỉ nhắc rút, không đòi."""
 
     def classify(self, c):
-        if c.method != "ESCROW" or c.received or c.held or not any(ln["line_status"] == "PAID" for ln in c.lines):
+        if c.method not in ("ESCROW", "EWALLET") or c.received or c.held or not any(ln["line_status"] == "PAID" for ln in c.lines):
             return None
         return Verdict("IN_TRANSIT", 0, steps=[
-            f"Sàn đã quyết toán {vnd(sum(ln['net_vnd'] or 0 for ln in c.lines))} nhưng tài khoản ngân hàng chưa nhận. "
-            "Tiền đang ở ví người bán trên sàn: shop rút về ngân hàng."], extra={"in_wallet": True})
+            f"{'Sàn' if c.method == 'ESCROW' else 'Ví điện tử'} đã quyết toán {vnd(sum(ln['net_vnd'] or 0 for ln in c.lines))} nhưng tài khoản ngân hàng chưa nhận. "
+            "Tiền đang ở ví của shop: rút về ngân hàng."], extra={"in_wallet": True})
 
 
 @register(order=80)
@@ -460,6 +460,6 @@ class LateOrInTransit(Classifier):
         if c.overdue:
             code = "COD_NOT_REMITTED" if c.is_cod else "SETTLEMENT_LATE"
             return Verdict(code, gap, steps=[
-                f"Chưa thấy tiền về sau ân hạn {c.grace:%d/%m/%Y}; còn thiếu {vnd(gap)}."])
+                f"Chưa thấy {vnd(gap)} về ngân hàng sau ân hạn {c.grace:%d/%m/%Y}."])
         return Verdict("IN_TRANSIT", 0, steps=[
             f"Còn trong hạn đối tác trả tiền (ân hạn tới {c.grace:%d/%m/%Y}); {vnd(gap)} đang về."])

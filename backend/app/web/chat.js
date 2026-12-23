@@ -3,8 +3,20 @@
 "use strict";
 (() => {
   const USERS = { "MCH-018": "u-018-", "MCH-011": "u-011-", "MCH-015": "u-015-" }, ROLE = { own: "owner", acc: "acct" };
-  const ASK_ORDER = ["Vì sao thiếu tiền?", "Cần xem chứng từ nào?", "Nên làm gì tiếp?"];
-  const ASK_SHOP = ["Việc gì cần làm trước?", "Đối tác nào đang nợ nhiều nhất?", "Tiền nào sắp về?"];
+  const ASK_SHOP = ["Việc gì cần làm trước?", "Đối tác nào chưa chuyển nhiều nhất?", "Tiền nào sắp về?", "Đơn nào quá hạn lâu nhất?", "Việc nào đang chờ duyệt?", "Kênh nào tốn phí nhất?", "Có nên đổi cổng thanh toán không?"];
+  /* Câu gợi ý theo tình trạng của đơn. */
+  function askOrder(id) {
+    const o = byId(id), v = o ? openAmt(o) : 0, p = o && o.p && !["Tiền mặt", "Chuyển khoản"].includes(o.p) ? o.p : "";
+    const first = !o ? ["Đơn này có vấn đề gì?"] : o.state === "ok" ? ["Đơn này đã nhận đủ tiền chưa?"] : o.state === "wait" ? ["Khi nào tiền về?", "Nếu quá hạn thì làm gì?"]
+      : v > 0 ? ["Vì sao thiếu tiền?", ...(o.age > 0 ? ["Đơn này trễ bao nhiêu ngày?"] : [])] : v < 0 ? ["Vì sao thừa tiền?", "Cần hoàn khách bao nhiêu?"] : ["Vì sao cần xử lý đơn này?"];
+    return [first[0], "Cần xem chứng từ nào?", ...(o && o.state === "issue" ? ["Nên làm gì tiếp?"] : []), ...first.slice(1), "Số tiền phải về tính thế nào?", ...(o && o.state === "issue" ? ["Đơn này đã xử lý tới đâu?"] : []), ...(p ? [`${p} chưa chuyển cho shop bao nhiêu?`, `Phí và hạn trả tiền của ${p}?`] : [])];
+  }
+  /* Ba câu chưa hỏi; câu trả lời vừa nhắc tới đơn nào thì mời hỏi tiếp đơn đó. */
+  function suggest(t, o) {
+    const asked = new Set(t.items.filter(m => m.q).map(m => m.q)), last = t.items.at(-1);
+    const named = !o && last && last.a ? [...new Set(last.a.match(/ORD-\d{5}/g) || [])].filter(mine).slice(0, 1).map(x => `Giải thích đơn ${x}`) : [];
+    return [...named, ...(o ? askOrder(o) : ASK_SHOP)].filter(q => !asked.has(q)).slice(0, 3);
+  }
   const bridge = window.API_BRIDGE, threads = {};
   const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const el = (tag, cls, html) => { const e = document.createElement(tag); e.className = cls || ""; if (html !== undefined) e.innerHTML = html; return e; };
@@ -142,7 +154,7 @@
     if (box.hidden) return;
     const t = thread(), o = pageOrder();
     log.innerHTML = bot(hello(t.items.length ? t.from : o)) + t.items.map(view).join("")
-      + (t.busy ? "" : `<div class="cp-s">${(o ? ASK_ORDER : ASK_SHOP).map(q => `<button class="pill" type="button" data-ask-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`);
+      + (t.busy ? "" : `<div class="cp-s">${suggest(t, o).map(q => `<button class="pill" type="button" data-ask-q="${esc(q)}">${esc(q)}</button>`).join("")}</div>`);
     part("ctx").textContent = o ? `Đang xem ${o}` : "Cả shop";
     part("left").textContent = t.usage ? `Còn ${t.usage.remaining}/${t.usage.limit} lượt hôm nay` : "";
     lock();

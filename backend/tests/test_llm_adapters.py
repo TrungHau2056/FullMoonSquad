@@ -134,3 +134,29 @@ def test_converse_streams_text_and_keeps_usage():
     out = AnthropicLLM(client=client).converse(system="s", messages=[], tools=[], on_text=got.append)
     assert got == ["Xin ", "chào"] and out["text"] == "Xin chào"
     assert telemetry.llm_usage()["provider_request_id"] == "req_stream" and telemetry.llm_usage()["output_tokens"] == 2
+
+
+def test_drafting_uses_low_effort_and_one_bounded_call(monkeypatch):
+    """Người dùng chờ tin: advisor nghĩ ít hơn, có hạn giờ thì SDK không tự gọi lại. Investigator giữ mức cũ."""
+    for k in ("ANTHROPIC_EFFORT", "ANTHROPIC_DRAFT_EFFORT"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("ANTHROPIC_MODEL", "claude-sonnet-5-5")
+    fake, options = FakeClient(), []
+    fake.with_options = lambda **kw: (options.append(kw), fake)[1]
+    llm = AnthropicLLM(client=fake)
+    llm.complete(agent="advisor", system="s", payload={}, temperature=0, timeout_s=12.5)
+    llm.complete(agent="investigator", system="s", payload={}, temperature=0)
+    assert [c["output_config"]["effort"] for c in fake.calls] == ["low", "high"]
+    assert options == [dict(timeout=12.5, max_retries=0)]
+
+
+@pytest.mark.parametrize("budget_s, calls", [(1, 1), (60, 2)])
+def test_runner_does_not_rewrite_when_time_is_up(client, budget_s, calls):
+    """Tin trượt kiểm tra: còn giờ thì viết lại một lần, hết giờ thì dừng và trả về kết quả rule."""
+    from app.agents.runner import drive
+    from app.api.main import C
+
+    c = C()
+    row = c.conn.execute("select merchant_id, order_id from findings where root_cause_code = 'COD_NOT_REMITTED'").fetchone()
+    run = drive(c.approvals.runner.steps("advisor", row[0], row[1], "u-test", simulate="wrong_amount", budget_s=budget_s))
+    assert run["status"] == "NEEDS_REVIEW" and len(run["attempts"]) == calls

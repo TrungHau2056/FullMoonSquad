@@ -40,11 +40,11 @@
 
   /* Tên và việc cần làm theo reference/root_causes.csv của BTC */
   const RC = {
-    IN_TRANSIT: ["Tiền đang về", "Theo dõi, chưa truy thu."],
-    FEE_NOT_ACCRUED: ["Chưa hạch toán phí cổng", "Ghi sổ khoản phí đối tác đã trừ, giảm công nợ. Không cần khiếu nại đối tác."],
-    FEE_OVERCHARGE: ["Phí cao hơn hợp đồng", "Tách phần phí đúng hợp đồng và phần vượt; khiếu nại phần vượt."],
+    IN_TRANSIT: ["Tiền đang về", "Theo dõi, chưa cần liên hệ."],
+    FEE_NOT_ACCRUED: ["Chưa hạch toán phí cổng", "Ghi sổ khoản phí đối tác đã trừ, giảm công nợ. Không cần liên hệ đối tác."],
+    FEE_OVERCHARGE: ["Phí cao hơn hợp đồng", "Tách phần phí đúng hợp đồng và phần vượt; đề nghị đối tác hoàn phần vượt."],
     STALE_FEE_SCHEDULE: ["Nội bộ đang dùng biểu phí cũ", "Cập nhật biểu phí nội bộ và hạch toán phần chênh."],
-    SETTLEMENT_LATE: ["Tiền về quá hạn", "Yêu cầu đối tác tra soát, theo dõi đến khi tiền về."],
+    SETTLEMENT_LATE: ["Quá hạn chưa về ngân hàng", "Đề nghị đối tác tra soát và cho biết ngày tiền về."],
     REFUND_NOT_SYNCED: ["Đã hoàn tiền nhưng sổ chưa ghi", "Ghi nhận hoàn tiền, giảm doanh thu, đối chiếu phần phí không được hoàn."],
     COD_NOT_REMITTED: ["Hãng chưa trả tiền COD", "Đối soát vận đơn với hãng, yêu cầu bảng kê nộp tiền."],
     TRANSFER_UNMATCHED: ["Tiền chuyển khoản chưa gắn vào đơn", "Khớp theo số tiền, thời điểm, người chuyển; giảm công nợ. Không thu khách lần hai."],
@@ -54,13 +54,13 @@
     COMMISSION_NOT_ACCRUED: ["Chưa hạch toán hoa hồng sàn", "Ghi sổ khoản hoa hồng sàn đã trừ, đóng công nợ."],
     PROVIDER_HOLD: ["Đối tác đang giữ tiền", "Bổ sung chứng từ theo lý do giữ tiền, theo dõi ngày nhả tiền."],
     SHIPPING_OMITTED: ["Tiền về thiếu phí ship", "Yêu cầu đối tác trả bổ sung phí ship đã thu."],
-    CHARGEBACK: ["Bị ghi nợ tranh chấp thẻ", "Lập hồ sơ giao hàng và hóa đơn, khiếu nại trong hạn, đồng thời ghi sổ khoản đã bị trừ."],
+    CHARGEBACK: ["Bị ghi nợ tranh chấp thẻ", "Lập hồ sơ giao hàng và hóa đơn, phản hồi trong hạn, đồng thời ghi sổ khoản đã bị trừ."],
     CANCEL_NOT_REFUNDED: ["Đơn hủy nhưng chưa hoàn khách", "Hoàn tiền cho khách. Phí cổng có thể không được trả lại."],
     ORDER_MAPPING_ERROR: ["Thanh toán gắn sai đơn", "Sửa liên kết theo mã tham chiếu cổng, mở lại công nợ đúng đơn."],
     FALSE_PAYMENT_SUCCESS: ["Máy POS báo thành công nhưng không có tiền", "Đối chiếu nhật ký máy POS với cổng thanh toán; thu lại khách hoặc ghi nhận thất thoát."],
-    CASH_DRAWER_SHORT: ["Tiền mặt cuối ca bị thiếu", "Truy ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ."],
+    CASH_DRAWER_SHORT: ["Tiền mặt cuối ca bị thiếu", "Kiểm tra lại ca thu ngân, bồi hoàn hoặc ghi nhận thiếu quỹ."],
     WITHHOLDING_NOT_ACCRUED: ["Chưa ghi khoản khấu trừ trên tiền về", "Ghi sổ khoản đối tác đã khấu trừ."],
-    PAYOUT_NETTING: ["Bị phạt dù giao đúng hạn", "Khiếu nại kèm mốc thời gian giao hàng, yêu cầu hoàn phạt."],
+    PAYOUT_NETTING: ["Bị phạt dù giao đúng hạn", "Gửi đối tác mốc thời gian giao hàng, đề nghị xem lại tiền phạt."],
   };
   const PNAME = { JNT: "J&T", CASH: "Tiền mặt", BANK_TRANSFER: "Chuyển khoản", TIKTOK: "TikTok Shop", SHOPEE: "Shopee",
                   VIETQR: "VietQR", ONEPAY: "OnePay", MOMO: "MoMo", ZALOPAY: "ZaloPay", VNPAY: "VNPAY", GHN: "GHN", GHTK: "GHTK" };
@@ -74,13 +74,33 @@
 
   const kindOf = type => KIND[type] || "claim";
   /* Đề xuất của rule → thẻ việc cần làm của UI. Số người duyệt do backend quyết định. */
-  function toAct(a, i, p, shop) {
+  /* Tin mẫu gửi đối tác, chỉ ghép từ số liệu và chứng từ của rule nên có ngay, không chờ AI. Chỉ nêu mã đối tác tra được. */
+  const FULL = { SHOPEEFOOD: "ShopeeFood", GRABFOOD: "GrabFood", LAZADA: "Lazada" };
+  function template(f, a) {
+    if (!["CLAIM_CARRIER", "CLAIM_PROVIDER", "PROVIDER_REQUEST"].includes(a.action_type) || !a.recipient || !f.provider) return "";
+    const p = PNAME[f.provider] || FULL[f.provider] || f.provider, id = f.order_id, n = `${num(a.amount_vnd)} VND`, due = dmy(f.expected_payout_date), grace = dmy(f.grace_end_date);
+    const late = `${due ? ` Hạn chuyển tiền là ${due}${grace ? `, ân hạn đến hết ${grace}` : ""}.` : ""} Đến hết ${dmy(f.cutoff_date)}, ngân hàng của cửa hàng chưa nhận được khoản này.`;
+    const say = {
+      COD_NOT_REMITTED: `Cửa hàng đề nghị ${p} đối chiếu và chuyển tiền thu hộ của đơn ${id}. Số tiền cần chuyển sau phí là ${n}.${late}`,
+      SETTLEMENT_LATE: `Cửa hàng đề nghị ${p} kiểm tra và chuyển tiền của đơn ${id}. Số tiền cần chuyển sau phí là ${n}.${late}`,
+      ...(["EWALLET", "ESCROW"].includes(f.method) && { SETTLEMENT_LATE: `Đơn ${id} đã quá hạn nhưng cửa hàng chưa thấy ${n} trong ví ${p}. Đề nghị ${p} kiểm tra giao dịch và cho biết ngày tiền vào ví.` }),
+      FALSE_PAYMENT_SUCCESS: `Đơn ${id} được ghi nhận đã thanh toán ${n} nhưng cửa hàng chưa thấy khoản này về tài khoản. Đề nghị ${p} kiểm tra trạng thái giao dịch. Nếu giao dịch thành công, đề nghị cho biết ngày chuyển tiền.`,
+      PROVIDER_HOLD: `Giao dịch của đơn ${id}, số tiền ${n}, đang bị giữ. Đề nghị ${p} cho biết lý do, giấy tờ cần bổ sung và ngày dự kiến chuyển tiền.`,
+      FEE_OVERCHARGE: `Phí đã trừ của đơn ${id} cao hơn mức phí trong hợp đồng ${n}. Đề nghị ${p} kiểm tra và hoàn lại khoản chênh lệch này.`,
+      CHARGEBACK: `Đơn ${id} bị trừ ${n} do tranh chấp thẻ. Đề nghị ${p} gửi hồ sơ tranh chấp, tách rõ tiền giao dịch và phí xử lý, và cho biết thời hạn phản hồi.`,
+      SHIPPING_OMITTED: `Khách đã trả phí giao hàng của đơn ${id} nhưng khoản này chưa có trong số tiền ${p} chuyển cho cửa hàng. Đề nghị ${p} kiểm tra và chuyển bổ sung ${n}.`,
+      PAYOUT_NETTING: `Đơn ${id} bị trừ tiền phạt ${n}, trong khi dữ liệu của cửa hàng cho thấy đơn được giao đúng hạn cam kết. Đề nghị ${p} đối chiếu thời gian giao hàng và hoàn lại khoản đã trừ.`,
+    }[f.root_cause_code] || `Đề nghị ${p} kiểm tra đơn ${id}, số tiền ${n}, và phản hồi cho cửa hàng.`;
+    const refs = (f.evidence_refs || []).filter(r => /^(ORD|TXN|CTR)-/.test(r) || /^STL-\d+$/.test(r));
+    return `Kính gửi ${p},\n\n${say}\n\nMã đối chiếu: ${refs.join(", ")}.\n\nCửa hàng mong nhận được phản hồi bằng văn bản. Xin cảm ơn.`;
+  }
+  function toAct(a, i, p, shop, f) {
     const type = a.action_type, two = a.required_approvals > 1, max = bridge.settings[shop]?.approval.single_approver_limit_vnd || 1e6, cap = max.toLocaleString("en-US");
     return { id: "A" + (i + 1), type, two, why: !two ? `đến ${cap} VND, không sửa sổ kế toán` : a.amount_vnd > max ? `trên ${cap} VND` : "áp dụng cho mọi lần sửa sổ hoặc gắn lại đơn",
       kind: kindOf(type), name: a.label.replace(/\bprovider\b|đối tác/g, p || "đối tác"), amt: a.amount_vnd,
       to: type === "REFUND" || type === "COLLECT_BALANCE" ? "Khách hàng" : type === "CASH_SHORTAGE_REVIEW" ? "Cửa hàng"
         : type === "LEDGER_FIX" ? "Sổ kế toán" : type === "LINK_CORRECTION" ? "Phần mềm bán hàng" : p,
-      note: (a.recipient || "").replace(/^[A-Z_]+\b/, c => PNAME[c] || c), msg: "" };
+      note: (a.recipient || "").replace(/^[A-Z_]+\b/, c => PNAME[c] || c), msg: "", tpl: f ? template(f, a) : "" };
   }
   bridge.toAct = toAct;
 
@@ -89,12 +109,12 @@
     const net = f.entitled_net_vnd ?? f.contractual_net_vnd ?? null, due = dmy(f.expected_payout_date), age = f.days_overdue || 0;
     const o = { id: f.order_id, shop, ch: f.channel, p, src: SRC(f.method), date: dmy(f.order_time), net, got: f.received_vnd || 0,
       exp: f.open_exposure_vnd || 0, state, rc, pr: f.priority || "P3", ct: f.contract_id || "", age, due,
-      grace: dmy(f.grace_end_date), review: dmy(f.recheck_date || f.grace_end_date), cust: rc === "PARTIAL_PAYMENT",
-      title: state === "ok" ? undefined : (RC[rc] || [rc])[0], chain: [], calc: [], dates: [], terms: "", acts: [] };
+      grace: dmy(f.grace_end_date), review: dmy(f.recheck_date || f.grace_end_date), cust: rc === "PARTIAL_PAYMENT", wallet: !!f.extra?.in_wallet,
+      title: state === "ok" ? undefined : f.extra?.in_wallet ? "Tiền đang ở ví" : (RC[rc] || [rc])[0], chain: [], calc: [], dates: [], terms: "", acts: [] };
     if (state === "ok") return o;
     o.why = money((f.reasoning || []).join(" ")) || (RC[rc] || ["", ""])[0];
-    o.todo = f.extra?.in_wallet ? "Tiền đã ở ví người bán trên sàn. Rút về tài khoản ngân hàng, không cần khiếu nại." : (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
-    o.short = o.exp ? `${o.exp > 0 ? "Thiếu" : "Thừa"} ${num(o.exp)} VND${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
+    o.todo = f.extra?.in_wallet ? `Tiền đã ở ví ${p}. Rút về ngân hàng, không cần liên hệ đối tác.` : rc === "SETTLEMENT_LATE" && ["EWALLET", "ESCROW"].includes(f.method) ? `Mở ví ${p} kiểm tra. Có tiền thì rút về ngân hàng, chưa có thì liên hệ ${p}.` : (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
+    o.short = o.exp ? `${o.exp < 0 ? "Thừa" : ["COD_NOT_REMITTED", "SETTLEMENT_LATE", "PROVIDER_HOLD"].includes(rc) ? "Chưa về ngân hàng" : "Thiếu"} ${num(o.exp)} VND${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
     o.terms = money((f.date_reasoning || []).join(" "));
     const b = f.net_breakdown || {};
     if (net != null && b.customer_paid != null) {
@@ -107,9 +127,10 @@
                ...(state === "wait" && o.review ? [["Kiểm tra lại", o.review]] : [])].filter(r => r[1]);
     const refs = (f.evidence_refs || []).filter(r => STEP[r.split("-")[0]]);
     o.chain = refs.map(r => [STEP[r.split("-")[0]], r, "ok", ""]);
-    if (state === "wait") o.chain.push([`${p} chuyển tiền`, "Chưa đến hạn", "wait", ""]);
+    if (o.wallet) o.chain.push(["Rút về ngân hàng", "Chưa rút", "wait", ""]);
+    else if (state === "wait") o.chain.push([`${p} chuyển tiền`, "Chưa đến hạn", "wait", ""]);
     else if (o.exp > 0 && !refs.some(r => /^(STL|BNK)/.test(r))) o.chain.push([`${p} chuyển tiền`, "Chưa có", "miss", ""]);
-    o.acts = (f.recommended_actions || []).map((a, i) => toAct(a, i, p, shop));
+    o.acts = (f.recommended_actions || []).map((a, i) => toAct(a, i, p, shop, f));
     return o;
   }
 
@@ -148,7 +169,7 @@
     set("due", dmy(f.expected_payout_date)); set("grace", dmy(f.grace_end_date)); set("state", STATE[f.status]);
     o.acts = (o.acts || []).flatMap(a => {
       const r = (f.recommended_actions || []).find(x => kindOf(x.action_type) === a.kind);
-      return r ? [{ ...toAct(r, 0, o.p, shop), ...a, amt: r.amount_vnd }] : [];
+      return r ? [{ ...toAct(r, 0, o.p, shop, f), ...a, amt: r.amount_vnd }] : [];
     });
     return o;
   }

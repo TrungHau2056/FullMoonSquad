@@ -4,6 +4,7 @@ Cấu hình qua biến môi trường (đặt trong file .env ở thư mục g�
   ANTHROPIC_API_KEY   khóa API (bắt buộc)
   ANTHROPIC_MODEL     mặc định claude-sonnet-5-5 (team chọn 18/12)
   ANTHROPIC_EFFORT    low | medium | high | xhigh | max, mặc định high (bỏ qua với Haiku 4.5, Sonnet 4.5)
+  ANTHROPIC_DRAFT_EFFORT  độ sâu suy nghĩ riêng cho soạn tin (advisor), mặc định low (người dùng đang chờ)
   ANTHROPIC_FALLBACKS "default" để bật chuyển model phía server khi bị từ chối (chỉ Opus 5, Fable 5), "off" để tắt
   ANTHROPIC_TIMEOUT   giây, mặc định 120
 
@@ -40,24 +41,28 @@ class AnthropicLLMError(RuntimeError):
 
 class AnthropicLLM:
     name = "anthropic"
+    takes_timeout = True  # complete() nhận timeout_s
 
     def __init__(self, client: anthropic.Anthropic | None = None):
         if client is None and not os.environ.get("ANTHROPIC_API_KEY"):
             raise AnthropicLLMError("Chưa có ANTHROPIC_API_KEY. Thêm vào file .env ở thư mục gốc repo.")
         self.model = os.environ.get("ANTHROPIC_MODEL", "claude-sonnet-5-5")
         self.effort = os.environ.get("ANTHROPIC_EFFORT", "high")
+        self.draft_effort = os.environ.get("ANTHROPIC_DRAFT_EFFORT", "low")
         self.chat_effort = os.environ.get("CHAT_EFFORT", "low")
         self.fallbacks = os.environ.get("ANTHROPIC_FALLBACKS", "default")
         self.client = client or anthropic.Anthropic(timeout=float(os.environ.get("ANTHROPIC_TIMEOUT", "120")),
                                                     max_retries=2)
 
-    def complete(self, *, agent: str, system: str, payload: dict, temperature: float) -> str:
+    def complete(self, *, agent: str, system: str, payload: dict, temperature: float, timeout_s: float | None = None) -> str:
+        """`timeout_s`: người dùng đang chờ, nên chỉ gọi một lần trong khoảng đó và SDK không tự gọi lại."""
         body = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
         params = dict(model=self.model, max_tokens=16000, system=system,
                       messages=[{"role": "user", "content": USER_TEMPLATE.format(body=body)}])
         if not self.model.startswith(NO_EFFORT_PREFIXES):
-            params["output_config"] = {"effort": self.effort}
-        resp = self._create(self.client, params)
+            params["output_config"] = {"effort": self.draft_effort if agent == "advisor" else self.effort}
+        client = self.client if timeout_s is None else self.client.with_options(timeout=timeout_s, max_retries=0)
+        resp = self._create(client, params)
         text = "".join(b.text for b in resp.content if b.type == "text").strip()
         return _FENCE.sub("", text)
 

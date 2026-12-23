@@ -82,6 +82,19 @@ def test_ambiguous_provider_ref_goes_to_review():
     assert f["open_exposure_vnd"] == 0
 
 
+def test_wallet_money_is_not_a_shortage():
+    """Ví điện tử đã ghi trả nhưng ngân hàng chưa nhận: nhắc rút, không tính thiếu. Ví chưa ghi trả và quá hạn thì vẫn phải hỏi."""
+    kw = dict(provider="MOMO", method="EWALLET")
+    ct = [_contract("CTR-1", rail="", **kw)]
+    order, pay = _order("ORD-A", "REF-A", **kw), _pay("PAY-A", "ORD-A", "REF-A", "TXN-A", provider="MOMO", card_rail="")
+    paid = _paid("STL-A", 495000, "E2E-A")[0] | dict(provider="MOMO")
+    f = _by_order(_data([order], [pay], ct, [_line("L1", "STL-A", "TXN-A", "REF-A", 495000)], [paid]))["ORD-A"]
+    assert f["extra"].get("in_wallet") and f["root_cause_code"] == "IN_TRANSIT" and f["open_exposure_vnd"] == 0
+    assert not f["is_exception"]
+    f = _by_order(_data([order], [pay], ct))["ORD-A"]
+    assert f["root_cause_code"] == "SETTLEMENT_LATE" and f["open_exposure_vnd"] == 495000
+
+
 # ------------------------------------------------------------------ hợp đồng và rail
 def test_contract_without_effective_date_is_not_applied():
     """Lỗi cũ: effective_from rỗng ("" <= ngày) bị coi là luôn hiệu lực."""

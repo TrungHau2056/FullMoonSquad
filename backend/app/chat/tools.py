@@ -192,7 +192,7 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
 
 
 @tool("orders", "Lọc và xếp hạng đơn của shop, kèm số đơn và tổng tiền đã cộng sẵn theo đối tác và theo nguyên nhân. "
-                "Gọi cho câu hỏi về nhiều đơn: ai đang nợ bao nhiêu, đơn nào quá hạn lâu nhất, tiền nào sắp về. "
+                "Gọi cho câu hỏi về nhiều đơn: bên nào chưa chuyển bao nhiêu, đơn nào quá hạn lâu nhất, tiền nào sắp về. "
                 "Không truyền tham số nào thì lấy mọi đơn.",
       status=_s("can_xu_ly: đơn lệch tiền hoặc lệch sổ; dang_ve: tiền chưa tới hạn; da_khop: đã đủ",
                 enum=list(STATUS_FILTER)),
@@ -293,7 +293,7 @@ def get_documents(ctx: ToolContext, a: dict) -> dict:
 
 
 # ------------------------------------------------------------------ việc xử lý
-@tool("actions", "Liệt kê đề xuất xử lý đã lập (đòi tiền, hoàn tiền, sửa sổ), trạng thái duyệt và kết quả. "
+@tool("actions", "Liệt kê đề xuất xử lý đã lập (đề nghị thanh toán, hoàn tiền, sửa sổ), trạng thái duyệt và kết quả. "
                  "Gọi khi hỏi việc nào đang chờ duyệt hoặc đơn này đã xử lý tới đâu.",
       order_id=_s("Mã đơn; bỏ trống để lấy mọi đơn"),
       waiting_only=dict(type="boolean", description="Chỉ lấy việc đang chờ duyệt"))
@@ -317,7 +317,7 @@ def list_actions(ctx: ToolContext, a: dict) -> dict:
 
 # ------------------------------------------------------------------ tổng quan, kênh, biểu phí
 @tool("actions", "Chuẩn bị một việc xử lý cho một đơn để người dùng bấm nút Gửi đi duyệt. Gọi khi người dùng nhờ tạo việc, lập đề xuất, "
-                 "đòi tiền, hoàn tiền hoặc sửa sổ cho một đơn. Hàm này chưa tạo gì: việc chỉ được lưu khi người dùng bấm nút.",
+                 "đề nghị đối tác thanh toán, hoàn tiền hoặc sửa sổ cho một đơn. Hàm này chưa tạo gì: việc chỉ được lưu khi người dùng bấm nút.",
       required=("order_id",), order_id=ORDER_ID)
 def prepare_task(ctx: ToolContext, a: dict) -> dict:
     oid = norm_order(a.get("order_id"))

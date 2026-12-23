@@ -1,4 +1,4 @@
-/* Creating a task and writing its message are two steps; AI is called only from "Soạn văn bản mẫu". Use a disposable local demo with the official dataset. */
+/* Creating a task and writing its message are two steps; a sample is there at once and AI is called only from "Nhờ AI viết lại". Use a disposable local demo with the official dataset. */
 const assert = require("node:assert/strict");
 const {chromium} = require("playwright-core");
 const port = Number(process.env.OWNER_PORT || 8000);
@@ -28,8 +28,9 @@ const port = Number(process.env.OWNER_PORT || 8000);
     await p.evaluate(() => setShop("MCH-018")); await open("ORD-00047");
     let k = await key("ORD-00047", "claim");
     assert.equal(await p.locator("[data-msg], [data-act=draft], [data-chan]").count(), 0); await shot("msg-1-create");
-    await make(k); assert.deepEqual(ai, []); assert.equal(await box(k).inputValue(), ""); await shot("msg-2-empty");
-    await p.click(`[data-act=draft][data-k="${k}"]`); await p.waitForFunction(k => S.acts[k].msg, k); await idle();
+    await make(k); assert.deepEqual(ai, []); assert.match(await box(k).inputValue(), /^Kính gửi J&T,[\s\S]*418,460 VND/); await shot("msg-2-sample");
+    assert.equal(await p.evaluate(async k => { const a = S.acts[k]; return (await API_BRIDGE.post(LIVE.uid("acc", "MCH-018"), `/actions/${a.aid}/message`, {text: sample(a, byId(a.oid))})).ok; }, k), true); // the server accepts the sample as it is
+    await p.click(`[data-act=draft][data-k="${k}"]`); assert.equal(await p.evaluate(() => LIVE.busy()), false); await p.waitForFunction(k => S.acts[k].ai && !LIVE.drafting.has(k), k);
     assert.equal(ai.length, 1); assert.match(await box(k).inputValue(), /^Kính gửi /); await shot("msg-3-written");
     assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await box(k).fill("Nhờ J&T kiểm tra đơn ORD-00047."); await p.click(`[data-act=did][data-k="${k}"]`);
@@ -41,7 +42,7 @@ const port = Number(process.env.OWNER_PORT || 8000);
 
     // a refund: the customer message is a fixed sample, no AI
     await p.evaluate(() => setShop("MCH-011")); await idle(); await open("ORD-00373"); k = await key("ORD-00373", "refund");
-    await make(k); await p.click(`[data-act=draft][data-k="${k}"]`); assert.match(await box(k).inputValue(), /đã hoàn 931,000 VND/);
+    await make(k); assert.equal(await p.locator("[data-act=draft]").count(), 0); assert.match(await box(k).inputValue(), /đã hoàn 931,000 VND/);
     assert.equal(ai.length, 1); assert.deepEqual(errors, []);
     console.log("Message step passed");
   } finally { await browser.close(); }
