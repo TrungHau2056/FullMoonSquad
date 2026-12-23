@@ -127,8 +127,11 @@ def _number(text: str) -> str:
 
 
 def _col(ref: str) -> int:
+    letters = re.match(r"[A-Z]*", ref)[0]
+    if len(letters) > 3:  # Excel dừng ở XFD; chuỗi dài bất thường làm phép nhân chạy rất lâu
+        raise ValueError("cell reference")
     n = 0
-    for ch in re.match(r"[A-Z]*", ref)[0]:
+    for ch in letters:
         n = n * 26 + ord(ch) - 64
     return n - 1
 

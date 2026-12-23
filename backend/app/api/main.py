@@ -258,12 +258,21 @@ class MessageIn(BaseModel):
     simulate: str | None = None
 
 
+class ApprovedTaskIn(BaseModel):
+    """Việc được tạo khi đồng ý: tên, người làm, hạn và kênh gửi người duyệt đã chọn."""
+    title: str = Field(default="", max_length=120)
+    assignee: Literal["acc", "own"] | None = None
+    due_date: date | None = None
+    channel: str = Field(default="", max_length=80)
+
+
 class DecisionIn(BaseModel):
     model_config = _example(approver_id="u-018-acct", decision="approve", comment="Đã xem chứng từ")
     approver_id: str = Field(max_length=40)
     decision: Literal["approve", "reject", "request_info"]
     comment: str = Field(default="", max_length=2000)
     text: str | None = Field(default=None, max_length=2000, description="Lời nhắn gửi đối tác đã được người duyệt sửa lại")
+    task: ApprovedTaskIn | None = Field(default=None, description="Thông tin việc, lưu khi `decision` là `approve`")
 
 
 class OutcomeIn(BaseModel):
@@ -816,7 +825,8 @@ async def approve(action_id: ActionId, body: DecisionIn, request: Request, autho
         raise gate()._deny(403, "approver_mismatch", "approver_id phải là người đang đăng nhập.", p, request, p.merchant_id)
     return await idempotent(request, c.conn, p.user_id,
                             lambda: (200, c.approvals.decide(p.merchant_id, action_id, p.actor, body.decision,
-                                                             body.comment, body.text)))
+                                                             body.comment, body.text,
+                                                             body.task and body.task.model_dump(mode="json"))))
 
 
 @r.post("/actions/{action_id}/message", **doc(APPROVAL, "Soạn hoặc lưu tin nhắn của một việc", {

@@ -305,13 +305,13 @@ class CashDrawer(Classifier):
             short, _ = c.book.cash_short_for[c.oid]
             return Verdict("CASH_DRAWER_SHORT", short, steps=[
                 f"Biên bản kiểm quỹ ngày {_day(day)}: thiếu {vnd(short)} so với máy POS.",
-                "Theo quy ước, toàn bộ thiếu hụt gán cho đơn tiền mặt có số khách trả lớn nhất trong ngày."],
+                "Chưa xác định khoản thiếu thuộc đơn nào. Khi xuất kết quả, khoản này ghi vào đơn tiền mặt lớn nhất trong ngày theo quy ước của đề."],
                 extra=info | {"shortage_vnd": short})
         if not drawer:
             c.issues.append("missing_cash_drawer")
             return Verdict("NONE", 0, steps=[f"Tiền mặt, không qua đối tác; chưa có biên bản kiểm quỹ ngày {_day(day)}."],
                            extra=info)
-        note = "khớp" if n0(drawer["variance_vnd"]) >= 0 else "thiếu, đã gán cho đơn tiền mặt lớn nhất trong ngày"
+        note = "khớp" if n0(drawer["variance_vnd"]) >= 0 else "thiếu, chưa xác định thuộc đơn nào"
         return Verdict("NONE", 0, steps=[f"Tiền mặt, không qua đối tác; biên bản kiểm quỹ ngày {_day(day)} {note}."],
                        extra=info)
 

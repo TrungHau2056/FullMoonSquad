@@ -688,3 +688,4 @@ a.row{color:inherit;text-decoration:none} .card>.rhd:first-child{margin-top:0} .
 .debt tfoot td{border-top:1px solid #cdd3d9;font-weight:600} .debt td,.debt th{white-space:nowrap} .debt td:first-child{white-space:normal;min-width:120px}
 .crd{border-top:1px solid var(--line);padding:12px 0} .crd:first-of-type{border-top:0} .crd>.line{padding:8px 0 0;border:0} .crt{display:flex;justify-content:space-between;gap:12px;align-items:baseline;font-size:14.5px} .crt b{white-space:nowrap}
 @media (max-width:560px){.agec>header{flex-direction:column;align-items:flex-start;gap:4px} .agec>header .lh{gap:18px}}
+.notes{margin:10px 0 0;padding-left:18px;display:grid;gap:6px}
