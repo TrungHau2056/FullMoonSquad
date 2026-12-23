@@ -82,7 +82,7 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 | Agent | Prompt | Phiên bản | Đọc chữ tự do | Output có thể ra ngoài | Schema |
 |---|---|---|---|---|---|
 | Investigator | `agents/prompts/investigator.md` | `investigator-v4` | Có, bọc trong `UNTRUSTED_DATA` | Không, chỉ người trong shop xem | `InvestigatorOutput` |
-| Advisor | `agents/prompts/advisor.md` | `advisor-v8` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
+| Advisor | `agents/prompts/advisor.md` | `advisor-v9` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
 | Advisor, lời nhắn trang đơn | `agents/prompts/advisor_note.md` | `advisor-note-v2` | Không | Không, chỉ người trong shop xem | `AdvisorNote` |
 | Chatbot | `chat/prompt.md` | `chat-v8` | Không | Không, chỉ người trong shop xem | Chữ, kiểm bằng `chat/checks.py` |
 

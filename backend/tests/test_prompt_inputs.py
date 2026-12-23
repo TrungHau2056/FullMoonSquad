@@ -149,3 +149,12 @@ def test_online_order_is_never_told_to_check_a_pos_terminal():
     ok = dict(summary="Đơn báo đã thanh toán nhưng cổng ghi không thành công.", next_step="Hỏi cổng xem đơn ORD-00085 có trừ tiền khách không.")
     assert reader_errors(ok, online=True) == []
     assert "channel" in AGENTS["advisor_note"].allowed_fields["RULE_OUTPUT"]
+
+
+def test_chat_uses_counter_wording_only_for_counter_orders():
+    from app.chat import tools
+    causes = {"FALSE_PAYMENT_SUCCESS": dict(name_vi="POS báo thành công nhưng không có tiền")}
+    web, pos = (dict(root_cause_code="FALSE_PAYMENT_SUCCESS", channel=c) for c in ("WEB", "POS"))
+    assert "POS" not in tools.cause_name(web, causes) and "POS" in tools.cause_name(pos, causes)
+    assert tools._online_false_success(web) and not tools._online_false_success(pos)
+    assert "máy" not in tools.ONLINE_HANDLING

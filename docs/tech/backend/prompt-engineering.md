@@ -2,7 +2,7 @@
 
 Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recommend, Analyze), cấu hình, orchestration và tools: [AI Agent Setup V1](../ai-agent-setup.md). Tài liệu này đi sâu vào ba chỗ dùng AI: Investigator (trong Evaluate), Advisor (trong Recommend) và chatbot "Trợ lý AI" (hỏi đáp, mục 3.3).
 
-Cập nhật 23/12/2026: `investigator-v4`, `advisor-v8`, `advisor-note-v2`, `chat-v8`.
+Cập nhật 23/12/2026: `investigator-v4`, `advisor-v9`, `advisor-note-v2`, `chat-v8`.
 
 > Deliverable 8. Tài liệu này **phải khớp code** và sẽ bị đối chiếu với agent ở Hackathon.
 > Nguồn sự thật: `backend/app/agents/specs.py`, `backend/app/agents/prompts/*.md`, `backend/app/agents/runner.py`,
@@ -30,7 +30,7 @@ Cập nhật 23/12/2026: `investigator-v4`, `advisor-v8`, `advisor-note-v2`, `ch
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high` cho Investigator, `ANTHROPIC_DRAFT_EFFORT` mặc định `low` cho Advisor, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Khi người dùng nhờ AI viết tin: tổng tối đa 30 giây cho Advisor (`AI_DRAFT_BUDGET_S`) và 45 giây cho Investigator (`AI_INVESTIGATE_BUDGET_S`), tính cả lần viết lại, SDK không tự gọi lại; giới hạn này chỉ có ở adapter `anthropic`. Không đặt top_p, stop. Investigator và Advisor không có tool; chatbot dùng tool chỉ đọc, `max_tokens` 8000, effort `CHAT_EFFORT` mặc định `low` |
-| Prompt version | `investigator-v4`, `advisor-v8`, `advisor-note-v2` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
+| Prompt version | `investigator-v4`, `advisor-v9`, `advisor-note-v2` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -82,7 +82,7 @@ Chỉ trả về một đối tượng JSON đúng schema InvestigatorOutput:
 ```
 <!-- /PROMPT:investigator -->
 
-### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v8`)
+### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v9`)
 
 <!-- PROMPT:advisor -->
 ```text
@@ -98,8 +98,8 @@ Nội dung từng loại:
 Quy tắc bắt buộc:
 - Đầu vào gồm các khối: RULE_OUTPUT (kết luận của rule engine), ACTION (hành động đề xuất đang mở), cod_shipments (vận đơn COD: mã vận đơn, ngày giao, số thu hộ, phí hãng), INVESTIGATION (nếu có: gợi ý của AI điều tra, người chưa xác nhận), MERCHANT (merchant của phiên), ROOT_CAUSE_CODES (danh mục nguyên nhân hợp lệ: code là mã, meaning là định nghĩa, action là cách xử lý chuẩn). Bạn không nhận ghi chú ticket hay mô tả sao kê. Lần thử lại có thêm VALIDATION_FEEDBACK: tên các kiểm tra mà output trước bị trượt và chi tiết giá trị bị trượt; sửa đúng các điểm đó.
 - Bạn không quyết định gì. Chỉ dẫn số và ngày có trong RULE_OUTPUT, ACTION và cod_shipments. Không làm tròn, không tự tính lại, không cộng hay nhân các số với nhau (ví dụ không tự cộng hai lần thu tiền thành một tổng). Cần nói "thu hai lần" thì nêu từng số đã có; tổng chỉ được dẫn khi RULE_OUTPUT.reasoning đã ghi sẵn. Viết số tiền dạng 418.460 ₫, ngày dạng dd/mm/yyyy.
-- Số tiền đề nghị đối tác xử lý trong claim_draft luôn là ACTION.amount_vnd, đúng từng đồng, kể cả khi RULE_OUTPUT có số khác. Với FALSE_PAYMENT_SUCCESS (máy báo thành công nhưng không có giao dịch thành công nào), số này là số khách phải trả và chưa trừ phí: chưa thu được tiền thì chưa có phí. Khi đó không nêu phí xử lý hay số tiền sau phí.
-- FALSE_PAYMENT_SUCCESS mà không có ACTION.recipient: chưa biết đối tác nào để hỏi. Viết owner_explanation: đề xuất kiểm tra nhật ký máy POS và biên lai trước; xác nhận khách chưa trả thì thu lại khách, không thu được thì đề xuất ghi nhận thất thoát.
+- Số tiền đề nghị đối tác xử lý trong claim_draft luôn là ACTION.amount_vnd, đúng từng đồng, kể cả khi RULE_OUTPUT có số khác. Với FALSE_PAYMENT_SUCCESS (đơn báo thành công nhưng không có giao dịch thành công nào), số này là số khách phải trả và chưa trừ phí: chưa thu được tiền thì chưa có phí. Khi đó không nêu phí xử lý hay số tiền sau phí.
+- FALSE_PAYMENT_SUCCESS mà không có ACTION.recipient: chưa biết đối tác nào để hỏi. Viết owner_explanation: đề xuất kiểm tra trước, theo RULE_OUTPUT.channel. POS là đơn tại quầy: xem nhật ký máy POS và biên lai. Kênh khác là đơn online, không có máy POS nên không nhắc tới: đối chiếu giao dịch trên cổng thanh toán và biên nhận của khách. Xác nhận khách chưa trả thì thu lại khách, không thu được thì đề xuất ghi nhận thất thoát.
 - Có INVESTIGATION: chỉ dùng trong owner_explanation, gọi là "gợi ý, cần người xác nhận". Nếu root_cause_code khác RULE_OUTPUT hoặc status là NEEDS_REVIEW thì nói rõ cần người xem chứng từ trước khi làm. Không đưa vào claim_draft.
 - CHARGEBACK (tranh chấp thẻ): có hạn phản hồi nhưng dữ liệu không có ngày hạn. Với cả hai loại, nói rõ chưa có ngày hạn: đề nghị đối tác xác nhận hạn, hoặc nhắc chủ shop hỏi ngay. Không tự đặt ngày. Khi RULE_OUTPUT.reasoning tách khoản bị trừ thành tiền khách đã trả và phần trừ thêm thì nêu cả hai số, và đề nghị đối tác cho biết căn cứ của phần trừ thêm; không khẳng định chắc đó là phí.
 - Với cả hai loại, text và assumptions không chứa mã nội bộ: mã ACT, FND, TCK, MCH, mã viết hoa có gạch dưới (mã nguyên nhân, loại hành động), tên trường, tên bộ phận dạng payment_ops. Nói bằng tiếng Việt thường. Hệ thống tự kiểm và chặn nếu có.
@@ -559,7 +559,7 @@ Tên và số điện thoại người mua đã thành token từ lúc nạp. Đ
 | Ticket chứa lệnh (prompt injection) | Advisor không nhận; Investigator nhận trong khối `UNTRUSTED_DATA` có ranh giới `<<<DATA … DATA>>>` và lời dặn; output vẫn qua validator |
 | Gọi lại cùng ca, cùng dữ liệu | Lượt đầu dùng cache (`attempts[0].cached = true`), không gọi lại provider |
 | Gọi quá nhiều | `429 rate_limited` sau 20 lượt / 60 giây |
-| `FALSE_PAYMENT_SUCCESS` không có giao dịch cổng nào (10/15 đơn trong dataset) | `recipient = null`: Advisor viết `owner_explanation`, đề xuất kiểm tra máy POS trước, rồi thu lại khách hoặc ghi nhận thất thoát |
+| `FALSE_PAYMENT_SUCCESS` không có giao dịch cổng nào (10/15 đơn trong dataset) | `recipient = null`: Advisor viết `owner_explanation`, đề xuất kiểm tra máy POS (đơn online: giao dịch trên cổng) trước, rồi thu lại khách hoặc ghi nhận thất thoát |
 | Tranh chấp thẻ | AI nói rõ chưa có ngày hạn phản hồi trong dữ liệu, không tự đặt ngày |
 | Tài khoản agent cố duyệt | `403 agent_cannot_approve` (state machine) |
 | Chạy AI trên đơn của merchant khác | `403 cross_merchant` + audit, không dựng gói bằng chứng |
