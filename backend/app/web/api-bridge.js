@@ -106,6 +106,35 @@
   }
   bridge.toAct = toAct;
 
+  /* Các chỗ dễ đọc nhầm, dùng chung cho mọi đơn:
+     - hạn trả hiện từng mốc, vì hạn COD tính từ ngày đặt chứ không phải ngày giao;
+     - giao dịch chưa thành công thì chưa phát sinh phí, số phải thu là đủ tiền đơn;
+     - thiếu quỹ là chênh lệch của cả ngày, chưa biết thuộc đơn nào. Mã đơn chỉ để tra cứu, theo quy ước xuất kết quả của đề. */
+  function tidy(o, f) {
+    const s = (f.date_reasoning || []).join(" "), at = s.match(/^(Đặt đơn \(COD\)|Khách thanh toán) lúc (\d\d:\d\d) ngày (\d\d\/\d\d\/\d{4})/), from = s.match(/bắt đầu đếm từ (\d\d\/\d\d\/\d{4})/), days = s.match(/Cộng (\d+) ngày làm việc/);
+    if (at && days && o.due && o.dates.length) {
+      const cod = at[1].startsWith("Đặt");
+      o.dates = [[cod ? "Ngày đặt hàng" : "Ngày thanh toán", `${at[2]} ${at[3]}`], ["Bắt đầu tính hạn", from ? from[1] : at[3]], ["Thời gian chuyển tiền", `${days[1]} ngày làm việc`],
+        ...o.dates.filter(([k]) => !["Ngày đặt hàng", "Ngày thanh toán"].includes(k))];
+      o.terms = `Hạn trả tính từ ${cod ? "ngày đặt hàng, không tính từ ngày giao" : "ngày khách thanh toán"}.${from ? " Ngày nghỉ hoặc sau giờ chốt thì tính từ ngày làm việc kế tiếp." : ""}`;
+    }
+    const b = f.net_breakdown || {}, x = f.extra || {};
+    if (o.rc === "FALSE_PAYMENT_SUCCESS" && !f.received_vnd && f.open_exposure_vnd > 0) {
+      o.net = f.open_exposure_vnd; o.netName = "Khách phải trả"; delete o.fee3;
+      o.calc = [["Tiền hàng", b.seller_basis], ["Phí giao hàng khách trả", b.shipping_customer]].filter(([, n]) => n).concat([["Khách phải trả", o.net]]);
+      if (/giao dịch thất bại/.test(o.notes.join(" "))) o.chain = o.chain.map(c => /^(PAY|TXN)-/.test(c[1]) ? [c[0], `${c[1]} · Thất bại`, "miss", c[3]] : c);
+      o.notes = [...o.notes.filter(t => !/^Hợp đồng /.test(t)), "Chưa có giao dịch thành công nên chưa phát sinh phí thanh toán."];
+    }
+    if (o.rc === "CASH_DRAWER_SHORT" && x.business_date) {
+      const day = dmy(x.business_date), pos = x.expected_cash_vnd ?? x.pos_cash_total_vnd;
+      Object.assign(o, { drawer: { day, pos, count: x.counted_cash_vnd, short: x.shortage_vnd ?? o.exp }, title: "Thiếu quỹ, chưa xác định đơn", due: "", grace: "", age: 0, dates: [], terms: "", calc: [],
+        notes: [`Biên bản kiểm quỹ ngày ${day}: thiếu ${num(x.shortage_vnd ?? o.exp)} VND so với máy POS.`, `Chưa xác định khoản thiếu thuộc đơn nào. Mã ${f.order_id} chỉ dùng để tra cứu.`],
+        chain: [["Máy POS", `${num(pos)} VND`, "ok", day], ["Kiểm quỹ", `${num(x.counted_cash_vnd ?? pos - o.exp)} VND`, "miss", day]] });
+      delete o.fee3;
+    }
+    return o;
+  }
+
   function toOrder(f, shop) {
     const p = PNAME[f.provider] || f.provider || "", state = STATE[f.status] || "issue", rc = f.root_cause_code, RCX = f.channel === "POS" ? RC : { ...RC, ...RC_ONLINE };
     const net = f.entitled_net_vnd ?? f.contractual_net_vnd ?? null, due = dmy(f.expected_payout_date), age = f.days_overdue || 0;
@@ -120,10 +149,12 @@
     o.terms = money((f.date_reasoning || []).join(" "));
     const b = f.net_breakdown || {};
     if (net != null && b.customer_paid != null) {
-      o.calc = [["Khách thanh toán", b.customer_paid], ["Trợ giá sàn", b.platform_subsidy], ["Phí thanh toán", -(b.processing_fee || 0)],
+      const base = b.platform_subsidy ? [["Tiền hàng", b.seller_basis], ["Trợ giá sàn", b.platform_subsidy], ["Phí giao hàng khách trả", b.shipping_customer]] : [["Khách thanh toán", b.customer_paid]]; // có trợ giá thì tính từ tiền hàng như rule
+      o.calc = [...base, ["Phí thanh toán", -(b.processing_fee || 0)],
                 ["Hoa hồng sàn", -(b.commission || 0)], ["Khấu trừ", -(b.withholding || 0)], ["Phí giao hàng shop chịu", -(b.shipping_merchant || 0)]]
         .filter(([, n]) => n).concat([[`${p || "Đối tác"} phải trả shop`, net]]);
     }
+    o.notes = (f.reasoning || []).filter(t => !o.calc.length || !/ = phải nhận /.test(t)).map(money); // phép tính đã có bảng số tiền
     if (o.calc.length && f.fee_check) o.fee3 = [f.fee_check.contract_vnd, f.fee_check.deducted_vnd, f.fee_check.booked_vnd];
     o.dates = [["Ngày đặt hàng", time(f.order_time)], ...(due ? [["Hạn thanh toán", due]] : []), ...(age > 0 ? [["Trễ hạn", `${age} ngày`]] : []),
                ...(state === "wait" && o.review ? [["Kiểm tra lại", o.review]] : [])].filter(r => r[1]);
@@ -133,7 +164,7 @@
     else if (state === "wait") o.chain.push([`${p} chuyển tiền`, "Chưa đến hạn", "wait", ""]);
     else if (o.exp > 0 && !refs.some(r => /^(STL|BNK)/.test(r))) o.chain.push([`${p} chuyển tiền`, "Chưa có", "miss", ""]);
     o.acts = (f.recommended_actions || []).map((a, i) => toAct(a, i, p, shop, f));
-    return o;
+    return tidy(o, f);
   }
 
   async function shopFindings(shop) {
@@ -173,7 +204,7 @@
       const r = (f.recommended_actions || []).find(x => kindOf(x.action_type) === a.kind);
       return r ? [{ ...toAct(r, 0, o.p, shop, f), ...a, amt: r.amount_vnd }] : [];
     });
-    return o;
+    return tidy(o, f);
   }
 
   /* Lấy mọi đơn của một shop và dựng lại danh sách. Gọi lúc mở trang và sau mỗi lần đối soát lại.
