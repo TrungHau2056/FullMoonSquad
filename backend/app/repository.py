@@ -27,18 +27,19 @@ STATE_TABLES = ("ai_runs", "actions", "action_approvals", "consents", "chat_turn
                 "demo_receipts", "once_marks", "feedback",
                 "fee_versions", "reconciliation_runs", "reconciliation_run_items", "approval_settings", "merchant_channels",
                 "staff_invitations", "source_connections", "shop_setup", "import_batches", "import_rows", "ai_reviews",
-                "own_tasks", "bank_leads")
+                "own_tasks", "bank_leads", "service_offers")
 SHOP_TABLES = ("reconciliation_runs", "fee_versions", "approval_settings", "merchant_channels", "staff_invitations",
                "source_connections", "shop_setup", "import_rows", "import_batches", "ai_reviews", "own_tasks",
-               "bank_leads")  # cài đặt của shop, theo thứ tự xóa được
+               "bank_leads", "service_offers")  # cài đặt của shop, theo thứ tự xóa được
 
 
 def _sql(name: str) -> str:
     return re.sub(r"--[^\n]*", "", (Path(__file__).parent / "adapters" / name).read_text(encoding="utf-8"))
 
 
-SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL = (_sql(f"schema{v}.sql") for v in ("", "_v2", "_v3", "_v4"))
-_ALL_SQL = "\n".join((SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL))
+SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL = (
+    _sql(f"schema{v}.sql") for v in ("", "_v2", "_v3", "_v4", "_v5"))
+_ALL_SQL = "\n".join((SCHEMA_SQL, SCHEMA_V2_SQL, SCHEMA_V3_SQL, SCHEMA_V4_SQL, SCHEMA_V5_SQL))
 # Bảng → {cột: kiểu}, theo đúng thứ tự trong file (bảng được trỏ tới đứng trước).
 COLUMNS: dict[str, dict[str, str]] = {
     m[1]: dict(re.findall(r"^  (\w+)\s+(TEXT|BIGINT|INTEGER|DATE|TIMESTAMPTZ|BOOLEAN|JSONB)\b", m[2], re.M))
@@ -223,7 +224,8 @@ SHOP_KEYS = {"fee_versions": "fee_version_id", "reconciliation_runs": "run_id", 
              "approval_settings": "merchant_id", "merchant_channels": "merchant_id, channel", "staff_invitations": "invitation_id",
              "source_connections": "merchant_id, source_type", "shop_setup": "merchant_id", "import_batches": "import_id",
              "import_rows": "merchant_id, source_type, row_key", "ai_reviews": "subject_id, reviewed_by",
-             "own_tasks": "task_id", "bank_leads": "merchant_id, product"}
+             "own_tasks": "task_id", "bank_leads": "merchant_id, product",
+             "service_offers": "offer_id"}
 
 
 def save_shop(conn, table: str, record: dict) -> None:
@@ -238,6 +240,11 @@ def shop_rows(conn, table: str, merchant_id: str) -> list[dict]:
 def bank_leads(conn, merchant_id: str | None = None) -> list[dict]:
     """Tiến độ tư vấn của cán bộ VPBank. Không truyền shop thì đọc mọi shop bằng một câu lệnh."""
     return shop_rows(conn, "bank_leads", merchant_id) if merchant_id else _load(conn.execute("SELECT details FROM bank_leads"))
+
+
+def service_offers(conn) -> list[dict]:
+    """Đề xuất dịch vụ của mọi shop, cũ trước."""
+    return _load(conn.execute("SELECT details FROM service_offers ORDER BY sent_at, offer_id"))
 
 
 def add_import_rows(conn, rows: list[dict]) -> None:

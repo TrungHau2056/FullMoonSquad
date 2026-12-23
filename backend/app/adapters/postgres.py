@@ -1,4 +1,4 @@
-"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql, schema_v2.sql và schema_v3.sql (43 bảng, có khóa ngoại).
+"""Kho Postgres (Supabase), bật bằng DATABASE_URL. Bảng định nghĩa ở schema.sql và schema_v2.sql tới schema_v5.sql (48 bảng, có khóa ngoại).
 
 - Trạng thái (đề xuất, lượt duyệt, consent, lượt chạy AI, hỏi đáp, khóa chống gửi trùng, tin đối tác, nhật ký): đọc và
   ghi thẳng ở Postgres.
@@ -104,13 +104,14 @@ class PgState:
             self._upgrade()
 
     def _upgrade(self) -> None:
-        """Thêm các bảng của schema_v2.sql, schema_v3.sql rồi schema_v4.sql, mỗi file đúng một lần. Nằm trong giao dịch và khóa của __init__ nên
+        """Thêm các bảng của schema_v2.sql tới schema_v5.sql, mỗi file đúng một lần. Nằm trong giao dịch và khóa của __init__ nên
         hỏng giữa chừng thì hủy hết.
 
         Database ở xa chỉ được nâng cấp bởi bản đang chạy trên web: mở thử ở máy cá nhân không được đổi bảng thật."""
         for name, prefix, sql, first in (("schema_v2.sql", "schema2:", repo.SCHEMA_V2_SQL, "fee_versions"),
                                          ("schema_v3.sql", "schema3:", repo.SCHEMA_V3_SQL, "own_tasks"),
-                                         ("schema_v4.sql", "schema4:", repo.SCHEMA_V4_SQL, "bank_leads")):
+                                         ("schema_v4.sql", "schema4:", repo.SCHEMA_V4_SQL, "bank_leads"),
+                                         ("schema_v5.sql", "schema5:", repo.SCHEMA_V5_SQL, "service_offers")):
             mark = prefix + hashlib.sha256(sql.encode()).hexdigest()[:16]
             if self.execute("SELECT 1 FROM once_marks WHERE mark = ?", (mark,)):
                 continue

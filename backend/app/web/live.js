@@ -168,6 +168,8 @@
         else if (p.event === "write_off_approved") row("Đã ghi lỗ", name, oid);
       } else if (e.event_type === "CONSENT_RECORDED") row(`${p.state === "granted" ? "Đồng ý" : "Ngừng"} chia sẻ với VPBank`, p.purpose === "RM_VIEW" ? "Tư vấn dịch vụ thu tiền" : "Xem xét hạn mức thấu chi, ứng tiền trước");
       else if (e.event_type === "BANK_LEAD_MOVED") row("VPBank cập nhật tư vấn", `${p.product === "ACCOUNT" ? "Tài khoản nhận tiền" : p.product}: ${{ NEW: "Chưa liên hệ", CONTACTED: "Đã liên hệ", INTERESTED: "Shop quan tâm", PILOT: "Chạy thử", ACTIVE: "Đang dùng", DECLINED: "Shop từ chối" }[p.after]}`);
+      else if (e.event_type === "OFFER_SENT") row("VPBank gửi đề xuất", p.product === "ACCOUNT" ? "Tài khoản nhận tiền" : p.product);
+      else if (e.event_type === "OFFER_ANSWERED") row("Trả lời đề xuất của VPBank", `${p.product === "ACCOUNT" ? "Tài khoản nhận tiền" : p.product}: ${p.answer === "INTERESTED" ? "quan tâm" : "không cần"}`);
       else if (e.event_type === "DATA_IMPORTED") row("Nhập file", `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}: ${p.rows_new} dòng mới, bỏ qua ${p.rows_duplicate} dòng trùng, ${p.rows_error} dòng lỗi`, "", p.file_name);
       else if (e.event_type === "SOURCE_SYNCED") row("Đồng bộ dữ liệu", `${SRC[p.source_type === "marketplace" ? "market" : p.source_type][0]}: ${p.rows_new} dòng mới`, "", `API ${(p.partner_names || []).join(", ")}${p.simulated ? ", mô phỏng" : ""}`);
       else if (e.event_type === "SOURCE_CHANGED") row(p.status === "PAUSED" ? "Tạm dừng nguồn dữ liệu" : p.status === "DISCONNECTED" ? "Ngắt nguồn dữ liệu" : "Kết nối nguồn dữ liệu",

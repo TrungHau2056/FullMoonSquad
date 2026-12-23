@@ -32,6 +32,7 @@ from .services.reconciliation import reconcile_all
 from .services.reviews import ReviewService
 from .services.shop_settings import ShopSettings
 from .services.bank_view import BankView
+from .services.offers import Offers
 from .services.own_tasks import OwnTasks
 
 
@@ -49,6 +50,7 @@ class Container:
     settings: ShopSettings
     tasks: OwnTasks
     bank: BankView
+    offers: Offers
     imports: ImportService
     reviews: ReviewService
     credits: CreditService
@@ -100,9 +102,10 @@ def build(reset: bool = True) -> Container:
     from .api.security import USERS
     approvals = ApprovalService(conn, bus, runner, USERS)
     fees, settings = FeeService(conn, bus, approvals), ShopSettings(conn, bus)
+    bank = BankView(conn, bus, fees)
     c = Container(conn=conn, bus=bus, gateway=gateway, runner=runner, approvals=approvals, ingest_report=report,
                   root_codes=root_codes, chat=ChatService(conn, bus, gateway, approvals),
-                  fees=fees, settings=settings, tasks=OwnTasks(conn, bus), bank=BankView(conn, bus, fees),
+                  fees=fees, settings=settings, tasks=OwnTasks(conn, bus), bank=bank, offers=Offers(conn, bus, bank),
                   imports=ImportService(conn, bus, fees, settings), reviews=ReviewService(conn, bus),
                   credits=CreditService(conn, bus, fees, approvals), period=PeriodService(conn, bus, fees, approvals))
     reconcile_all(conn, bus)
