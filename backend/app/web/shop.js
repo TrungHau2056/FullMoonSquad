@@ -12,7 +12,7 @@
   const TASK_ST = { TODO: "ok", WAITING: "track", DONE: "closed" }, TASK_LANE = { lam: "TODO", cho: "WAITING", xong: "DONE" };
   const STAFF = { accountant: ["Kế toán", "Lập yêu cầu, duyệt trong hạn mức"], approver2: ["Người duyệt thay", "Duyệt lần 2 khi shop không có kế toán"], viewer: ["Người xem", "Chỉ xem"] };
   const FROM = { CONTRACT: "Hợp đồng", PARTNER_NOTICE: "Thông báo của đối tác", MANUAL: "Nhập tay" };
-  const SHARE = "Xem xét hạn mức thấu chi, ứng tiền trước", MAX_MB = 3;
+  const SHARE = "VPBank tham khảo khi xem xét hạn mức thấu chi, ứng tiền trước. Đây không phải đơn vay", MAX_MB = 3;
   const stamp = iso => (iso ? `${iso.slice(11, 16)} ngày ${dmy(iso.slice(0, 10))}` : "");
   const data = () => L.store[S.shop] || {};
   const own = () => S.role === "own" || route()[0] === "bat-dau";
@@ -83,8 +83,8 @@
   const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary>${FMSOnboarding.TERMS}</details>`;
   /* hai mục đích, hai lần đồng ý riêng: cho tư vấn dịch vụ không có nghĩa là cho dùng doanh thu để xét vốn */
   const PURPOSE = {
-    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, tiền về theo kênh, tỷ lệ khớp, tiền quá hạn, vấn đề đang gặp, ngân hàng nhận tiền (số tổng và số đơn, không có mã đơn)", why: "Cán bộ VPBank gợi ý dịch vụ phù hợp", now: () => (S.adv || {})[S.shop] },
-    fin: { api: "FINANCING", name: "Xem xét vốn", see: "Tổng doanh thu đã xác minh", why: SHARE, now: () => S.fin[S.shop] },
+    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, số đơn, tiền đã về và đang về, tỷ lệ đơn khớp, tiền quá hạn, vấn đề đang gặp, tên ngân hàng nhận tiền", why: "Cán bộ VPBank liên hệ shop để gợi ý dịch vụ phù hợp", now: () => (S.adv || {})[S.shop] },
+    fin: { api: "FINANCING", name: "Xem xét vốn", see: "Tổng tiền đã nhận của các đơn đã khớp. Chỉ xem được khi shop chọn cả Tư vấn dịch vụ thu tiền", why: SHARE, now: () => S.fin[S.shop] },
   };
   const shared = p => kv([["VPBank được xem", p.see], ["VPBank không được xem", "Mã đơn, người mua, hợp đồng phí"], ["Mục đích", p.why], ["Thời hạn", "12 tháng, rút lại được"]]);
   const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];
@@ -114,8 +114,8 @@
       : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
         <h2 class="runh">Chia sẻ với VPBank (không bắt buộc)</h2>
-        ${Object.entries(PURPOSE).map(([k, p]) => `<label class="chk"><input type="checkbox" data-agree="${k}" ${p.now() ? "checked disabled" : (S.pick || {})[S.shop + k] ? "checked" : ""}> <span><b>${p.name}.</b> <span class="sub">${p.why}. VPBank xem: ${p.see.charAt(0).toLowerCase() + p.see.slice(1)}.</span></span></label>`).join("")}
-        <p class="sub small">Không chọn vẫn dùng được đầy đủ. Đổi lại bất cứ lúc nào trong Thiết lập.</p>
+        ${Object.entries(PURPOSE).map(([k, p]) => `<label class="chk"><input type="checkbox" data-agree="${k}" ${(S.pick || {})[S.shop + k] ?? !!p.now() ? "checked" : ""}> <span><b>${p.name}.</b> <span class="sub">${p.why}. VPBank xem: ${p.see.charAt(0).toLowerCase() + p.see.slice(1)}.</span></span></label>`).join("")}
+        <p class="sub small">VPBank không xem được mã đơn, thông tin người mua và hợp đồng phí. Mỗi đồng ý có hạn 12 tháng.<br>Không chọn vẫn dùng được mọi tính năng. Bạn có thể đổi lại bất cứ lúc nào trong Thiết lập.</p>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
@@ -130,7 +130,7 @@
   CMD.share = el => { const p = PURPOSE[el?.dataset.p || "fin"]; form(`Chia sẻ với VPBank: ${p.name.toLowerCase()}`, `${shared(p)}${TERMS}`, "Đồng ý", null, async () => { await agree(p); return "Đã lưu đồng ý."; }); };
   CMD.first = () => {
     if (L.busy()) return;
-    const picked = [...document.querySelectorAll(".setup [data-agree]:checked:not(:disabled)")].map(x => PURPOSE[x.dataset.agree]);
+    const boxes = [...document.querySelectorAll(".setup [data-agree]")].map(x => { const k = x.dataset.agree, p = PURPOSE[k]; return { k, p, on: x.checked, old: p.now() }; });
     document.querySelectorAll(".setup button, .setup [data-agree]").forEach(b => { b.disabled = true; });
     const go = document.querySelector('[data-do="first"]');
     go.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang đối soát…';
@@ -141,7 +141,11 @@
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
       await L.api(bridge.put(u, "/settings/setup"));
-      for (const p of picked) await agree(p, u); // chỉ những mục chủ shop tự đánh dấu
+      for (const { k, p, on, old } of boxes) { // chỉ lưu mục vừa đổi: đánh dấu là đồng ý, bỏ dấu là rút lại
+        if (on && !old) await agree(p, u);
+        if (!on && old) await L.api(bridge.post(u, `/consent/${old.id}/revoke`));
+        if (S.pick) delete S.pick[shop + k]; // lần sau lấy theo trạng thái đã lưu
+      }
       S.ready = true; S.step = 0; S.ckshut[shop] = false;
       open_("#/hom-nay");
       return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;

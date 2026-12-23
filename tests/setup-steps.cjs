@@ -24,6 +24,17 @@ const url = `http://127.0.0.1:${Number(process.env.OWNER_PORT || 8000)}/`;
       if (!hash) { await p.click("[data-do=prev]"); await p.waitForSelector("#profile-form"); await p.check("#consent"); await p.click("#submit"); await p.waitForSelector("#fms-merchant-onboarding", {state: "detached"}); await step2(p, "back to step 1 and on again"); }
       assert.deepEqual(p.errors, []); await p.context().close();
     }
+    // Sharing with VPBank is optional: a consent already given can be unticked here, and unticking withdraws it
+    const saved = () => p.evaluate(() => [!!(S.adv || {})[S.shop], !!S.fin[S.shop]]);
+    const boxes = () => p.$$eval("[data-agree]", a => a.map(x => [x.checked, x.disabled]));
+    const finish = async () => { await p.click("[data-do=first]"); await p.waitForFunction(() => location.hash === "#/hom-nay" && !LIVE.busy()); };
+    p = await visit(""); await p.click("[data-do=next]"); for (const k of ["adv", "fin"]) await p.check(`[data-agree=${k}]`);
+    await finish(); assert.deepEqual(await saved(), [true, true], "both consents saved"); await p.context().close();
+    p = await visit(""); await p.click("[data-do=next]"); assert.deepEqual(await boxes(), [[true, false], [true, false]], "given consents are ticked and can be changed");
+    await p.uncheck("[data-agree=adv]"); await p.click("[data-do=prev]"); await p.click("[data-do=next]"); assert.deepEqual(await boxes(), [[false, false], [true, false]], "the choice survives Back");
+    await finish(); assert.deepEqual(await saved(), [false, true], "only the unticked consent is withdrawn"); assert.deepEqual(p.errors, []); await p.context().close();
+    p = await visit(""); await p.click("[data-do=next]"); assert.deepEqual(await boxes(), [[false, false], [true, false]], "withdrawn after a new visit too"); await p.uncheck("[data-agree=fin]");
+    await finish(); assert.deepEqual(await saved(), [false, false]); await p.context().close();
     p = await visit("#/don/ORD-00047"); assert.match(await p.innerText("#main"), /ORD-00047/); // a shared link to one order still opens it
     console.log("Setup steps passed");
   } finally { await browser.close(); }
