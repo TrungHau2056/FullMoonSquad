@@ -25,7 +25,7 @@ LOSS_RE = re.compile(r"\b(?:mất\s+(?:tiền|trắng|khoản|số\s+tiền|\d)|
                      r"(?:bị|chịu)\s+lỗ)\b", re.I)
 LATE_RE = re.compile(r"\b(?:quá|trễ)\s+hạn\b|\btrả\s+(?:chậm|muộn)\b", re.I)
 CLAIM_RE = re.compile(r"\b(?:đòi|truy\s+thu|truy\s+đòi|khiếu\s+nại|thu\s+hồi)\b", re.I)
-ASK_RE = re.compile(r"\b(?:yêu\s+cầu|đề\s+nghị)\b[^.;\n]{0,60}?\b(?:trả|thanh\s+toán|chuyển|nộp)\b", re.I)
+ASK_RE = re.compile(r"\b(?:yêu\s+cầu|đề\s+nghị|liên\s+hệ|nhắc)\b[^.;\n]{0,60}?\b(?:trả|thanh\s+toán|chuyển|nộp)\b", re.I)
 REFUND_RE = re.compile(r"\bhoàn(?!\s+(?:tất|thành|toàn|thiện|cảnh))\b", re.I)
 COLLECT_RE = re.compile(r"(?:^|\b(?:cần|phải|nên|hãy|đề\s+nghị|đề\s+xuất)\s+)thu\s+(?:thêm|lại|nốt|tiền|\d)|\bthu\s+(?:thêm|lại)\b", re.I)
 PAID_RE = re.compile(r"\b(?:đã|được)\s+(?:về|nhận|trả|thanh\s+toán|chuyển)\s+đủ\b|\bkhông\s+(?:còn\s+)?thiếu\b(?!\s+(?:chứng|giấy|bằng|hồ|dữ))", re.I)

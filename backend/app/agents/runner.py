@@ -10,6 +10,7 @@ import re
 import uuid
 from datetime import datetime
 from functools import partial
+from time import perf_counter
 from typing import Callable, Generator
 
 from .. import db
@@ -37,6 +38,7 @@ def known_refs(spec, pack: dict) -> set[str]:
 from .specs import AGENTS
 
 MAX_ATTEMPTS = 2  # 1 lần gọi + tối đa 1 lần thử lại
+MIN_RETRY_S = 5  # còn ít hơn chừng này thì không viết lại nữa
 # Kiểm tra mà chi tiết chỉ gồm giá trị do chính AI viết ra (số, ngày, mã, câu) nên gửi lại được.
 # records_belong_to_merchant chỉ gửi tên: chi tiết của nó có thể gợi ý record thuộc merchant khác.
 FEEDBACK_DETAIL_OK = {"schema", "amounts_match_rules", "dates_match_rules", "root_cause_in_catalog", "no_executed_claims",
@@ -189,10 +191,12 @@ class AgentRunner:
         return drive(self.steps(*args, **kw))
 
     def steps(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
-              action: dict | None = None, investigation: dict | None = None, simulate: str | None = None) -> Steps:
+              action: dict | None = None, investigation: dict | None = None, simulate: str | None = None,
+              budget_s: float | None = None) -> Steps:
         """Chạy một agent cho một đơn. Mỗi `yield` là một lời gọi AI, không đụng kho. `action`: hành động ứng viên (chưa lưu) mà Advisor viết bản nháp cho;
         `action_id`: hành động đã lưu. Không truyền gì thì Advisor viết giải thích chung cho ca.
-        `investigation`: lượt chạy Investigator trước đó, chỉ phần mã và ID được gửi cho Advisor."""
+        `investigation`: lượt chạy Investigator trước đó, chỉ phần mã và ID được gửi cho Advisor.
+        `budget_s`: tổng thời gian cho mọi lần gọi của lượt này; None là không giới hạn."""
         spec = AGENTS[agent]
         scope = db.MerchantScope(self.conn, merchant_id)
         finding = repo.finding(self.conn, merchant_id, order_id)
@@ -225,11 +229,16 @@ class AgentRunner:
                    agent=agent, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),
                    prompt_version=spec.prompt_version, simulate=simulate, attempts=[],
                    action_id=action["action_id"] if action else None, request_id=telemetry.current_request_id())
+        start = perf_counter()
         try:
             for i in range(MAX_ATTEMPTS):
+                left = None if budget_s is None else budget_s - (perf_counter() - start)
+                if i and left is not None and left < MIN_RETRY_S:
+                    break
                 # Lần thử lại gửi kèm TÊN các kiểm tra bị trượt (không kèm output cũ hay dữ liệu) để model tự sửa.
                 attempt_pack = pack if i == 0 else pack | {"VALIDATION_FEEDBACK": feedback(vr)}
-                res = yield partial(gateway.run, agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate))
+                res = yield partial(gateway.run, agent, merchant_id, attempt_pack, use_cache=(i == 0 and not simulate),
+                                    timeout_s=left)
                 vr = validate(spec, res.raw, vctx)
                 run.update(provider=res.provider, model=res.model, fields_sent=res.fields_sent, cache_key=res.cache_key)
                 run["attempts"].append(dict(attempt=i + 1, cached=res.cached, duration_ms=res.duration_ms,

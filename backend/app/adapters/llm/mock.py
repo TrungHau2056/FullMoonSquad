@@ -160,7 +160,7 @@ def advisor(p: dict) -> dict:
         else:
             text = (f"Hãng {r['provider']} đã thu hộ {_v(cod)} cho đơn {oid} nhưng chưa chuyển tiền. Sau phí {_v(fee)}, "
                     f"shop cần nhận {_v(net)}, hạn {_d(exp)}, ân hạn {_d(grace)}. Đã quá hạn {r['days_overdue']} ngày. "
-                    f"Đề xuất: lập hồ sơ đòi {r['provider']}, cần {appr_txt}.")
+                    f"Đề xuất: đề nghị {r['provider']} chuyển tiền, cần {appr_txt}.")
     elif code == "IN_TRANSIT":
         amounts = [r["in_transit_vnd"]]
         dates.append(r["recheck_date"]) if r.get("recheck_date") else None

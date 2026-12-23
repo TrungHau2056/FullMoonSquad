@@ -50,3 +50,8 @@ def in_scope(order: dict) -> bool:
 
 
 TWO_APPROVER_THRESHOLD_VND = 1_000_000
+
+# Tổng thời gian cho AI trong một lần soạn tin, tính cả lần viết lại. Quá thì dừng: người dùng đã có sẵn tin mẫu.
+AI_DRAFT_BUDGET_S = float(os.environ.get("AI_DRAFT_BUDGET_S", "30"))
+# Riêng ca chứng từ mâu thuẫn: thời gian cho Investigator trước khi soạn. Hai số cộng lại phải dưới maxDuration (120 giây) của Vercel.
+AI_INVESTIGATE_BUDGET_S = float(os.environ.get("AI_INVESTIGATE_BUDGET_S", "45"))

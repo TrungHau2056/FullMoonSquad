@@ -99,7 +99,7 @@
     S.acts = Object.fromEntries(Object.entries(old).filter(([, a]) => !ids.has(a.oid)));
     for (const o of D.orders) if (ids.has(o.id)) {
       delete S.rec[o.id];
-      for (const a of o.acts || []) { const k = o.id + a.id, was = old[k] || {}; S.acts[k] = { ...a, tpl: a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: [], early: was.early }; }
+      for (const a of o.acts || []) { const k = o.id + a.id, was = old[k] || {}; S.acts[k] = { ...a, tpl: a.tpl || a.msg2 || a.msg, msg: "", oid: o.id, st: "p1", by: [], early: was.early }; }
     }
     const back = {}, n = {};
     for (const x of [...actions].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
@@ -109,7 +109,7 @@
       fill(a, x);
       if (o.state === "ok" && !o.short) o.short = "Tiền đã về đủ";
       const was = old[o.id + a.id], saved_ = a.msg;
-      for (const k of ["asg", "due", "tname", "chan"]) if (was && was[k]) a[k] = was[k]; // backend chưa lưu người làm và hạn: giữ lựa chọn trong phiên này
+      for (const k of ["asg", "due", "tname", "chan", "own"]) if (was && was[k]) a[k] = was[k]; // backend chưa lưu người làm và hạn: giữ lựa chọn trong phiên này
       // tin nhắn người dùng đang sửa mà bản đã lưu không đổi: giữ chữ đang sửa
       if (was && was.aid === a.aid && was.st === a.st && was.draft0 === saved_ && was.msg) a.msg = was.msg;
       a.draft0 = saved_;
@@ -266,20 +266,46 @@
   dialog("ask", (a, o) => async d => { await decide(await saved(a, o, a.msg), "own", "request_info", { comment: d.get("w").trim() }); });
   direct("reply", a => { const w = document.querySelector(`[data-ans="${a.oid + a.id}"]`).value.trim(); return w ? async () => { await decide(a.aid, "acc", "approve", { comment: w }); } : null; });
   const keep = async (a, text) => { if (text.trim() && text !== a.draft0) await api(bridge.post(uid(role()), `/actions/${a.aid}/message`, { text })); }; // lưu tin đúng như người làm đã gửi
-  dialog("did", a => async d => { if (hasMsg(a)) await keep(a, a.msg); await outcome(a, { kind: "executed", external_ref: d.get("r").trim(), amount_vnd: int(d.get("m")), ...(d.get("d") ? { remind_on: d.get("d") } : {}) }); });
+  dialog("did", a => async d => { if (hasMsg(a) && !a.drawn) await keep(a, a.msg); await outcome(a, { kind: "executed", external_ref: d.get("r").trim(), amount_vnd: int(d.get("m")), ...(d.get("d") ? { remind_on: d.get("d") } : {}) }); });
   direct("full", (a, o) => { const n = a.amt - (a.got || 0); return async () => { await receipt(a, o, n); }; });
   dialog("half", (a, o) => async d => { await receipt(a, o, int(d.get("m"))); });
   direct("deny", a => async () => { await outcome(a, { kind: "partner_reply", reply: "refused", note: "Đối tác từ chối" }); });
   direct("mute", a => async () => { await outcome(a, { kind: "partner_reply", reply: "pending", note: "Quá hạn phản hồi" }); });
   direct("loss", a => async () => { await outcome(a, { kind: "write_off", note: "Không thu hồi được phần còn lại" }); });
 
-  const sample0 = DO.draft;
-  DO.draft = (a, o) => {
-    if (!byAI(a) || a.msg.trim()) return sample0(a, o);
-    if (busy) return toast0("Đang xử lý, chờ một chút.");
-    const b = document.querySelector(`[data-act="draft"][data-k="${a.oid + a.id}"]`);
-    b.disabled = true; b.innerHTML = '<span class="spin g"></span>Đang soạn tin, khoảng nửa phút';
-    commit(() => {}, async () => { await api(bridge.post(uid(role()), `/actions/${a.aid}/message`, {})); return "Đã soạn mẫu. Đọc lại và sửa trước khi gửi."; });
+  /* Investigator so chứng từ của đơn mâu thuẫn, chạy nền. Kết quả chỉ để đọc. */
+  const investigate = async id => {
+    if (AIX.get(id)?.wait) return;
+    AIX.set(id, { wait: true }); render(true);
+    let x = { err: true };
+    try {
+      const r = await Promise.race([bridge.post(uid(role()), "/ai/investigator/run", { order_id: id }), new Promise((_, no) => setTimeout(no, WAIT_MS))]);
+      if (r.ok && r.data.status === "VALID") x = { out: r.data.output };
+    } catch { /* báo chưa phân tích được */ }
+    AIX.set(id, x); await idle(); render(true);
+  };
+  /* AI viết lại tin, chạy nền: màn hình không bị khóa, tin đang có vẫn sửa và gửi được. */
+  const drafting = new Set(), WAIT_MS = 60000; // máy chủ tự dừng AI trước mốc này
+  const typing = () => document.activeElement?.matches("#main input, #main textarea");
+  const idle = async () => { while (busy || sheet.open || typing()) await new Promise(r => setTimeout(r, 300)); };
+  DO.draft = async a => {
+    const k = a.oid + a.id, shop = S.shop, before = a.msg, failed = "AI chưa viết được. Bạn vẫn dùng được tin đang có.";
+    if (drafting.has(k)) return;
+    drafting.add(k); render(true);
+    let say = failed, ok = false;
+    try {
+      const r = await Promise.race([bridge.post(uid(role()), `/actions/${a.aid}/message`, {}), new Promise((_, no) => setTimeout(no, WAIT_MS))]);
+      if (ok = r.ok) say = "AI đã viết xong. Đọc lại trước khi gửi.";
+    } catch { /* giữ tin đang có */ }
+    await idle(); // không vẽ lại khi người dùng đang gõ, đang mở hộp xác nhận hoặc đang lưu việc khác
+    drafting.delete(k);
+    const now = S.acts[k], mine = now && now.msg !== before ? now.msg : null; // người dùng đã sửa tin trong lúc chờ
+    try { await sync(shop); } catch { /* lần làm mới sau sẽ lấy */ }
+    const x = S.acts[k];
+    if (!x || x.st !== "ok") say = ""; // việc đã làm xong trong lúc chờ
+    else if (ok && mine !== null) { x.msg = mine; x.own = true; say = "AI đã viết xong. Bạn đã sửa tin nên bản của bạn được giữ lại."; }
+    if (shop === S.shop && !busy && !sheet.open) render(true);
+    if (say) toast0(say);
   };
 
   /* ---------- đặt lại ---------- */
@@ -319,7 +345,7 @@
 
   const setShop0 = setShop;
   window.setShop = v => { if (busy) return toast0("Đang xử lý, chờ một chút."); setShop0(v); apply(v); render(true); refresh(); };
-  window.LIVE = { api, uid, role, commit, store, busy: () => busy, toast: toast0, money, hold: hold_, free,
+  window.LIVE = { drafting, investigate, api, uid, role, commit, store, busy: () => busy, toast: toast0, money, hold: hold_, free,
     after: async say => { try { await sync(S.shop); } catch { say = `${say || "Đã lưu."} Chưa tải lại được số liệu, tải lại trang để xem.`; } render(true); if (say) toast0(say); } };
   document.addEventListener("change", e => { if (e.target.dataset.set === "role") refresh(); });
   addEventListener("focus", refresh);

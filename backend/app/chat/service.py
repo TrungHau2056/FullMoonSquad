@@ -33,12 +33,12 @@ from .checks import Facts, check
 from .tools import PARTNERS, TOOLS, ToolContext, brief, tools_for
 
 PROMPT = (Path(__file__).parent / "prompt.md").read_text(encoding="utf-8")
-PROMPT_VERSION = "chat-v6"
+PROMPT_VERSION = "chat-v8"
 MAX_ROUNDS = 6  # số lần gọi AI tối đa cho một câu hỏi, tính cả lần viết lại
 MAX_SECONDS = 90
 HISTORY_TURNS = 6
 ORDER_RE = re.compile(r"\bORD-\d{5}\b")
-WORK_RE = re.compile(r"việc|xử lý|làm gì|đòi tiền|hoàn tiền|sửa sổ|đề xuất|khiếu nại", re.I)
+WORK_RE = re.compile(r"việc|xử lý|làm gì|đòi tiền|yêu cầu|đề nghị|liên hệ|hoàn tiền|sửa sổ|đề xuất|khiếu nại", re.I)
 TASK_FIELDS = ("order_id", "action_type", "label", "amount_vnd", "partner", "approvals_needed")
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+|\n")
 

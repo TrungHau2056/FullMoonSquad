@@ -119,7 +119,8 @@ class AIGateway:
         payload["MERCHANT"] = merchant_id
         return payload, sorted(set(fields))
 
-    def run(self, agent: str, merchant_id: str, pack: dict, *, use_cache: bool = True) -> GatewayResult:
+    def run(self, agent: str, merchant_id: str, pack: dict, *, use_cache: bool = True,
+            timeout_s: float | None = None) -> GatewayResult:
         spec = AGENTS[agent]
         payload, fields = self.build_payload(spec, merchant_id, pack)
         body = json.dumps(payload, ensure_ascii=False, sort_keys=True, default=str)
@@ -138,7 +139,8 @@ class AIGateway:
         else:
             try:
                 raw = self._provider.complete(agent=agent, system=spec.system_prompt, payload=payload,
-                                              temperature=spec.temperature)
+                                              temperature=spec.temperature,
+                                              **(dict(timeout_s=timeout_s) if timeout_s and getattr(self._provider, "takes_timeout", False) else {}))
             except Exception as e:  # mạng, hết hạn mức, CLI lỗi: rơi về kết quả rule, không làm hỏng luồng
                 ms, usage = telemetry.ms_since(start), telemetry.llm_usage()
                 cause = type(e.__cause__).__name__ if e.__cause__ else None

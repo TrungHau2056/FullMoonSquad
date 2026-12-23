@@ -94,7 +94,7 @@ AGENTS: dict[str, AgentSpec] = {
         },
     ),
     "advisor": AgentSpec(
-        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v7",
+        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v8",
         output_model=AdvisorOutput, allow_untrusted_text=False, external_output=True,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,
