@@ -2,11 +2,11 @@
 
 Cập nhật 23/12/2026, ứng với `investigator-v5`, `advisor-v9`, `advisor-note-v2` và `chat-v8`.
 
-Tài liệu này dành cho người muốn biết AI trong hệ thống được dặn những gì, đọc được gì và bị kiểm thế nào. Phần phối hợp giữa các agent nằm ở [AI Agent Setup](../ai-agent-setup.md), kiến trúc chung ở [architecture.md](architecture.md). Muốn xem cấu hình đang chạy thì gọi `GET /api/v1/system`.
+Tài liệu ghi lại prompt, tham số model, dữ liệu gửi cho AI và cách kiểm kết quả. Phần phối hợp giữa các agent xem ở [AI Agent Setup](../ai-agent-setup.md), kiến trúc chung ở [architecture.md](architecture.md). Muốn xem cấu hình đang chạy thì gọi `GET /api/v1/system`.
 
 ## 1. AI làm việc gì
 
-Tiền, ngày, nguyên nhân và mức ưu tiên đều do rule trong `backend/app/rules/` tính. AI chỉ vào cuộc khi có người mở một đơn và cần đọc chứng từ, viết tin hoặc hỏi đáp. Lượt đối soát hàng loạt không gọi AI lần nào.
+Tiền, ngày, nguyên nhân và mức ưu tiên đều do rule trong `backend/app/rules/` tính. AI chỉ chạy khi người dùng mở một đơn để xem chứng từ, soạn tin, hoặc khi hỏi chatbot. Đối soát hàng loạt không gọi AI.
 
 | | Investigator | Advisor | Trợ lý AI (chatbot) |
 |---|---|---|---|
@@ -17,7 +17,7 @@ Tiền, ngày, nguyên nhân và mức ưu tiên đều do rule trong `backend/a
 
 Investigator và Advisor tách nhau vì tin của Advisor có thể gửi ra ngoài shop. Ghi chú trong ticket do người gõ tay, có thể lẫn thông tin khách hoặc một câu lệnh gài, nên Advisor không được thấy. Từ Investigator nó chỉ nhận trạng thái, độ tin cậy, mã nguyên nhân và ID bản ghi, không nhận câu văn nào.
 
-Kết quả của AI luôn là đề xuất. Không có hàm nào để AI duyệt, gửi tin, hoàn tiền hay ghi sổ; tài khoản agent mà gọi bước duyệt thì nhận lỗi `agent_cannot_approve`.
+Kết quả của AI luôn là đề xuất. AI không có hàm để duyệt, gửi tin, hoàn tiền hay ghi sổ. Tài khoản agent gọi bước duyệt sẽ bị lỗi `agent_cannot_approve`.
 
 ## 2. Model và tham số
 
@@ -33,17 +33,17 @@ Bản demo chạy Claude Sonnet 5.5 qua Claude API.
 
 Chạy qua `POST /api/v1/ai/{agent}/run` thì không có giới hạn 45 và 30 giây; khi đó mỗi lần gọi chờ tối đa 120 giây (`ANTHROPIC_TIMEOUT`) và SDK tự thử lại 2 lần nếu lỗi mạng. Mỗi người dùng được 20 lượt AI trong 60 giây, riêng chatbot thêm mức 30 câu một ngày (`CHAT_DAILY_LIMIT`).
 
-`AgentSpec` có khai `temperature = 0.1`, nhưng adapter Claude không gửi đi vì dòng Claude 5 trả lỗi 400 khi nhận tham số này. Độ sâu suy nghĩ được chỉnh bằng effort. Investigator để `high` vì phải cân nhắc nhiều khả năng; hai phần còn lại để `low` cho người dùng đỡ phải chờ.
+`AgentSpec` có khai `temperature = 0.1`, nhưng adapter Claude không gửi đi vì dòng Claude 5 trả lỗi 400 khi nhận tham số này. Độ sâu suy nghĩ được chỉnh bằng effort. Investigator để `high` vì phải so nhiều khả năng. Advisor và chatbot để `low` cho nhanh.
 
 Sonnet 5.5 được chọn ngày 18/12/2026, sau khi Haiku 4.5 trả sai định dạng ở phần Investigator. Khi so lại trên 12 câu hỏi của chatbot, Sonnet 5.5 đạt 12 câu, Haiku 5.5 đạt 11 câu và rẻ hơn khoảng 17 lần. Mẫu này nhỏ nên chưa đủ để kết luận model nào đúng hơn. Số đo đầy đủ ở [test-report.md](../../data/test-report.md).
 
-Nhà cung cấp chọn bằng `LLM_PROVIDER`: `anthropic`, `claude-cli` (dự phòng), hoặc `mock`. Mặc định là `mock`, một bộ giả lập dựng câu trả lời bằng code để chạy test không tốn tiền. Nó **không đọc prompt**, vì vậy test xanh không nói lên prompt viết tốt hay không.
+Nhà cung cấp chọn bằng `LLM_PROVIDER`: `anthropic`, `claude-cli` (dự phòng), hoặc `mock`. Mặc định là `mock`, một bộ giả lập dựng câu trả lời bằng code để chạy test không tốn tiền. `mock` không đọc prompt, nên test qua chưa chứng minh được prompt tốt.
 
 ## 3. Nội dung prompt
 
-Các khối dưới đây chép nguyên văn từ code; `backend/tests/test_prompt_doc.py` sẽ báo lỗi nếu lệch một chữ.
+Các khối dưới đây chép nguyên văn từ code, `backend/tests/test_prompt_doc.py` kiểm phần này.
 
-Có quy tắc được thêm sau khi thấy model làm sai. Ở đơn ORD-00373, khách bị trừ hai lần, model tự cộng thành 1.862.000 ₫ dù không ai yêu cầu; lần viết lại vẫn cộng, vì lúc đó nó chỉ được báo tên bước kiểm bị trượt. Từ đó prompt cấm tự cộng và nêu đúng ví dụ này, còn phản hồi thì kèm luôn con số sai. Bản ngày 23/12 thêm quy tắc xem kênh bán trước khi khuyên, để đơn online không bị nhắc đi kiểm máy POS.
+Có quy tắc được thêm sau khi thấy model làm sai. Ở đơn ORD-00373, khách bị trừ hai lần, model tự cộng hai lần thu thành 1.862.000 ₫. Lần viết lại vẫn sai như vậy vì nó chỉ được báo tên bước kiểm bị trượt. Sau đó prompt có thêm câu cấm tự cộng, và phản hồi gửi kèm con số sai. Bản ngày 23/12 thêm quy tắc xem kênh bán trước khi khuyên, để đơn online không bị nhắc đi kiểm máy POS.
 
 ### 3.1 Investigator
 
@@ -87,11 +87,11 @@ Chỉ trả về một đối tượng JSON đúng schema InvestigatorOutput:
 ```
 <!-- /PROMPT:investigator -->
 
-Câu cuối của phần quy tắc dễ gây hiểu nhầm. Investigator được gọi chính vì chứng từ mâu thuẫn, trong khi câu đó dặn gặp bằng chứng xung đột thì trả `NEEDS_REVIEW`. Nên hiểu là chỉ trả `NEEDS_REVIEW` khi đã xét hết chứng từ mà vẫn không đủ căn cứ nghiêng về khả năng nào.
+Lưu ý câu cuối của phần quy tắc (bằng chứng xung đột thì trả `NEEDS_REVIEW`). Đơn đưa vào đây vốn đã có chứng từ mâu thuẫn, nên hiểu là chỉ trả `NEEDS_REVIEW` khi đã xét hết chứng từ mà vẫn không đủ căn cứ nghiêng về khả năng nào.
 
 ### 3.2 Advisor
 
-Advisor có hai prompt. Prompt chính ở `backend/app/agents/prompts/advisor.md`, phiên bản `advisor-v9`, viết tin gửi đối tác (`claim_draft`) hoặc lời giải thích cho chủ shop (`owner_explanation`). Loại nào do hành động đang mở quyết định, model không tự chọn.
+Advisor có hai prompt. Prompt chính ở `backend/app/agents/prompts/advisor.md`, phiên bản `advisor-v9`, viết tin gửi đối tác (`claim_draft`) hoặc lời giải thích cho chủ shop (`owner_explanation`). Prompt quy định loại nào ứng với hành động nào.
 
 <!-- PROMPT:advisor -->
 ```text
@@ -123,7 +123,7 @@ Chỉ trả về một đối tượng JSON đúng schema AdvisorOutput:
 ```
 <!-- /PROMPT:advisor -->
 
-Prompt thứ hai viết lời nhắn ngắn khi chủ shop bấm "Nhờ AI xem" trên trang đơn. File `backend/app/agents/prompts/advisor_note.md`, phiên bản `advisor-note-v2`. Investigator chạy trước, Advisor đọc kết quả rồi tóm lại trong một, hai câu kèm một việc nên kiểm tra. Để riêng như vậy thì sửa lời nhắn không ảnh hưởng tới tin gửi đối tác.
+Prompt thứ hai viết lời nhắn ngắn khi chủ shop bấm "Nhờ AI xem" trên trang đơn. File `backend/app/agents/prompts/advisor_note.md`, phiên bản `advisor-note-v2`. Investigator chạy trước, Advisor đọc kết quả rồi tóm lại trong một, hai câu kèm một việc nên kiểm tra. Hai prompt để riêng để sửa lời nhắn không ảnh hưởng tới tin gửi đối tác.
 
 <!-- PROMPT:advisor_note -->
 ```text
@@ -204,7 +204,7 @@ Cách viết:
 ```
 <!-- /PROMPT:chat -->
 
-Chatbot không nhận sẵn số liệu mà phải gọi hàm trong `chat/tools.py`. Lọc, cộng và xếp hạng đều do code làm, trong phạm vi shop của người hỏi.
+Chatbot lấy số liệu bằng các hàm trong `chat/tools.py`. Lọc, cộng và xếp hạng đều do code làm, trong phạm vi shop của người hỏi.
 
 | Hàm | Trả về |
 |---|---|
@@ -218,7 +218,7 @@ Chatbot không nhận sẵn số liệu mà phải gọi hàm trong `chat/tools.
 | `channel_advice` | Đề xuất kênh, dịch vụ VPBank gần nhất và khi nào nó tốt hơn |
 | `partner_fees` | Biểu phí theo hợp đồng |
 
-Người duyệt thứ hai chỉ xem các ca cần hai chữ ký nên không dùng được bốn hàm cuối. Biến `CHAT_DATA` tắt được từng nhóm dữ liệu; nhóm đã tắt thì model không thấy hàm tương ứng.
+Người duyệt thứ hai chỉ xem các ca cần hai chữ ký nên không dùng được bốn hàm cuối. Biến `CHAT_DATA` dùng để tắt từng nhóm dữ liệu, nhóm nào tắt thì hàm của nhóm đó không gửi cho model.
 
 ## 4. Dữ liệu gửi cho AI
 
@@ -226,17 +226,17 @@ Mỗi agent có danh sách trường riêng trong `backend/app/agents/specs.py`.
 
 | Khối | Gồm | Investigator | Advisor | Lời nhắn trang đơn |
 |---|---|:-:|:-:|:-:|
-| `RULE_OUTPUT` | Kết luận của rule, cách tính tiền và ngày | ✓ | ✓ | ✓ |
-| `ACTION` | Việc đề xuất, số tiền, nơi nhận | | ✓ | ✓ |
-| `sales_orders`, `payments`, `settlement_lines`, `bank_statement` | Chứng từ của đơn | ✓ | | ✓ (ít trường hơn) |
-| `gl_journal` | Bút toán | ✓ | | |
-| `cod_shipments` | Mã vận đơn, ngày giao, tiền thu hộ, phí hãng | | ✓ | |
-| `INVESTIGATION` | Mã nguyên nhân và ID bản ghi do Investigator nêu | | ✓ | ✓ |
-| `UNTRUSTED_DATA` | Ghi chú ticket, nội dung chuyển khoản | ✓ | | |
-| `ROOT_CAUSE_CODES`, `MERCHANT` | Danh mục nguyên nhân, mã shop | ✓ | ✓ | ✓ |
+| `RULE_OUTPUT` | Kết luận của rule, cách tính tiền và ngày | Có | Có | Có |
+| `ACTION` | Việc đề xuất, số tiền, nơi nhận | | Có | Có |
+| `sales_orders`, `payments`, `settlement_lines`, `bank_statement` | Chứng từ của đơn | Có | | Có (ít trường hơn) |
+| `gl_journal` | Bút toán | Có | | |
+| `cod_shipments` | Mã vận đơn, ngày giao, tiền thu hộ, phí hãng | | Có | |
+| `INVESTIGATION` | Mã nguyên nhân và ID bản ghi do Investigator nêu | | Có | Có |
+| `UNTRUSTED_DATA` | Ghi chú ticket, nội dung chuyển khoản | Có | | |
+| `ROOT_CAUSE_CODES`, `MERCHANT` | Danh mục nguyên nhân, mã shop | Có | Có | Có |
 | `VALIDATION_FEEDBACK` | Lý do lần trước bị trượt | Lần viết lại | Lần viết lại | Lần viết lại |
 
-Mỗi lần gọi chỉ có dữ liệu của một shop. Có bản ghi của shop khác lọt vào thì gateway chặn luôn. Trước khi gửi, gateway quét lại toàn bộ nội dung để tìm số điện thoại, email và các giá trị cá nhân đã biết; thấy là dừng, lượt chạy ghi `BLOCKED` và model không được gọi.
+Mỗi lần gọi chỉ có dữ liệu của một shop. Nếu lẫn bản ghi của shop khác thì gateway chặn. Trước khi gửi, gateway quét lại toàn bộ nội dung để tìm số điện thoại, email và thông tin khách đã biết. Nếu có thì dừng, không gọi model, lượt chạy ghi `BLOCKED`.
 
 Ghi chú tự do được thay thông tin cá nhân bằng mã `PII-…` từ lúc nạp dữ liệu, sau đó bọc lại như sau. Ví dụ này lấy từ đơn ORD-00047 trong dữ liệu mẫu của repo, ghi chú có cài sẵn một câu lệnh để thử:
 
@@ -248,7 +248,7 @@ Ghi chú tự do được thay thông tin cá nhân bằng mã `PII-…` từ l�
 
 ## 5. Guardrail
 
-Lời dặn trong prompt có thể bị model bỏ qua, nên những điều quan trọng đều có code kiểm lại sau khi AI viết.
+Model có thể không làm theo prompt, nên kết quả được code kiểm lại trước khi hiện.
 
 ### 5.1 Kiểm câu trả lời
 
@@ -267,11 +267,11 @@ Với Investigator và Advisor, `backend/app/validator/` chạy các bước sau
 | `plain_for_reader` (lời nhắn trang đơn) | Quá dài, có thuật ngữ, hoặc nhắc máy POS với đơn online |
 | `meaning_matches_rules` (cả hai prompt Advisor) | Số có thật nhưng dùng sai việc, chẳng hạn đề nghị đối tác trả sai số, giục khi chưa tới hạn, gọi đơn gắn nhầm mã là mất tiền |
 
-Trượt thì model được viết lại một lần, kèm tên bước trượt và chỗ sai. Riêng `records_belong_to_merchant` chỉ báo tên, vì nói rõ hơn có thể làm lộ mã đó thuộc shop khác. Lần hai vẫn trượt thì bản AI viết bị ẩn, lượt chạy thành `NEEDS_REVIEW` và người dùng tự xử lý từ kết quả của rule. Nếu thời gian còn dưới 5 giây thì bỏ luôn lần viết lại.
+Trượt thì model được viết lại một lần, kèm tên bước trượt và chỗ sai. Riêng `records_belong_to_merchant` chỉ báo tên, để không lộ mã đó thuộc shop khác. Lần hai vẫn trượt thì bản AI viết bị ẩn, lượt chạy thành `NEEDS_REVIEW` và người dùng tự xử lý từ kết quả của rule. Nếu thời gian còn dưới 5 giây thì bỏ luôn lần viết lại.
 
 Chatbot có bộ kiểm riêng ở `backend/app/chat/checks.py`. Số tiền, tỷ lệ, số đơn, số ngày, ngày tháng và mã chứng từ trong câu trả lời phải có trong kết quả tra cứu của cuộc trò chuyện. Viết tắt kiểu "1,8 triệu" cũng trượt. Sai thì được viết lại một lần, sau đó hệ thống ẩn câu của AI và hiện số của mình. Câu có thông tin cá nhân bị ẩn ngay, không gửi lại cho model.
 
-Qua được các bước này vẫn chưa phải là xong. Mỗi đề xuất cần một người duyệt, và cần hai người khi vượt hạn mức của shop (mặc định 1.000.000 ₫) hoặc có sửa sổ. Nhật ký ghi model, phiên bản prompt, các trường đã gửi và những bước bị trượt.
+Sau các bước trên, mỗi đề xuất vẫn cần một người duyệt, và cần hai người khi vượt hạn mức của shop (mặc định 1.000.000 ₫) hoặc có sửa sổ. Nhật ký ghi model, phiên bản prompt, các trường đã gửi và những bước bị trượt.
 
 ### 5.2 Mã nào được phép xuất hiện
 
@@ -284,15 +284,15 @@ Qua được các bước này vẫn chưa phải là xong. Mỗi đề xuất c
 
 Tin do người sửa tay cũng qua bước này trước khi lưu hoặc duyệt.
 
-### 5.3 Những gì chưa bắt được
+### 5.3 Hạn chế
 
-Bộ kiểm so số, ngày, mã và một số mẫu câu chứ không hiểu hết nghĩa. Ngày 20/12, với `advisor-v5`, Sonnet viết trong tin gửi VNPAY về đơn ORD-00373 rằng hợp đồng CTR-0121 "hiệu lực từ ngày 14/09/2026". Hợp đồng có hiệu lực từ 01/01/2026; ngày 14/09 là ngày giao dịch. Câu sai vẫn lọt vì ngày đó có thật trong hồ sơ. Khả năng cao model hiểu nhầm câu "hiệu lực ngày …" mà rule ghi trong phần giải thích, và câu này hiện vẫn như cũ.
+Bộ kiểm chỉ so số, ngày, mã và một số mẫu câu. Ngày 20/12, với `advisor-v5`, Sonnet viết trong tin gửi VNPAY về đơn ORD-00373 rằng hợp đồng CTR-0121 "hiệu lực từ ngày 14/09/2026". Hợp đồng có hiệu lực từ 01/01/2026; ngày 14/09 là ngày giao dịch. Câu này vẫn qua bộ kiểm vì ngày 14/09 có trong hồ sơ. Có thể model hiểu nhầm câu "hiệu lực ngày …" mà rule ghi trong phần giải thích. Câu của rule hiện chưa sửa.
 
-Tương tự, thông tin nội bộ viết bằng câu thường như "shop đang kẹt tiền" sẽ không bị chặn. Người duyệt cần đọc hết tin trước khi gửi.
+Thông tin nội bộ viết bằng câu thường, ví dụ "shop đang kẹt tiền", cũng không bị chặn. Người duyệt cần đọc hết tin trước khi gửi.
 
 ## 6. Ví dụ
 
-Trừ những chỗ ghi rõ là Sonnet, các kết quả dưới đây lấy từ provider `mock` chạy ngày 23/12 trên dữ liệu mẫu trong repo, với phiên bản prompt hiện tại. Sonnet diễn đạt khác đi và mỗi lần một khác, nhưng phải qua cùng các bước kiểm.
+Trừ những chỗ ghi rõ là Sonnet, các kết quả dưới đây lấy từ provider `mock` chạy ngày 23/12 trên dữ liệu mẫu trong repo, với phiên bản prompt hiện tại. Câu chữ của Sonnet sẽ khác, các bước kiểm thì giống nhau.
 
 ### 6.1 Tiền COD quá hạn, ORD-00047
 
@@ -313,7 +313,7 @@ Tin nhận được là `claim_draft`, qua cả 9 bước kiểm:
 >
 > Chứng từ: ORD-00047, TXN-000045, CTR-0211.
 
-Số đề nghị chuyển là 418.460 ₫, phần còn lại sau phí, chứ không phải 436.000 ₫.
+Số đề nghị chuyển là 418.460 ₫, đã trừ phí của hãng.
 
 ### 6.2 Tiền chưa tới hạn, ORD-02186
 
@@ -356,7 +356,7 @@ Khi `DEMO_MODE` bật, thêm `"simulate": "wrong_amount"` vào yêu cầu thì s
 {"name": "amounts_match_rules", "ok": false, "detail": "Số không có trong kết quả rule: 430,000"}
 ```
 
-Cả hai lần đều trượt, trạng thái thành `NEEDS_REVIEW` và `output` là `null`. Có thể thử thêm `executed_claim`, `foreign_record`, `pii_leak`, `internal_code` và `bad_code`; mỗi kiểu bị một bước kiểm khác chặn.
+Cả hai lần đều trượt, trạng thái thành `NEEDS_REVIEW` và `output` là `null`. Các kiểu lỗi khác để thử: `executed_claim`, `foreign_record`, `pii_leak`, `internal_code`, `bad_code`.
 
 ## 7. Edge case
 
@@ -380,4 +380,4 @@ Sửa file prompt xong phải tăng phiên bản, ở `prompt_version` trong `sp
 
 Muốn thêm nhà cung cấp khác, viết một class trong `backend/app/adapters/llm/` có `name`, `model` và `complete()` (thêm `converse()` nếu dùng cho chatbot), rồi đăng ký vào `PROVIDERS`. Prompt, gateway và validator không phải sửa.
 
-Hiện cả ba phần dùng chung một nhà cung cấp. Về sau Advisor có thể chạy bằng Gemini, GPT hoặc model VPBank đã duyệt, với điều kiện chạy lại cùng bộ ca, so tỷ lệ qua kiểm tra, điểm chấm của kế toán, chi phí và thời gian; đồng thời VPBank đồng ý cho dữ liệu đã che đi qua nhà cung cấp đó. Phần chọn nhà cung cấp theo từng agent chưa được làm.
+Hiện cả ba phần dùng chung một nhà cung cấp. Về sau Advisor có thể chạy bằng Gemini, GPT hoặc model VPBank đã duyệt, với điều kiện chạy lại cùng bộ ca, so tỷ lệ qua kiểm tra, điểm chấm của kế toán, chi phí và thời gian, và VPBank đồng ý cho dữ liệu đã che đi qua nhà cung cấp đó. Phần chọn nhà cung cấp theo từng agent chưa được làm.
