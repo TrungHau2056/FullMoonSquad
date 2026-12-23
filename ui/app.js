@@ -520,21 +520,56 @@ const TABS = {
 };
 /* in Chờ duyệt, the proposal to open is the one waiting for this user */
 const leadOf = o => S.tab === "apv" && actsOf(o).find(mine) || lead(o);
+/* order search: "-", spaces, letter case and leading zeros do not matter. The order itself comes first, then orders found by another code. */
+const squash = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, ""), short0 = s => squash(s).replace(/^([a-z]*)0+(?=\d)/, "$1");
+const codesOf = o => [...new Set([...(o.chain || []).map(c => c[1]), ...(window.API_BRIDGE?.findings[o.id]?.evidence_refs || [])].join(" ").match(/\b[A-Z]{2,}-?\d[\w-]*/g))].filter(c => c !== o.id);
+/* 0 the order code, 1 part of the order code, 2 another code, 3 other text, -1 no match */
+function found(o) {
+  const q = S.q.trim().toLowerCase(), a = squash(q), b = short0(q).replace(/^ord(?=\d)/, "");
+  if (!q) return {at: 0};
+  if (a && short0(o.id).replace(/^ord/, "") === b) return {at: 0};
+  if (a && squash(o.id).includes(a)) return {at: 1};
+  const ref = a && /\d/.test(a) && codesOf(o).find(c => squash(c).includes(a) || short0(c) === short0(q));
+  if (ref) return {at: 2, ref};
+  return {at: [o.title || "", o.p, ...(o.chain || []).map(c => c[1]), ...codesOf(o)].join(" ").toLowerCase().includes(q) ? 3 : -1};
+}
+const REFN = {ORD: "Đơn liên quan", TXN: "Mã giao dịch", PAY: "Mã thanh toán", SHP: "Mã vận đơn", STL: "Mã bảng kê", BNK: "Mã sao kê", JNL: "Mã bút toán", RFD: "Mã hoàn tiền"};
+const refLine = o => { const r = S.q.trim() && found(o).ref; return r ? `${REFN[r.slice(0, 3)] || "Mã tham chiếu"}: ${esc(r)}` : ""; };
+/* one wrong, missing, extra or swapped character */
+function near1(a, b) {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0; while (a[i] && a[i] === b[i]) i++;
+  const x = a.slice(i), y = b.slice(i);
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2);
+}
+function guesses() {
+  const m = squash(S.q).match(/^(?:ord)?(\d{3,6})$/); if (!m) return [];
+  const q = m[1].padStart(5, "0"), num = o => o.id.slice(4);
+  const same = inShop().filter(o => o.id && num(o) === q); if (same.length) return same; // hidden by a filter
+  return inShop().filter(o => o.id && near1(q, num(o))).sort((a, b) => Math.abs(num(a) - q) - Math.abs(num(b) - q)).slice(0, 3);
+}
 function rowsNow() {
-  const q = S.q.trim().toLowerCase();
-  return inShop().filter(o => TABS[S.tab][1](o) && (!S.ch || o.ch === S.ch) && (!S.p || o.p === S.p) && (!q || [o.id, o.title || "", o.p, ...(o.chain || []).map(c => c[1]), ...(window.API_BRIDGE?.findings[o.id]?.evidence_refs || [])].join(" ").toLowerCase().includes(q)))
-    .sort((a, b) => S.tab === "apv" && Number(actsOf(b).some(mine)) - Number(actsOf(a).some(mine)) || (a.state === "issue" && b.state === "issue" ? rank(a, b) : a.state === "issue" ? -1 : b.state === "issue" ? 1 : b.id.localeCompare(a.id)));
+  const at = new Map(inShop().map(o => [o, found(o).at]));
+  return inShop().filter(o => TABS[S.tab][1](o) && (!S.ch || o.ch === S.ch) && (!S.p || o.p === S.p) && at.get(o) >= 0)
+    .sort((a, b) => at.get(a) - at.get(b) || (S.tab === "apv" && Number(actsOf(b).some(mine)) - Number(actsOf(a).some(mine))) || (a.state === "issue" && b.state === "issue" ? rank(a, b) : a.state === "issue" ? -1 : b.state === "issue" ? 1 : b.id.localeCompare(a.id)));
+}
+function noRows() {
+  const link = t => `<button class="link" data-do="clearOrders">${t}</button>`;
+  if (!S.q.trim()) return `<div class="empty"><p>Không có đơn phù hợp với bộ lọc.</p>${link(S.ch || S.p ? "Xóa bộ lọc" : "Xem tất cả đơn")}</div>`;
+  const g = guesses();
+  return `<div class="nof"><b>Không tìm thấy đơn hàng</b>${g.length ? `<p>Có phải bạn muốn tìm:</p><div class="nofl">${g.map(o => `<button class="row" data-go="${o.id}">${logo(o.p)}<span class="t">${o.id}</span><span class="a num">${o.state === "issue" ? diff(o) : f(o.net || 0)}</span><span class="d">${CH[o.ch]} · ${o.p}</span><span class="e">${chip(status(o))}</span></button>`).join("")}</div>` : `<p>Kiểm tra lại mã đơn hoặc bỏ bớt bộ lọc.</p>${link("Xóa bộ lọc")}`}</div>`;
 }
 function listHtml() {
   const r = rowsNow();
-  if (!r.length) return `<div class="empty"><p>Không có đơn phù hợp với bộ lọc.</p><button class="link" data-do="clearOrders">Xem tất cả đơn</button></div>`;
+  if (!r.length) return noRows();
   /* one fact per column; Vấn đề and Việc xử lý are left out when no order on this tab has one */
   const issue = o => o.state === "issue" && o.title || "", waits = o => o.state === "wait" && !noData(o);
   const todo = o => S.tab === "apv" ? leadOf(o).name : waits(o) ? o.wallet ? nextOf(o) : `${nextOf(o)}<div class="sub small">Ân hạn đến hết ${o.grace.slice(0, 5)}</div>` : o.state === "issue" ? nextOf(o) : "";
   const hasIssue = r.some(issue), hasTodo = r.some(todo);
   return `<div class="wrap list"><table class="ordt"><thead><tr><th>Mã đơn</th>${hasIssue ? "<th>Vấn đề</th>" : ""}<th>Kênh</th><th>Đối tác</th><th class="num">Phải về</th><th class="num">Đã về</th><th class="num">${S.tab==="refund"?"Đề xuất hoàn":"Chênh lệch"}</th>${hasTodo ? "<th>Việc xử lý</th>" : ""}<th>Trạng thái</th></tr></thead><tbody>
-    ${r.map(o => `<tr data-go="${o.id}" ${(o.state === "issue" || S.tab === "apv") && lead(o) ? `data-a="${leadOf(o).id}"` : ""}><td><a href="#/don/${o.id}">${o.id}</a></td>${hasIssue ? `<td>${issue(o)}</td>` : ""}<td>${CH[o.ch]}</td><td>${o.p}</td><td class="num">${o.net != null || o.got + o.exp ? f(o.net == null ? o.got + o.exp : o.net) : '<span class="sub">Chưa xác định</span>'}</td><td class="num">${cashOrder(o)?"Theo kiểm quỹ":sg(o.got)}</td><td class="num">${o.state === "issue" ? diff(o) : '<span class="sub">0</span>'}</td>${hasTodo ? `<td>${todo(o)}</td>` : ""}<td>${chip(S.tab === "apv" ? ST[leadOf(o).st] : status(o))}</td></tr>`).join("")}</tbody></table></div>
-    <div class="cards">${r.map(o => `<button class="row" data-go="${o.id}" ${S.tab === "apv" ? `data-a="${leadOf(o).id}"` : ""}>${logo(o.p)}<span class="t">${o.id}</span><span class="a num">${o.state === "issue" ? diff(o) : f(o.net || 0)}</span><span class="d">${o.state === "issue" ? (o.title || `${CH[o.ch]} · ${o.p}`) : o.wallet ? nextOf(o) : o.state === "wait" ? `Dự kiến ${o.due.slice(0, 5)} · Ân hạn đến hết ${o.grace.slice(0, 5)}` : `${CH[o.ch]} · ${o.p}`}</span><span class="e">${chip(S.tab === "apv" ? ST[leadOf(o).st] : status(o))}</span></button>`).join("")}</div>`;
+    ${r.map(o => `<tr data-go="${o.id}" ${(o.state === "issue" || S.tab === "apv") && lead(o) ? `data-a="${leadOf(o).id}"` : ""}><td><a href="#/don/${o.id}">${o.id}</a>${refLine(o) ? `<div class="sub small">${refLine(o)}</div>` : ""}</td>${hasIssue ? `<td>${issue(o)}</td>` : ""}<td>${CH[o.ch]}</td><td>${o.p}</td><td class="num">${o.net != null || o.got + o.exp ? f(o.net == null ? o.got + o.exp : o.net) : '<span class="sub">Chưa xác định</span>'}</td><td class="num">${cashOrder(o)?"Theo kiểm quỹ":sg(o.got)}</td><td class="num">${o.state === "issue" ? diff(o) : '<span class="sub">0</span>'}</td>${hasTodo ? `<td>${todo(o)}</td>` : ""}<td>${chip(S.tab === "apv" ? ST[leadOf(o).st] : status(o))}</td></tr>`).join("")}</tbody></table></div>
+    <div class="cards">${r.map(o => `<button class="row" data-go="${o.id}" ${S.tab === "apv" ? `data-a="${leadOf(o).id}"` : ""}>${logo(o.p)}<span class="t">${o.id}</span><span class="a num">${o.state === "issue" ? diff(o) : f(o.net || 0)}</span><span class="d">${refLine(o) || (o.state === "issue" ? (o.title || `${CH[o.ch]} · ${o.p}`) : o.wallet ? nextOf(o) : o.state === "wait" ? `Dự kiến ${o.due.slice(0, 5)} · Ân hạn đến hết ${o.grace.slice(0, 5)}` : `${CH[o.ch]} · ${o.p}`)}</span><span class="e">${chip(S.tab === "apv" ? ST[leadOf(o).st] : status(o))}</span></button>`).join("")}</div>`;
 }
 function ordersView() {
   const mine = inShop(), all = whole().filter(o => !S.ch || o.ch === S.ch), chs = Object.keys(D.shops[S.shop].ch), uniq = k => [...new Set(mine.map(o => o[k]))];
