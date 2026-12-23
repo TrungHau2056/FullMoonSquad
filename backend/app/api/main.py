@@ -312,6 +312,17 @@ class LeadIn(BaseModel):
     stage: Literal["NEW", "CONTACTED", "INTERESTED", "PILOT", "ACTIVE", "DECLINED"]
 
 
+class OfferIn(BaseModel):
+    model_config = _example(product="MerchantQR", message="MerchantQR nhận cả chuyển khoản và thẻ.")
+    product: str = Field(max_length=20)
+    message: str = Field(min_length=10, max_length=120)
+
+
+class OfferAnswerIn(BaseModel):
+    model_config = _example(answer="INTERESTED")
+    answer: Literal["INTERESTED", "DECLINED"]
+
+
 class ChannelsIn(BaseModel):
     model_config = _example()
     merchant_id: str | None = Field(default=None, pattern=MERCHANT)
@@ -530,6 +541,38 @@ async def rm_move_lead(merchant_id: Annotated[str, PathParam(pattern=MERCHANT)],
                        body: LeadIn, request: Request, authorization=Depends(bearer)):
     p = gate().check(request, authorization, "bank_view", merchant_id)
     return C().bank.move(p.merchant_id, p.actor, product, body.stage)
+
+
+@r.post("/rm/merchants/{merchant_id}/offers", status_code=201, **doc(CHANNEL, "Gửi đề xuất dịch vụ tới chủ shop", {
+    404: "Dịch vụ không có trong gợi ý cho shop (`offer_unknown`)",
+    409: "Shop chưa trả lời đề xuất trước (`offer_pending`), mới từ chối (`offer_declined`), đủ số lần trong ngày (`offer_limit`), "
+         "hoặc là shop mẫu (`sample_shop`)"}, idempotency=True))
+async def rm_send_offer(merchant_id: Annotated[str, PathParam(pattern=MERCHANT)], body: OfferIn, request: Request, authorization=Depends(bearer)):
+    """Cần consent `RM_VIEW`. Chủ shop thấy ở chuông thông báo."""
+    p = gate().check(request, authorization, "bank_view", merchant_id)
+    c = C()
+    return await idempotent(request, c.conn, p.user_id, lambda: (201, c.offers.create(p.merchant_id, p.actor, body.product, body.message)))
+
+
+@r.get("/offers", **doc(CHANNEL, "Đề xuất dịch vụ VPBank gửi cho shop"))
+async def list_offers(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "offers", x_merchant=xm)
+    return C().offers.inbox(p.merchant_id)
+
+
+@r.post("/offers/read", **doc(CHANNEL, "Đánh dấu đã xem mọi đề xuất"))
+async def read_offers(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "offers", x_merchant=xm)
+    return C().offers.read(p.merchant_id)
+
+
+@r.post("/offers/{offer_id}/answer", **doc(CHANNEL, "Chủ shop trả lời đề xuất", {
+    404: "Không có đề xuất này (`not_found`)", 409: "Đã trả lời trước đó (`wrong_state`)"}, idempotency=True))
+async def answer_offer(offer_id: Annotated[str, PathParam(max_length=20)], body: OfferAnswerIn, request: Request, authorization=Depends(bearer),
+                       xm=Depends(x_merchant)):
+    """Chỉ báo có quan tâm hay không, không đăng ký dịch vụ. Tiến độ tư vấn của cán bộ VPBank đổi theo."""
+    p = gate().check(request, authorization, "offers", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id, lambda: (200, C().offers.answer(p.merchant_id, p.actor, offer_id, body.answer)))
 
 
 # ------------------------------------------------------------------ sơ đồ 2: nạp dữ liệu, đối soát
@@ -1347,6 +1390,11 @@ async def ui_shop():
 @app.get("/bank.js", include_in_schema=False)
 async def bank_js():
     return Response((WEB_DIR / "bank.js").read_text(encoding="utf-8"), media_type="text/javascript")
+
+
+@app.get("/offers.js", include_in_schema=False)
+async def offers_js():
+    return Response((WEB_DIR / "offers.js").read_text(encoding="utf-8"), media_type="text/javascript")
 
 
 @app.get("/chat.js", include_in_schema=False)

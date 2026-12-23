@@ -29,8 +29,8 @@
     if (r.status === 401) { delete tokens[user]; r = await go(); } // phiên hết hạn sau 8 giờ: đăng nhập lại một lần
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
   }
-  const post = (user, path, body) => call(user, path, { method: "POST", body: JSON.stringify(body || {}) },
-    { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() });
+  const post = (user, path, body, key) => call(user, path, { method: "POST", body: JSON.stringify(body || {}) },
+    { "Content-Type": "application/json", "Idempotency-Key": key || crypto.randomUUID() });
 
   bridge.post = post;
   bridge.put = (user, path, body) => call(user, path, { method: "PUT", body: JSON.stringify(body || {}) }, { "Content-Type": "application/json" });
@@ -266,7 +266,7 @@
     const saved = () => Promise.resolve(window.LIVE?.ready).then(show, show);
     if (bridge.hold) setTimeout(() => { if (bridge.hold) { show(); offline("Mạng chậm, tiền đã thu và việc đã làm có thể chưa hiện đủ. Tải lại trang để xem lại."); } }, 12000);
     const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; s.onerror = () => { offline("Trang tải chưa đủ, một số nút sẽ không chạy."); saved(); }; document.body.appendChild(s); };
-    load("app.js", () => { if (!bridge.ok) return offline(); syncAdvice(); if (route()[0] === "kenh") render(true); load("live.js", () => load("shop.js", () => load("bank.js", () => load("chat.js", saved)))); });
+    load("app.js", () => { if (!bridge.ok) return offline(); syncAdvice(); if (route()[0] === "kenh") render(true); load("live.js", () => load("shop.js", () => load("bank.js", () => load("offers.js", () => load("chat.js", saved))))); });
   }
 
   /* Không có backend thì app.js chạy bằng số mẫu trong trình duyệt: phải nói rõ, nếu không người dùng tưởng đã lưu. */
@@ -287,7 +287,7 @@
   }
 
   document.addEventListener("DOMContentLoaded", () => {
-    for (const x of ["app.js", "live.js", "shop.js", "bank.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
+    for (const x of ["app.js", "live.js", "shop.js", "bank.js", "offers.js", "chat.js"]) document.head.insertAdjacentHTML("beforeend", `<link rel="preload" as="script" href="${x}">`);
     FMSOnboarding.mount({onComplete: start});
   });
 })();

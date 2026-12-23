@@ -83,7 +83,7 @@
   const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary>${FMSOnboarding.TERMS}</details>`;
   /* hai mục đích, hai lần đồng ý riêng: cho tư vấn dịch vụ không có nghĩa là cho dùng doanh thu để xét vốn */
   const PURPOSE = {
-    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, số đơn, tiền đã về và đang về, tỷ lệ đơn khớp, tiền quá hạn, vấn đề đang gặp, tên ngân hàng nhận tiền", why: "Cán bộ VPBank liên hệ shop để gợi ý dịch vụ phù hợp", now: () => (S.adv || {})[S.shop] },
+    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, số đơn, tiền đã về và đang về, tỷ lệ đơn khớp, tiền quá hạn, vấn đề đang gặp, tên ngân hàng nhận tiền", why: "Cán bộ VPBank liên hệ shop để gợi ý dịch vụ phù hợp, gửi đề xuất qua thông báo trong ứng dụng", now: () => (S.adv || {})[S.shop] },
     fin: { api: "FINANCING", name: "Xem xét vốn", see: "Tổng tiền đã nhận của các đơn đã khớp. Chỉ xem được khi shop chọn cả Tư vấn dịch vụ thu tiền", why: SHARE, now: () => S.fin[S.shop] },
   };
   const shared = p => kv([["VPBank được xem", p.see], ["VPBank không được xem", "Mã đơn, người mua, hợp đồng phí"], ["Mục đích", p.why], ["Thời hạn", "12 tháng, rút lại được"]]);

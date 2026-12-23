@@ -38,6 +38,13 @@ NOW_VND, NOW_RATIO = 1_000_000, 0.05
 RECENT_DAYS = 30
 DOWN_PCT = -30  # doanh thu giảm từ 30% so với 30 ngày liền trước thì báo cho cán bộ (giả định [A]; shop ít đơn nên số này dao động mạnh)
 ROUND_VND = 100_000  # nhóm có khi chỉ một đơn: làm tròn xuống để cán bộ không đọc ra số tiền của đúng đơn đó, và số hiện ra không vượt ngưỡng khi số thật chưa tới
+# Mô tả ngắn soạn sẵn cho đề xuất gửi shop, cán bộ sửa được.
+DRAFT = {
+    "MerchantQR": "MerchantQR nhận cả chuyển khoản và thẻ.",
+    "EcomPay": "Cổng EcomPay dành cho website bán hàng.",
+    "SmartPOS": "SmartPOS nhận cả thẻ và mã QR.",
+    ACCOUNT: "Tiền từ sàn và hãng vận chuyển về một tài khoản.",
+}
 DOING = ("CONTACTED", "INTERESTED", "PILOT")
 
 
@@ -114,14 +121,16 @@ class BankView:
     def __init__(self, conn, bus: ev.EventBus, fees):
         self.conn, self.bus, self.fees = conn, bus, fees
 
-    def _shop(self, m: dict, leads: list[dict]) -> dict:
+    def _shop(self, m: dict, leads: list[dict], sent: list[dict]) -> dict:
         self.fees.refresh(m["merchant_id"])
         fs = repo.findings(self.conn, m["merchant_id"])
         inflow = _inflow(db.MerchantScope(self.conn, m["merchant_id"]), {f["provider"]: f["method"] for f in fs})
         o, total = overview(fs), sum(inflow.values())
         stage = {x["product"]: x for x in leads}
+        last = {x["product"]: {k: x[k] for k in ("status", "sent_at", "answered_at")} for x in sent}  # cũ trước nên còn lại bản mới nhất
         offers = [x | dict(stage=stage.get(x["product"], {}).get("stage", "NEW"),
-                           updated_at=stage.get(x["product"], {}).get("updated_at")) for x in _offers(fs, inflow, m["bank_name"])]
+                           updated_at=stage.get(x["product"], {}).get("updated_at"),
+                           sent=last.get(x["product"]), draft=DRAFT[x["product"]]) for x in _offers(fs, inflow, m["bank_name"])]
         revenue = _revenue(fs)
         return dict(revenue=revenue, status=_status(offers, revenue), bank_name=m["bank_name"], at_vpbank=m["bank_name"] == BANK, inflow=inflow, inflow_vnd=total,
                     elsewhere_vnd=0 if m["bank_name"] == BANK else total, orders=o["orders"], matched=o["matched"],
@@ -134,12 +143,15 @@ class BankView:
         leads: dict[str, list[dict]] = defaultdict(list)
         for x in repo.bank_leads(self.conn):
             leads[x["merchant_id"]].append(x)
+        sent: dict[str, list[dict]] = defaultdict(list)
+        for x in repo.service_offers(self.conn):
+            sent[x["merchant_id"]].append(x)
         rows, by_group = [], {g: dict(total_vnd=0, elsewhere_vnd=0) for g in GROUPS}
         for m in db.rows(self.conn, "SELECT merchant_id, trade_name, business_type, bank_name FROM merchants ORDER BY merchant_id"):
             mid = m["merchant_id"]
             row = dict(merchant_id=mid, trade_name=m["trade_name"], business_type=m["business_type"], shared=mid in granted)
             if row["shared"]:
-                s = self._shop(m, leads[mid])
+                s = self._shop(m, leads[mid], sent[mid])
                 for g, v in s["inflow"].items():
                     by_group[g]["total_vnd"] += v
                     by_group[g]["elsewhere_vnd"] += 0 if s["at_vpbank"] else v
@@ -159,7 +171,8 @@ class BankView:
     def detail(self, merchant_id: str) -> dict:
         """Người gọi đã qua Gate, tức là consent RM_VIEW còn hiệu lực."""
         m = db.rows(self.conn, "SELECT merchant_id, trade_name, business_type, bank_name FROM merchants WHERE merchant_id = ?", (merchant_id,))[0]
-        s = self._shop(m, repo.bank_leads(self.conn, merchant_id))
+        s = self._shop(m, repo.bank_leads(self.conn, merchant_id),
+                       sorted(repo.shop_rows(self.conn, "service_offers", merchant_id), key=lambda x: (x["sent_at"], x["offer_id"])))
         c, fin = (consent_svc.active(self.conn, merchant_id, p) for p in ("RM_VIEW", "FINANCING"))
         ok = sum(f["received_vnd"] for f in repo.findings(self.conn, merchant_id) if f["status"] == "MATCHED")
         return m | s | dict(cutoff_date=cal.CUTOFF_DATE.isoformat(), currency="VND", shared_until=c["expires_at"], sample=consent_svc.is_sample(c),
