@@ -32,6 +32,18 @@ const url = `http://127.0.0.1:${Number(process.env.OWNER_PORT || 8000)}/`;
     await p.reload(); await ready();
     assert.deepEqual(await p.evaluate(() => [S.shop, S.role, window.__seen.length]), ["MCH-011", "acc", 1]);
 
+    // after a demo reset, a new owner profile opens as the owner, also after a reload
+    p.on("dialog", d => d.accept());
+    await p.evaluate(() => CMD.reset()); await p.waitForSelector("#profile-form"); await p.click("#sample"); await p.check("#consent"); await p.click("#submit");
+    await p.waitForFunction(() => !document.querySelector("#fms-merchant-onboarding") && S.profile); assert.equal(await p.evaluate(() => S.role), "own");
+    const shop = await p.evaluate(() => S.shop); await p.evaluate(() => { location.hash = "#/hom-nay"; }); await p.reload(); await ready();
+    assert.deepEqual(await p.evaluate(() => [S.shop, S.role]), [shop, "own"]);
+
+    // the server has no shared storage: live.js stops early, the page must not wait for it
+    await p.route("**/api/v1/system", async r => { const x = await r.fetch(); await r.fulfill({response: x, json: {...await x.json(), state_shared: false}}); });
+    const t = Date.now(); await p.reload(); await p.waitForFunction(() => /VND/.test(document.querySelector("#main").innerText)); assert.ok(Date.now() - t < 9000);
+    await p.unroute("**/api/v1/system");
+
     // saved work cannot be read: the page still opens and says so
     await p.route("**/api/v1/actions**", r => r.abort()); await p.reload(); await ready();
     assert.match(await p.innerText("#main"), /VND/);

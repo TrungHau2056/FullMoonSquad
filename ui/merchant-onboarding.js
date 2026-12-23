@@ -45,7 +45,7 @@
   }
   function saveProfile(profile) {
     inMemory = profile;
-    try { sessionStorage.setItem(KEY, JSON.stringify(profile)); sessionStorage.removeItem("fms.view"); } catch {}
+    try { sessionStorage.setItem(KEY, JSON.stringify(profile)); } catch {}
   }
   function mount(opts = {}) {
     if (typeof opts.onComplete !== 'function') throw new TypeError('onComplete is required');
@@ -227,6 +227,7 @@
       submitting = true; consentInput.disabled = true; submit.disabled = true;
       submit.textContent = 'Đang thiết lập…';
       try {
+        try { sessionStorage.removeItem("fms.view"); } catch {} // a new profile starts with its own role
         await opts.onComplete(profile);
         saveProfile(profile);
         unmount();

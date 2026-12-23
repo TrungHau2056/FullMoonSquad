@@ -347,5 +347,9 @@
   document.addEventListener("change", e => { if (e.target.dataset.set === "role") refresh(); });
   addEventListener("focus", refresh);
 
-  LIVE.ready = Promise.all(Object.keys(D.shops).map(s => sync(s).catch(() => sync(s)))).then(() => render(true), e => { console.warn("Chưa đọc được đề xuất đã lưu", e); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); });
+  LIVE.ready = Promise.allSettled(Object.keys(D.shops).map(s => sync(s).catch(() => sync(s)))).then(all => { // một shop lỗi không kéo theo shop khác
+    render(true);
+    const bad = all.find(x => x.status === "rejected");
+    if (bad) { console.warn("Chưa đọc được đề xuất đã lưu", bad.reason); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); }
+  });
 })();

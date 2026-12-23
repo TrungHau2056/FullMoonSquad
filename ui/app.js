@@ -138,9 +138,9 @@ const profileRole = profile => profile.role === "owner" ? "own" : "acc";
 const VIEW = "fms.view"; // shop and role being viewed, so a reload stays on the same shop
 const keepView = () => { try { sessionStorage.setItem(VIEW, JSON.stringify([S.shop, S.role])); } catch {} };
 const enter = profile => {
-  const first = !S.profile; S.profile = profile; S.role = profileRole(profile);
-  if (!first) return keepView();
-  try { const [shop, role] = JSON.parse(sessionStorage.getItem(VIEW)); if (D.shops[shop] && ["own", "acc", "rm"].includes(role)) Object.assign(S, {shop, role}); } catch {}
+  S.profile = profile; S.role = profileRole(profile);
+  try { const [shop, role] = JSON.parse(sessionStorage.getItem(VIEW)); if (Object.hasOwn(D.shops, shop) && ["own", "acc", "rm"].includes(role)) Object.assign(S, {shop, role}); } catch {}
+  keepView();
 };
 function showProfile() {
   FMSOnboarding.mount({
