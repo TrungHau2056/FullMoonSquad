@@ -25,8 +25,12 @@ Vì sao Evaluate có AI: một số ca có hai cách giải thích (ví dụ mã
 Pha 1, lúc nạp dữ liệu (không AI):
   ingest (che PII, bỏ dòng trùng) → Forecast → Evaluate → Analyze → lưu finding + chỉ số → audit FINDING_GENERATED
 
-Trên giao diện, tạo việc là một bước riêng và không gọi AI. Khi việc đã tạo, người làm bấm "Soạn văn bản mẫu"
+Trên giao diện, duyệt việc là một bước riêng và không gọi AI. Khi việc đã duyệt, ô tin có sẵn mẫu ghép từ số liệu
+đối soát (không dùng AI). Người làm bấm "Nhờ AI viết lại"
 (POST /api/v1/actions/{id}/message) thì Advisor mới viết tin gửi đối tác. Tin cho khách và cửa hàng dùng mẫu có sẵn.
+
+Trang đơn chia theo nguồn: Số liệu (chứng từ), Nguyên nhân và Việc nên làm (quy tắc và câu soạn sẵn, không AI),
+Phân tích thêm (Investigator, chỉ ở đơn `needs_ai` và khi bấm nút, POST /api/v1/ai/investigator/run).
 
 Pha 2, khi gọi thẳng API soạn đề xuất (POST /api/v1/findings/{id}/draft):
   rule: recommended_actions(finding) → chọn hành động ứng viên
@@ -61,9 +65,11 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 |---|---|---|---|
 | Nhà cung cấp | Claude API (Anthropic SDK) | `LLM_PROVIDER=anthropic` | `mock` cho test và kiểm thử; `claude-cli` để chạy bằng subscription khi dev |
 | Model | `claude-sonnet-5-5` cho cả Investigator và Advisor | `ANTHROPIC_MODEL` | Team chọn ngày 18/12. Haiku 4.5 trả sai schema ở Investigator |
-| Effort | `high` | `ANTHROPIC_EFFORT` | Dòng Claude 5 không nhận `temperature`; độ sâu chỉnh bằng effort |
+| Effort soạn tin (Advisor) | `low` | `ANTHROPIC_DRAFT_EFFORT` | Người dùng đang chờ |
+| Effort Investigator | `high` | `ANTHROPIC_EFFORT` | Dòng Claude 5 không nhận `temperature`; độ sâu chỉnh bằng effort |
 | `max_tokens` | 16.000 | – | Output bị cắt thì coi là lỗi, không dùng |
 | Timeout mỗi lượt gọi | 120 giây | `ANTHROPIC_TIMEOUT` | |
+| Tổng thời gian soạn tin | 30 giây, thêm 45 giây nếu cần Investigator | `AI_DRAFT_BUDGET_S`, `AI_INVESTIGATE_BUDGET_S` | Quá thì dừng, người dùng dùng tin mẫu từ số liệu của rule |
 | Thử lại mạng | 2 lần (SDK) | – | Lỗi 429, 5xx, mất kết nối |
 | Thử lại khi validator trượt | 1 lần | – | Gửi kèm `VALIDATION_FEEDBACK` (tên kiểm tra trượt và chi tiết an toàn) |
 | Giới hạn gọi AI | 20 lượt / 60 giây / user | – | Quá thì `429` + `Retry-After` |
@@ -74,8 +80,8 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 | Agent | Prompt | Phiên bản | Đọc chữ tự do | Output có thể ra ngoài | Schema |
 |---|---|---|---|---|---|
 | Investigator | `agents/prompts/investigator.md` | `investigator-v4` | Có, bọc trong `UNTRUSTED_DATA` | Không, chỉ người trong shop xem | `InvestigatorOutput` |
-| Advisor | `agents/prompts/advisor.md` | `advisor-v7` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
-| Chatbot | `chat/prompt.md` | `chat-v6` | Không | Không, chỉ người trong shop xem | Chữ, kiểm bằng `chat/checks.py` |
+| Advisor | `agents/prompts/advisor.md` | `advisor-v8` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
+| Chatbot | `chat/prompt.md` | `chat-v8` | Không | Không, chỉ người trong shop xem | Chữ, kiểm bằng `chat/checks.py` |
 
 ## 5. Lớp bảo vệ quanh model
 

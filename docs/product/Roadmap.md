@@ -18,6 +18,10 @@ Cập nhật ngày 23/12/2026. Chỉ giai đoạn 1 đã chạy trong MVP. Giai 
 - Nếu triển khai cùng VPBank, sao kê lấy thẳng từ ngân hàng.
 - Chỉ lấy dữ liệu khi chủ shop đồng ý, có mục đích, phạm vi và thời hạn. Khung tham chiếu cho Open API ngân hàng là Thông tư 64/2024/TT-NHNN.
 
+## Xem lại công nợ tại một ngày trong quá khứ
+
+Góp ý ngày 23/12: kế toán cần số cuối tháng, cuối năm. API `POST /reconcile/merchant` đã nhận `cut_off` nhưng **chưa dùng được**: mới đổi ngày để tính quá hạn, chưa bỏ đơn, tiền về và chứng từ phát sinh sau ngày đó. Thử với ngày 31/10/2026 trên 2.400 đơn: 739 đơn đặt sau ngày chốt vẫn được tính, 79 đơn được khớp với tiền về sau ngày chốt. Cần lọc mọi nguồn theo ngày trước khi đưa lên giao diện.
+
 ## Giai đoạn 3: Báo cáo phục vụ thuế
 
 Nối tiếp bước 8 "Report and tax" trong [Business Flow](../../spec/bpmn/merchant-bpmn-as-is-to-be.md).

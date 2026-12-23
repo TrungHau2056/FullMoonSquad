@@ -229,14 +229,26 @@ def _reference(run, name):
 
 # ------------------------------------------------------------------ lời viết cho người dùng
 def test_claim_is_named_after_its_cause(run):
-    want = {"FEE_OVERCHARGE": "Đòi lại phí thu dư", "CHARGEBACK": "Khiếu nại tranh chấp thẻ",
-            "SHIPPING_OMITTED": "Đòi phí ship còn thiếu", "PAYOUT_NETTING": "Đòi lại tiền phạt"}
+    want = {"FEE_OVERCHARGE": "Đề nghị đối tác hoàn phí thu dư", "CHARGEBACK": "Phản hồi tranh chấp thẻ",
+            "SHIPPING_OMITTED": "Đề nghị đối tác bổ sung phí ship", "PAYOUT_NETTING": "Đề nghị đối tác xem lại tiền phạt"}
     got = {}
     for f in run.findings.values():
         for a in recommended_actions(f):
             if a["action_type"] == "CLAIM_PROVIDER":
                 got.setdefault(f["root_cause_code"], set()).add(a["label"])
     assert got == {k: {v} for k, v in want.items()}
+
+
+def test_late_wallet_money_is_checked_in_the_wallet_first(run):
+    """Ví và sàn trả tiền vào ví của shop: việc đầu tiên là xem ví, không đề nghị đối tác chuyển tiền."""
+    seen = set()
+    for f in run.findings.values():
+        for a in recommended_actions(f):
+            if a["action_type"] == "PROVIDER_REQUEST" and f["root_cause_code"] == "SETTLEMENT_LATE":
+                wallet = f["method"] in ("EWALLET", "ESCROW")
+                assert (a["label"] == "Kiểm tra số dư ví đối tác") == wallet, f["order_id"]
+                seen.add(wallet)
+    assert seen == {True, False}
 
 
 def test_chargeback_is_not_late(run):

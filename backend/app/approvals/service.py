@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from .. import db
+from .. import config, db
 from .. import events as ev
 from .. import repository as repo
 from ..agents.runner import Steps, drive
@@ -126,7 +126,7 @@ class ApprovalService:
         return dict(
             action_id=self._new_id(f["merchant_id"], f["order_id"], rec.get("action_id")), finding_id=f["finding_id"],
             merchant_id=f["merchant_id"], order_id=f["order_id"], action_type=rec["action_type"],
-            label=rec.get("label") or action_label(rec["action_type"], f.get("root_cause_code")), amount_vnd=int(rec["amount_vnd"]), currency="VND",
+            label=rec.get("label") or action_label(rec["action_type"], f.get("root_cause_code"), f.get("method")), amount_vnd=int(rec["amount_vnd"]), currency="VND",
             owner=rec.get("owner") or f.get("owner") or "", recipient=rec.get("recipient"),
             required_approvals=self._approvals_needed(f["merchant_id"], rec["action_type"], int(rec["amount_vnd"])),
             priority=f["priority"], status=fsm.PROPOSED, source=source, maker=maker, maker_info=maker_info,
@@ -226,9 +226,10 @@ class ApprovalService:
                                    recheck_date=f.get("recheck_date"))
             inv = None
             if status == "NEEDS_REVIEW" or f.get("needs_ai"):  # chứng từ mâu thuẫn: Investigator gợi ý nguyên nhân trước
-                inv = yield from self.runner.steps("investigator", merchant_id, f["order_id"], actor.user_id, simulate=simulate)
+                inv = yield from self.runner.steps("investigator", merchant_id, f["order_id"], actor.user_id, simulate=simulate,
+                                                   budget_s=config.AI_INVESTIGATE_BUDGET_S)
             run = yield from self.runner.steps("advisor", merchant_id, f["order_id"], actor.user_id, action=candidate,
-                                               investigation=inv, simulate=simulate)
+                                               investigation=inv, simulate=simulate, budget_s=config.AI_DRAFT_BUDGET_S)
             if run["status"] != "VALID":
                 return dict(action=None, ai_run=run, investigation=inv, finding_status=status,
                             message="Chưa có bản nháp AI. Kết quả rule giữ nguyên; thử lại hoặc tự viết hành động.")
@@ -276,7 +277,7 @@ class ApprovalService:
             if self.runner is None:
                 raise DomainError("llm_unavailable", "Chưa cấu hình AI.", 503)
             run = yield from self.runner.steps("advisor", merchant_id, a["order_id"], actor.user_id, action_id=action_id,
-                                               simulate=simulate)
+                                               simulate=simulate, budget_s=config.AI_DRAFT_BUDGET_S)
             if run["status"] != "VALID" or run["output"]["kind"] != "claim_draft":
                 return dict(action=None, ai_run=run, message="AI chưa soạn được tin. Tự viết hoặc thử lại sau.")
         with db.transaction(self.conn):
