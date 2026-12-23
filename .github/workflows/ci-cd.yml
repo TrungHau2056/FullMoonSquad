@@ -90,6 +90,8 @@ jobs:
         if: ${{ !cancelled() }}
       - run: node tests/money-unit.cjs
         if: ${{ !cancelled() }}
+      - run: node tests/no-jump.cjs
+        if: ${{ !cancelled() }}
       - run: node tests/bank-view.cjs
         if: ${{ !cancelled() }}
       - name: Log server khi lỗi

@@ -135,7 +135,13 @@ const nextOf = o => noData(o) || o.state === "ok" || ended(o) ? "" : o.wallet ? 
 
 /* Keep demo identity separate from the fixture actors, orders and merchant IDs. */
 const profileRole = profile => profile.role === "owner" ? "own" : "acc";
-const enter = profile => { S.profile = profile; S.role = profileRole(profile); };
+const VIEW = "fms.view"; // shop and role being viewed, so a reload stays on the same shop
+const keepView = () => { try { sessionStorage.setItem(VIEW, JSON.stringify([S.shop, S.role])); } catch {} };
+const enter = profile => {
+  S.profile = profile; S.role = profileRole(profile);
+  try { const [shop, role] = JSON.parse(sessionStorage.getItem(VIEW)); if (Object.hasOwn(D.shops, shop) && ["own", "acc", "rm"].includes(role)) Object.assign(S, {shop, role}); } catch {}
+  keepView();
+};
 function showProfile() {
   FMSOnboarding.mount({
     force: !!S.profile,
@@ -188,6 +194,7 @@ function frame() {
 }
 function render(keep) {
   if (!S.profile) return showProfile();
+  if (window.API_BRIDGE?.hold) return; // saved work is still loading: drawing now would show numbers that change a moment later
   frame(); S.botc = S.botc || {}; botPanel(); document.body.classList.toggle("botopen", !!S.bot && !$("#bot").hidden); const fb = $("#fb"); fb.innerHTML = `${ic("msg", 18, 1.8)}<span>Góp ý</span>`; fb.classList.toggle("low", route()[0] === "bat-dau" || (S.role === "rm" && !window.BANKNAV));
   const [a, b, c] = route(), V = {"bat-dau": setupView, "hom-nay": home, viec: work, "don-hang": ordersView, kenh: channels, "ket-noi": connView, "he-thong": () => settings("sys"), "nhat-ky": () => settings("sys", "log"), "cai-dat": () => settings("acc"), don: () => detail(b)};
   const boardLeft = keep && a === "viec" && $(".work-board")?.scrollLeft;
@@ -1340,7 +1347,7 @@ const CMD = {
   },
   unshare() { delete S.fin[S.shop]; say("Ngừng chia sẻ doanh thu", ""); render(true); }};
 
-function setShop(v) { S.shop = v; S.tab = "issue"; S.q = S.ch = S.p = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
+function setShop(v) { S.shop = v; keepView(); S.tab = "issue"; S.q = S.ch = S.p = ""; S.on = {}; S.how = {}; S.step = 0; route()[0] === "don" ? open_("#/hom-nay") : render(); }
 document.addEventListener("submit", e => {
   if (e.target.classList.contains("askf")) { e.preventDefault(); const q = e.target.elements.q.value.trim(), o = byId(e.target.dataset.oid); if (q) askAI(o, q, topic(o, q)); return; }
 });
@@ -1384,7 +1391,7 @@ document.addEventListener("change", e => {
   if (d.msg) { Object.assign(S.acts[d.msg], {msg: v, own: true}); return; }
   if (!d.set || d.set === "q") return;
   if (d.set === "ai") { S.aiDown = e.target.checked; render(true); }
-  else if (d.set === "role") { S.role = v; render(true); }
+  else if (d.set === "role") { S.role = v; keepView(); render(true); }
   else if (d.set === "shop") setShop(v);
   else if (d.set === "alt") { S.alt[S.shop] = v; say("Chỉ định người duyệt thứ hai", v || "Bỏ chỉ định", "", null, "Áp dụng khi shop không có kế toán"); toast("Đã lưu."); render(true); }
   else if (d.set === "ord") { S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }

@@ -23,7 +23,7 @@ const port = Number(process.env.OWNER_PORT || 8000);
     assert.equal(await p.locator("[data-do=unshare][data-p=fin]").count(), 0, "advice consent must not open financing");
 
     await role("rm"); await text("Organic Góc Bếp"); await fits();
-    await p.evaluate(() => { location.hash = "#/khach/MCH-018"; }); await text("Vấn đề chính"); await fits();
+    await p.evaluate(() => { location.hash = "#/khach/MCH-018"; }); await text("Vấn đề chính"); await fits(); if (width < 500) assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll(".money-tiles .tile b")].filter(b => b.offsetHeight > parseFloat(getComputedStyle(b).fontSize) * 2).map(b => b.innerText)), [], "amount and VND on one line");
     assert(!/ORD-\d/.test(await p.innerText("#main")), "no order code for bank staff");
     await p.selectOption("[data-lead=MerchantQR]", "CONTACTED"); await p.waitForFunction(() => window.BANKTODO() === 6);
     await p.selectOption("[data-lead=MerchantQR]", "NEW"); await p.waitForFunction(() => window.BANKTODO() === 7);

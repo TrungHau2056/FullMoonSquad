@@ -135,6 +135,9 @@
     return /-appr2$/.test(id) ? MGR : /^agent:/.test(id) ? AI : BOT;
   };
   function logRows(shop, events) {
+    // số vừa về, không phải số của cả yêu cầu; bút toán cộng chung cả đơn nên chỉ ghi tên việc; nhật ký cũ không có số này thì chỉ ghi tên việc
+    const got = (p, a, name) => !a || !["claim", "refund"].includes(a.kind) || a.type === "CASH_SHORTAGE_REVIEW" ? name : p.after === "CLOSED" ? (p.newly_vnd && !(p.newly_vnd === a.amt && p.recovered_vnd === a.amt) ? `${a.name}: ${a.kind === "refund" ? "hoàn" : "nhận"} ${p.newly_vnd < p.recovered_vnd ? "thêm " : ""}${f(p.newly_vnd)} VND, ${p.recovered_vnd > a.amt ? `nhiều hơn ${f(p.recovered_vnd - a.amt)} VND` : `đủ ${f(a.amt)} VND`}` : name)
+      : p.newly_vnd ? `${a.name}: ${a.kind === "refund" ? "hoàn" : "nhận"} ${f(p.newly_vnd)} VND, còn ${a.kind === "refund" ? "" : "thiếu "}${f(a.amt - p.recovered_vnd)} VND` : a.name;
     const out = [], runs = {}, acts = {}; // đọc từ cũ tới mới: tên và số tiền lấy từ chính nhật ký, vì đề xuất có thể đã bị xóa khi đặt lại demo
     for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
       const p = e.payload || {}, row = (what, detail, oid, basis) => out.push({ live: true, shop, ts: e.ts, t: e.ts.slice(11, 16), d: day(e.ts), who: actor(shop,e.actor), what, detail: detail || "", oid, basis: basis || "" });
@@ -156,8 +159,8 @@
         else if (p.event === "executed") row(a && a.kind === "refund" ? "Đã hoàn tiền" : a && a.kind === "claim" ? "Đã gửi" : "Đã ghi sổ", `${name}${a && a.ref ? `, mã ${a.ref}` : ""}`, oid);
         else if (p.event === "partner_reply") row("Đã ghi phản hồi của đối tác", name, oid);
         else if (p.event === "evidence_found") {
-          if (a && a.kind === "refund") row("Đã xác nhận hoàn tiền", name, oid, "Đối tác xác nhận");
-          else row(p.after === "CLOSED" ? "Tiền đã về đủ" : "Đã thu một phần", name, oid, "Sao kê ngân hàng");
+          if (a && a.kind === "refund") row(p.after === "CLOSED" ? "Đã xác nhận hoàn tiền" : "Đã hoàn một phần", got(p, a, name), oid, "Đối tác xác nhận");
+          else row(p.after === "CLOSED" ? "Tiền đã về đủ" : "Đã thu một phần", got(p, a, name), oid, "Sao kê ngân hàng");
           out.at(-1).who = BOT; // hệ thống tự thấy tiền, không phải người bấm
         }
         else if (p.event === "write_off_approved") row("Đã ghi lỗ", name, oid);
@@ -357,5 +360,9 @@
   document.addEventListener("change", e => { if (e.target.dataset.set === "role") refresh(); });
   addEventListener("focus", refresh);
 
-  LIVE.ready = Promise.all(Object.keys(D.shops).map(s => sync(s).catch(() => sync(s)))).then(() => render(true), e => { console.warn("Chưa đọc được đề xuất đã lưu", e); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); });
+  LIVE.ready = Promise.allSettled(Object.keys(D.shops).map(s => sync(s).catch(() => sync(s)))).then(all => { // một shop lỗi không kéo theo shop khác
+    render(true);
+    const bad = all.find(x => x.status === "rejected");
+    if (bad) { console.warn("Chưa đọc được đề xuất đã lưu", bad.reason); toast0("Chưa tải được trạng thái duyệt. Tải lại trang."); }
+  });
 })();

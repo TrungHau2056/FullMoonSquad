@@ -109,7 +109,7 @@ class ApprovalService:
         return next((x for x in repo.actions(self.conn, merchant_id, order_id)
                      if x["action_type"] == action_type and x["status"] not in fsm.TERMINAL), None)
 
-    def _save(self, a: dict, actor_id: str, before: str | None, event: str) -> None:
+    def _save(self, a: dict, actor_id: str, before: str | None, event: str, **extra) -> None:
         a["updated_at"] = now()
         a.setdefault("history", []).append(dict(event=event, before=before, after=a["status"], by=actor_id,
                                                 at=a["updated_at"]))
@@ -120,7 +120,7 @@ class ApprovalService:
                              payload=dict(event=event, before=before, after=a["status"], owner=a.get("owner"),
                                           action_type=a["action_type"], label=a["label"], amount_vnd=a["amount_vnd"],
                                           required_approvals=a["required_approvals"],
-                                          external_ref=(a.get("outcome") or {}).get("external_ref")))
+                                          external_ref=(a.get("outcome") or {}).get("external_ref"), **extra))
 
     def _base(self, f: dict, rec: dict, source: str, maker: str, maker_info: dict) -> dict:
         return dict(
@@ -528,10 +528,8 @@ class ApprovalService:
         else:
             a["status"] = fsm.PARTLY_RECOVERED
         with db.transaction(self.conn):
-            if before != a["status"]:
-                self._save(a, actor_id, before, "evidence_found")
-            else:
-                repo.save_action(self.conn, a)
+            # Mỗi lần thấy tiền là một dòng nhật ký, kể cả khi trạng thái giữ nguyên (thu một phần lần hai).
+            self._save(a, actor_id, before, "evidence_found", newly_vnd=newly, recovered_vnd=found)
             if kind == "bank_credit":
                 self._propose_receipt_entry(a, newly)
                 self._drop_stale_write_offs(a, actor_id)
