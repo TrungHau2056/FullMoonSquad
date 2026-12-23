@@ -3,6 +3,7 @@
 Tách theo QUYỀN và RỦI RO, không theo số bước:
 - Investigator: đọc bằng chứng cấp bản ghi, output chỉ dùng nội bộ.
 - Advisor: viết text có thể đi ra ngoài, nên KHÔNG được đọc chữ tự do và không bao giờ có dữ liệu người mua.
+  Advisor có hai prompt: `advisor` (bản nháp, tin gửi đối tác) và `advisor_note` (tóm tắt kết quả Investigator trên trang đơn).
 
 Thêm agent mới: thêm AgentSpec vào AGENTS + file prompt; gateway và validator dùng lại nguyên.
 """
@@ -52,6 +53,17 @@ class AdvisorOutput(BaseModel):
     assumptions: list[str] = []
 
 
+class AdvisorNote(BaseModel):
+    """Lời nhắn trên trang đơn: Advisor tóm tắt kết quả của Investigator cho chủ shop."""
+    finding_id: str
+    merchant_id: str
+    summary: str
+    next_step: str
+    evidence_refs: list[str] = Field(min_length=1)
+    amounts_cited_vnd: list[int] = []
+    dates_cited: list[str] = []
+
+
 @dataclass(frozen=True)
 class AgentSpec:
     name: str
@@ -79,7 +91,7 @@ RULE_FIELDS = (
 
 AGENTS: dict[str, AgentSpec] = {
     "investigator": AgentSpec(
-        name="investigator", prompt_file="investigator.md", prompt_version="investigator-v4",
+        name="investigator", prompt_file="investigator.md", prompt_version="investigator-v5",
         output_model=InvestigatorOutput, allow_untrusted_text=True, external_output=False,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,
@@ -94,7 +106,7 @@ AGENTS: dict[str, AgentSpec] = {
         },
     ),
     "advisor": AgentSpec(
-        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v8",
+        name="advisor", prompt_file="advisor.md", prompt_version="advisor-v9",
         output_model=AdvisorOutput, allow_untrusted_text=False, external_output=True,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,
@@ -105,6 +117,21 @@ AGENTS: dict[str, AgentSpec] = {
                               "remit_status"),
             # Chỉ mã và ID: Investigator đọc chữ tự do nên câu văn của nó không được sang Advisor.
             "INVESTIGATION": ("status", "root_cause_code", "confidence", "secondary_causes", "evidence_refs", "proposed_link"),
+        },
+    ),
+    "advisor_note": AgentSpec(
+        name="advisor_note", prompt_file="advisor_note.md", prompt_version="advisor-note-v2",
+        output_model=AdvisorNote, allow_untrusted_text=False, external_output=False,
+        allowed_fields={
+            "RULE_OUTPUT": RULE_FIELDS,
+            "ACTION": ("action_type", "label", "amount_vnd", "recipient"),
+            "sales_orders": ("order_id", "order_status", "payment_status_reported", "gmv_vnd"),
+            "payments": ("payment_id", "order_id", "provider", "provider_txn_id", "status", "amount_vnd", "captured_at"),
+            "settlement_lines": ("line_id", "line_type", "provider_txn_id", "net_vnd", "line_status"),
+            "bank_statement": ("bank_line_id", "value_date", "amount_vnd", "txn_type"),
+            # Các khả năng chỉ gồm mã nguyên nhân và ID bản ghi, không có câu văn của Investigator.
+            "INVESTIGATION": ("status", "root_cause_code", "confidence", "secondary_causes", "evidence_refs", "proposed_link",
+                              "hypotheses"),
         },
     ),
 }

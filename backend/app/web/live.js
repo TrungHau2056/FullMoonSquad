@@ -276,17 +276,27 @@
   direct("mute", a => async () => { await outcome(a, { kind: "partner_reply", reply: "pending", note: "Quá hạn phản hồi" }); });
   direct("loss", a => async () => { await outcome(a, { kind: "write_off", note: "Không thu hồi được phần còn lại" }); });
 
-  /* Investigator so chứng từ của đơn mâu thuẫn, chạy nền. Kết quả chỉ để đọc. */
+  /* Investigator điều tra, Advisor tóm tắt, chạy nền. Màn hình chỉ nhận lời của Advisor. Máy chủ tự dừng sau 75 giây. */
   const investigate = async id => {
     if (AIX.get(id)?.wait) return;
     AIX.set(id, { wait: true }); render(true);
     let x = { err: true };
     try {
-      const r = await Promise.race([bridge.post(uid(role()), "/ai/investigator/run", { order_id: id }), new Promise((_, no) => setTimeout(no, WAIT_MS))]);
-      if (r.ok && r.data.status === "VALID") x = { out: r.data.output };
+      const r = await Promise.race([bridge.post(uid(role()), `/findings/${id}/analysis`, {}), new Promise((_, no) => setTimeout(no, 90000))]);
+      if (r.ok && r.data.note) x = { out: { ...r.data.note, cause: r.data.suggested_cause } };
     } catch { /* báo chưa phân tích được */ }
     AIX.set(id, x); await idle(); render(true);
   };
+  /* Mở đơn thì lấy lời nhắn đã lưu, không gọi AI. Lấy lại mỗi lần mở, vì người khác có thể vừa nhờ AI hoặc số liệu đã đổi. */
+  const savedNote = async id => {
+    if (AIX.has(id)) return;
+    const mark = { load: true }; AIX.set(id, mark);
+    let x = {};
+    try { const r = await bridge.get(uid(role()), `/findings/${id}/analysis`); if (r.ok && r.data.note) x = { out: { ...r.data.note, cause: r.data.suggested_cause } }; } catch { /* vẫn còn nút nhờ AI xem */ }
+    if (AIX.get(id) !== mark) return;
+    AIX.set(id, x); await idle(); render(true);
+  };
+  addEventListener("hashchange", () => { for (const [id, x] of AIX) if (!x.wait && !x.load) AIX.delete(id); }, true);
   /* AI viết lại tin, chạy nền: màn hình không bị khóa, tin đang có vẫn sửa và gửi được. */
   const drafting = new Set(), WAIT_MS = 60000; // máy chủ tự dừng AI trước mốc này
   const typing = () => document.activeElement?.matches("#main input, #main textarea");
@@ -348,7 +358,7 @@
 
   const setShop0 = setShop;
   window.setShop = v => { if (busy) return toast0("Đang xử lý, chờ một chút."); setShop0(v); apply(v); render(true); refresh(); };
-  window.LIVE = { drafting, investigate, api, uid, role, commit, store, busy: () => busy, toast: toast0, money, hold: hold_, free,
+  window.LIVE = { drafting, investigate, savedNote, api, uid, role, commit, store, busy: () => busy, toast: toast0, money, hold: hold_, free,
     after: async say => { try { await sync(S.shop); } catch { say = `${say || "Đã lưu."} Chưa tải lại được số liệu, tải lại trang để xem.`; } render(true); if (say) toast0(say); } };
   document.addEventListener("change", e => { if (e.target.dataset.set === "role") refresh(); });
   addEventListener("focus", refresh);

@@ -153,12 +153,25 @@ def _money_done(f: dict) -> bool:
     return bool(f.get("settled_vnd")) and not f["open_exposure_vnd"]
 
 
+ONLINE_HANDLING = "Đối chiếu giao dịch với cổng thanh toán. Thu lại khách hoặc ghi nhận thất thoát, đừng để sổ sách đã đóng."
+
+
+def _online_false_success(f: dict) -> bool:
+    return f["root_cause_code"] == "FALSE_PAYMENT_SUCCESS" and f["channel"] != "POS"
+
+
+def cause_name(f: dict, causes: dict) -> str | None:
+    """Tên nguyên nhân theo danh mục BTC; đơn online không có máy POS nên gọi khác."""
+    if _online_false_success(f):
+        return "Đơn báo đã thanh toán nhưng không có tiền"
+    return (causes.get(f["root_cause_code"]) or {}).get("name_vi")
+
+
 def brief(ctx: ToolContext, f: dict, causes: dict) -> dict:
     tasks = [dict(action_id=a["action_id"], label=_label(a["label"], f), amount_vnd=a["amount_vnd"], step=NEXT_STEP[a["status"]]) for a in ctx.open_tasks(f["order_id"])]
-    c = causes.get(f["root_cause_code"]) or {}
     return dict(order_id=f["order_id"], status=finding_status(f), status_label=STATUS[finding_status(f)],
                 partner=PARTNERS.get(f["provider"], f["provider"]), channel=CHANNELS.get(f["channel"], f["channel"]),
-                cause=c.get("name_vi"), **_money(f), customer_money_first=_holds_customer_money(f),
+                cause=cause_name(f, causes), **_money(f), customer_money_first=_holds_customer_money(f),
                 refund_to_customer_vnd=(f.get("extra") or {}).get("refund_amount"), due_date=f.get("expected_payout_date"),
                 days_overdue=f.get("days_overdue") or 0, settled_vnd=f.get("settled_vnd", 0), open_tasks=tasks)
 
@@ -177,7 +190,7 @@ def get_order(ctx: ToolContext, a: dict) -> dict:
     related = sorted({x for m in ex.get("mapping", []) for x in m[1:]} - {oid})
     return dict(
         found=True, **brief(ctx, f, causes), cause_code=f["root_cause_code"], cause_meaning=c.get("description"),
-        suggested_handling=c.get("default_action_vi"), order_date=(f.get("order_time") or "")[:10], gmv_vnd=f["gmv_vnd"],
+        suggested_handling=ONLINE_HANDLING if _online_false_success(f) else c.get("default_action_vi"), order_date=(f.get("order_time") or "")[:10], gmv_vnd=f["gmv_vnd"],
         calculation=dict(customer_paid_vnd=nb.get("customer_paid"), platform_subsidy_vnd=nb.get("platform_subsidy"),
                          processing_fee_vnd=nb.get("processing_fee"), commission_vnd=nb.get("commission"),
                          withholding_vnd=nb.get("withholding"), shipping_paid_by_shop_vnd=nb.get("shipping_merchant"),
@@ -229,7 +242,7 @@ def search_orders(ctx: ToolContext, a: dict) -> dict:
     causes = ctx.causes()
     return dict(order_count=len(fs), **_totals(fs), by_partner=_group(fs, lambda f: PARTNERS.get(f["provider"], f["provider"])),
                 by_cause=_group([f for f in fs if finding_status(f) != "MATCHED"],
-                                lambda f: (causes.get(f["root_cause_code"]) or {}).get("name_vi") or "Chưa rõ"),
+                                lambda f: cause_name(f, causes) or "Chưa rõ"),
                 orders=[brief(ctx, f, causes) for f in rows[:limit]], not_listed_count=max(0, len(rows) - limit))
 
 

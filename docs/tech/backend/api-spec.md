@@ -186,6 +186,8 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `POST /ai/{agent}/run`, `agent` là `investigator` hoặc `advisor` | `run_ai` | `{order_id, action_id?, simulate?}` | Lượt chạy `{run_id, agent, kind, prompt_version, provider, model, fields_sent[], attempts[{validation}], output (null nếu trượt), status: VALID / NEEDS_REVIEW / BLOCKED}`. Không tạo hành động. |
+| `POST /findings/{id}/analysis` | `run_ai` | – | Chỉ đơn `needs_ai`, đơn khác trả 409 `no_analysis_needed`. Investigator rồi Advisor: `{order_id, status: VALID / UNAVAILABLE, note: {summary, next_step, evidence_refs[]} hoặc null, suggested_cause, investigation_run_id, advisor_run_id}`. Không tạo hành động. Đã có lời nhắn cho đúng số liệu này thì trả lại luôn, không gọi AI. |
+| `GET /findings/{id}/analysis` | `view_orders` | – | Lời nhắn đã lưu, dạng như trên, không gọi AI. Chưa có, hoặc số liệu, prompt, model đã đổi: `{order_id, status: NONE, note: null}` |
 | `GET /questions` | `view_orders` | – | `{usage: {limit, used, remaining, resets_at}, reads[{key, label, includes}]}`: lượt hỏi còn lại và nhóm dữ liệu chatbot được đọc |
 | `POST /findings/{id}/questions` | `run_ai` | `{question (2–500 ký tự), conversation_id?}` | Hỏi về một đơn: `{turn_id, conversation_id, status, answer, order_ids[], looked_up[], tasks[], model, duration_ms, usage}`. `tasks[]`: việc chưa lập có `action_type` (nút Gửi đi duyệt), việc đã lập có `step` (nút Mở việc) |
 | `POST /questions` | `run_ai` | như trên | Hỏi về cả shop, output như trên |

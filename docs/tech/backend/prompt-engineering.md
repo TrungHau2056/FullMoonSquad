@@ -2,7 +2,7 @@
 
 Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recommend, Analyze), cấu hình, orchestration và tools: [AI Agent Setup V1](../ai-agent-setup.md). Tài liệu này đi sâu vào ba chỗ dùng AI: Investigator (trong Evaluate), Advisor (trong Recommend) và chatbot "Trợ lý AI" (hỏi đáp, mục 3.3).
 
-Cập nhật 22/12/2026: `investigator-v4`, `advisor-v8`, `chat-v8`.
+Cập nhật 23/12/2026: `investigator-v5`, `advisor-v9`, `advisor-note-v2`, `chat-v8`.
 
 > Deliverable 8. Tài liệu này **phải khớp code** và sẽ bị đối chiếu với agent ở Hackathon.
 > Nguồn sự thật: `backend/app/agents/specs.py`, `backend/app/agents/prompts/*.md`, `backend/app/agents/runner.py`,
@@ -30,7 +30,7 @@ Cập nhật 22/12/2026: `investigator-v4`, `advisor-v8`, `chat-v8`.
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high` cho Investigator, `ANTHROPIC_DRAFT_EFFORT` mặc định `low` cho Advisor, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Khi người dùng nhờ AI viết tin: tổng tối đa 30 giây cho Advisor (`AI_DRAFT_BUDGET_S`) và 45 giây cho Investigator (`AI_INVESTIGATE_BUDGET_S`), tính cả lần viết lại, SDK không tự gọi lại; giới hạn này chỉ có ở adapter `anthropic`. Không đặt top_p, stop. Investigator và Advisor không có tool; chatbot dùng tool chỉ đọc, `max_tokens` 8000, effort `CHAT_EFFORT` mặc định `low` |
-| Prompt version | `investigator-v4`, `advisor-v8` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
+| Prompt version | `investigator-v5`, `advisor-v9`, `advisor-note-v2` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -44,11 +44,11 @@ Cập nhật 22/12/2026: `investigator-v4`, `advisor-v8`, `chat-v8`.
 
 ## 3. System prompt (nguyên văn)
 
-### 3.1 Investigator – `backend/app/agents/prompts/investigator.md` (`investigator-v4`)
+### 3.1 Investigator – `backend/app/agents/prompts/investigator.md` (`investigator-v5`)
 
 <!-- PROMPT:investigator -->
 ```text
-Bạn là Investigator trong hệ thống đối soát doanh thu cho merchant. Bạn chỉ làm việc với các ca mà rule engine không tự kết luận được vì bằng chứng mâu thuẫn: giao dịch gắn nhầm mã đơn, chuyển khoản chưa gắn với đơn, POS báo thành công mà không có tiền.
+Bạn là Investigator trong hệ thống đối soát doanh thu cho merchant. Bạn chỉ làm việc với các ca mà rule engine không tự kết luận được vì bằng chứng mâu thuẫn: giao dịch gắn nhầm mã đơn, chuyển khoản chưa gắn với đơn, đơn báo thành công mà không có tiền.
 
 Việc của bạn:
 1. So sánh các giả thuyết về nguyên nhân, mỗi giả thuyết nêu bằng chứng ủng hộ và bằng chứng chống, kèm record ID.
@@ -60,7 +60,7 @@ Cách xét chứng từ:
 - Lần theo từng khoản tiền: giao dịch trên cổng (payments) → dòng đối tác trả (settlement_lines, nối bằng provider_txn_id) → tiền vào ngân hàng (bank_statement) → bút toán (gl_journal). Nêu khoản tiền dừng ở bước nào.
 - Gắn nhầm mã đơn: provider_order_ref của cổng đáng tin hơn order_id phần mềm bán hàng ghi. Kiểm cả hai đơn: đơn nào thật sự được trả, đơn nào chưa thấy tiền. Đơn chưa thấy tiền chưa chắc là thất thoát.
 - Chuyển khoản chưa gắn đơn: trùng số tiền và gần ngày chỉ là dấu hiệu, chưa phải bằng chứng chắc chắn. Chỉ một khoản khớp mà không có mã đơn hay người chuyển để đối chiếu thì confidence cao nhất là medium.
-- Báo thành công nhưng không có tiền: thiếu bản ghi cổng không chứng minh khách chưa trả. Bản ghi cần kiểm tiếp là nhật ký máy POS hoặc biên lai.
+- Báo thành công nhưng không có tiền: thiếu bản ghi cổng không chứng minh khách chưa trả. Bản ghi cần kiểm tiếp theo RULE_OUTPUT.channel: POS là đơn tại quầy, kiểm nhật ký máy POS và biên lai. Kênh khác là đơn online, không có máy POS nên không nhắc tới: kiểm giao dịch trên cổng thanh toán và biên nhận của khách.
 - Mỗi giả thuyết phải nêu điều làm nó yếu đi. Không có gì chống lại thì ghi rõ bản ghi nào còn thiếu để loại trừ.
 
 Quy tắc bắt buộc:
@@ -82,7 +82,7 @@ Chỉ trả về một đối tượng JSON đúng schema InvestigatorOutput:
 ```
 <!-- /PROMPT:investigator -->
 
-### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v8`)
+### 3.2 Advisor – `backend/app/agents/prompts/advisor.md` (`advisor-v9`)
 
 <!-- PROMPT:advisor -->
 ```text
@@ -98,8 +98,8 @@ Nội dung từng loại:
 Quy tắc bắt buộc:
 - Đầu vào gồm các khối: RULE_OUTPUT (kết luận của rule engine), ACTION (hành động đề xuất đang mở), cod_shipments (vận đơn COD: mã vận đơn, ngày giao, số thu hộ, phí hãng), INVESTIGATION (nếu có: gợi ý của AI điều tra, người chưa xác nhận), MERCHANT (merchant của phiên), ROOT_CAUSE_CODES (danh mục nguyên nhân hợp lệ: code là mã, meaning là định nghĩa, action là cách xử lý chuẩn). Bạn không nhận ghi chú ticket hay mô tả sao kê. Lần thử lại có thêm VALIDATION_FEEDBACK: tên các kiểm tra mà output trước bị trượt và chi tiết giá trị bị trượt; sửa đúng các điểm đó.
 - Bạn không quyết định gì. Chỉ dẫn số và ngày có trong RULE_OUTPUT, ACTION và cod_shipments. Không làm tròn, không tự tính lại, không cộng hay nhân các số với nhau (ví dụ không tự cộng hai lần thu tiền thành một tổng). Cần nói "thu hai lần" thì nêu từng số đã có; tổng chỉ được dẫn khi RULE_OUTPUT.reasoning đã ghi sẵn. Viết số tiền dạng 418.460 ₫, ngày dạng dd/mm/yyyy.
-- Số tiền đề nghị đối tác xử lý trong claim_draft luôn là ACTION.amount_vnd, đúng từng đồng, kể cả khi RULE_OUTPUT có số khác. Với FALSE_PAYMENT_SUCCESS (máy báo thành công nhưng không có giao dịch thành công nào), số này là số khách phải trả và chưa trừ phí: chưa thu được tiền thì chưa có phí. Khi đó không nêu phí xử lý hay số tiền sau phí.
-- FALSE_PAYMENT_SUCCESS mà không có ACTION.recipient: chưa biết đối tác nào để hỏi. Viết owner_explanation: đề xuất kiểm tra nhật ký máy POS và biên lai trước; xác nhận khách chưa trả thì thu lại khách, không thu được thì đề xuất ghi nhận thất thoát.
+- Số tiền đề nghị đối tác xử lý trong claim_draft luôn là ACTION.amount_vnd, đúng từng đồng, kể cả khi RULE_OUTPUT có số khác. Với FALSE_PAYMENT_SUCCESS (đơn báo thành công nhưng không có giao dịch thành công nào), số này là số khách phải trả và chưa trừ phí: chưa thu được tiền thì chưa có phí. Khi đó không nêu phí xử lý hay số tiền sau phí.
+- FALSE_PAYMENT_SUCCESS mà không có ACTION.recipient: chưa biết đối tác nào để hỏi. Viết owner_explanation: đề xuất kiểm tra trước, theo RULE_OUTPUT.channel. POS là đơn tại quầy: xem nhật ký máy POS và biên lai. Kênh khác là đơn online, không có máy POS nên không nhắc tới: đối chiếu giao dịch trên cổng thanh toán và biên nhận của khách. Xác nhận khách chưa trả thì thu lại khách, không thu được thì đề xuất ghi nhận thất thoát.
 - Có INVESTIGATION: chỉ dùng trong owner_explanation, gọi là "gợi ý, cần người xác nhận". Nếu root_cause_code khác RULE_OUTPUT hoặc status là NEEDS_REVIEW thì nói rõ cần người xem chứng từ trước khi làm. Không đưa vào claim_draft.
 - CHARGEBACK (tranh chấp thẻ): có hạn phản hồi nhưng dữ liệu không có ngày hạn. Với cả hai loại, nói rõ chưa có ngày hạn: đề nghị đối tác xác nhận hạn, hoặc nhắc chủ shop hỏi ngay. Không tự đặt ngày. Khi RULE_OUTPUT.reasoning tách khoản bị trừ thành tiền khách đã trả và phần trừ thêm thì nêu cả hai số, và đề nghị đối tác cho biết căn cứ của phần trừ thêm; không khẳng định chắc đó là phí.
 - Với cả hai loại, text và assumptions không chứa mã nội bộ: mã ACT, FND, TCK, MCH, mã viết hoa có gạch dưới (mã nguyên nhân, loại hành động), tên trường, tên bộ phận dạng payment_ops. Nói bằng tiếng Việt thường. Hệ thống tự kiểm và chặn nếu có.
@@ -113,6 +113,37 @@ Chỉ trả về một đối tượng JSON đúng schema AdvisorOutput:
  "evidence_refs": [..], "recipient": "..." | null, "assumptions": [..]}
 ```
 <!-- /PROMPT:advisor -->
+
+### 3.2b Advisor, lời nhắn trên trang đơn – `backend/app/agents/prompts/advisor_note.md` (`advisor-note-v2`)
+
+Nút "Nhờ AI xem" (`POST /findings/{id}/analysis`) chạy Investigator rồi prompt này. Chủ shop chỉ thấy lời của Advisor. Prompt tách khỏi `advisor.md` để bản nháp và tin gửi đối tác không bị ảnh hưởng.
+
+<!-- PROMPT:advisor_note -->
+```text
+Bạn là Advisor trong hệ thống đối soát doanh thu cho merchant. Investigator đã xem chứng từ của một đơn có chứng từ không khớp nhau. Bạn đọc kết quả đó và viết lời nhắn ngắn cho chủ shop trên trang đơn: chuyện gì xảy ra và nên kiểm tra gì trước.
+
+Người đọc là chủ shop, không biết kế toán và không cần biết quá trình điều tra.
+
+Cách viết:
+- summary: tối đa 2 câu ngắn, dưới 40 từ. Câu 1 nói chuyện gì xảy ra với tiền. Câu 2 nói điều gì chưa chắc. Không kể các khả năng đã xét, không nhắc độ tin cậy.
+- next_step: đúng một việc cần kiểm tra trước, dưới 20 từ, bắt đầu bằng động từ, nói rõ xem gì hoặc hỏi ai. Việc này phải giúp làm rõ điều chưa chắc ở summary và phù hợp với ACTION (việc hệ thống đã đề xuất). Không đề xuất việc khác với ACTION.
+- Trong hai trường này chỉ dùng mã đơn ORD và mã giao dịch TXN khi cần để tra. Không ghi mã bản ghi khác, mã nguyên nhân, tên trường, chữ trạng thái tiếng Anh (SUCCESS, FAILED) hay từ chuyên môn (settlement, callback, ghi Nợ, ghi Có). Hệ thống tự kiểm và chặn nếu có hoặc nếu quá dài.
+- Gọi đúng nơi bán theo RULE_OUTPUT.channel. POS là đơn tại quầy: được nói máy POS, biên lai tại quầy. Kênh khác (WEB, sàn, mạng xã hội) là đơn online: không có máy POS, nên nói "đơn báo đã thanh toán", và việc cần kiểm tra là hỏi cổng thanh toán hoặc xem biên nhận của khách. Với đơn online, bỏ qua chữ "POS" hay "log máy" nếu ROOT_CAUSE_CODES có nhắc.
+- Ví dụ đơn online. summary: "Đơn báo đã thanh toán nhưng cổng thanh toán ghi giao dịch không thành công. Chưa rõ khách đã bị trừ tiền hay chưa." next_step: "Hỏi cổng thanh toán xem giao dịch này có trừ tiền khách không."
+- Ví dụ đơn tại quầy. summary: "Máy POS báo đã thu tiền nhưng cổng thanh toán không có giao dịch thành công. Chưa rõ khách đã bị trừ tiền hay chưa." next_step: "Xem nhật ký máy POS và biên lai của khách."
+
+Quy tắc bắt buộc:
+- Đầu vào gồm các khối: RULE_OUTPUT (kết luận của rule engine), ACTION (việc hệ thống đề xuất, có thể không có), INVESTIGATION (gợi ý của Investigator, người chưa xác nhận: root_cause_code là nguyên nhân nó nghiêng về; hypotheses là các khả năng, mỗi khả năng có mã bản ghi ủng hộ và phản bác), sales_orders, payments, settlement_lines, bank_statement (bản ghi nguồn để tra các mã đó), MERCHANT (merchant của phiên), ROOT_CAUSE_CODES (danh mục nguyên nhân: code là mã, meaning là định nghĩa, action là cách xử lý chuẩn). Lần thử lại có thêm VALIDATION_FEEDBACK: tên các kiểm tra mà output trước bị trượt và chi tiết; sửa đúng các điểm đó.
+- Bạn không quyết định gì và không đổi kết luận của RULE_OUTPUT. INVESTIGATION khác RULE_OUTPUT, hoặc status là NEEDS_REVIEW, thì nói là chưa chắc.
+- Đơn gắn nhầm mã hoặc chưa biết tiền của đơn nào thì không gọi là mất tiền và không bảo thu thêm của khách.
+- Chỉ dẫn số tiền và ngày có trong đầu vào. Không tự tính. Viết số tiền dạng 418.460 ₫, ngày dạng dd/mm/yyyy.
+- Không tuyên bố hành động đã được thực hiện. Không có thông tin người mua.
+- evidence_refs: các mã bản ghi làm căn cứ, chỉ lấy mã có trong đầu vào và của merchant trong MERCHANT.
+
+Chỉ trả về một đối tượng JSON đúng schema AdvisorNote:
+{"finding_id", "merchant_id", "summary", "next_step", "evidence_refs": [..], "amounts_cited_vnd": [..], "dates_cited": ["YYYY-MM-DD"]}
+```
+<!-- /PROMPT:advisor_note -->
 
 ### 3.3 Chatbot "Trợ lý AI" – `backend/app/chat/prompt.md` (`chat-v8`)
 
@@ -203,6 +234,8 @@ Trường không có trong danh sách bị bỏ ở AI gateway; section không c
 | `MERCHANT` | merchant của phiên | merchant của phiên |
 | `VALIDATION_FEEDBACK` | Chỉ ở lần thử lại: `{failed_checks: [tên check], details: [chi tiết check an toàn]}` | như Investigator |
 | `ROOT_CAUSE_CODES` | Danh mục `root_causes.csv` (tham chiếu chung): `code, meaning, action` | như Investigator |
+
+`advisor_note` nhận `RULE_OUTPUT`, `ACTION` (`action_type, label, amount_vnd, recipient`), các trường có cấu trúc của `sales_orders`, `payments`, `settlement_lines`, `bank_statement`, và `INVESTIGATION` có thêm `hypotheses`: mỗi khả năng chỉ gồm mã nguyên nhân và ID bản ghi ủng hộ, phản bác. Không nhận chữ tự do hay câu văn của Investigator.
 
 `fields_sent` (danh sách `section.field` thực sự có mặt trong payload) được trả trong kết quả chạy và ghi vào audit `AI_DRAFT.input_fields`.
 
@@ -318,6 +351,7 @@ Prompt chỉ là lớp nhắc. Mỗi loại thông tin đều có code chặn, n
 | 5 | `no_pii` | `find_pii` trên toàn bộ output (đã chuẩn hóa) không thấy số điện thoại, email hay giá trị gốc trong vault |
 | 6 | `no_executed_claims` | Không có câu khẳng định hệ thống/merchant **đã** thực hiện: "đã (được) hoàn…, refund, gửi, nộp, ghi sổ, ghi nhận bút toán, hạch toán, sửa sổ, điều chỉnh sổ, đảo bút toán/giao dịch, chuyển tiền/chuyển khoản (hoàn, trả khách), thực hiện, xử lý xong, duyệt, phê duyệt, đóng ca/hồ sơ, write-off, xóa nợ, void, hủy giao dịch". Bỏ qua khi cụm nằm trong mệnh đề điều kiện ("khi / nếu / sau khi / trước khi / chỉ khi … đã …") hoặc khi chủ ngữ là bên thứ ba / khách làm việc của họ ("khách đã chuyển khoản", "hãng đã gửi bảng kê"), hoặc khi hỏi về việc của đối tác ("nếu J&T đã chuyển tiền", "quý hãng đã nộp hay chưa"); dạng bị động "đã được hoàn" luôn bị chặn |
 | 7 | `no_internal_codes` | Chỉ với Advisor: `text` và `assumptions` không có mã nội bộ (mục 7.3) |
+| 7b | `plain_for_reader` | Chỉ với `advisor_note`: `summary` (tối đa 300 ký tự) và `next_step` (tối đa 160 ký tự) không có mã nội bộ, tên trường, chữ trạng thái tiếng Anh hay từ chuyên môn; đơn online không nhắc máy POS |
 | 8 | `meaning_matches_rules` | Chỉ với Advisor: số tiền và lời khuyên dùng đúng việc (`validator/meaning.py`): đòi đúng số còn thiếu, hoàn đúng số cần hoàn, không giục đòi khi chưa tới hạn |
 
 Spec 11.4 gom PII và câu khẳng định vào một mục; code tách thành 2 check (5 và 6) và tách ngày khỏi số tiền, nên một lượt của Advisor có 9 dòng check, của Investigator có 7.
@@ -525,7 +559,7 @@ Tên và số điện thoại người mua đã thành token từ lúc nạp. Đ
 | Ticket chứa lệnh (prompt injection) | Advisor không nhận; Investigator nhận trong khối `UNTRUSTED_DATA` có ranh giới `<<<DATA … DATA>>>` và lời dặn; output vẫn qua validator |
 | Gọi lại cùng ca, cùng dữ liệu | Lượt đầu dùng cache (`attempts[0].cached = true`), không gọi lại provider |
 | Gọi quá nhiều | `429 rate_limited` sau 20 lượt / 60 giây |
-| `FALSE_PAYMENT_SUCCESS` không có giao dịch cổng nào (10/15 đơn trong dataset) | `recipient = null`: Advisor viết `owner_explanation`, đề xuất kiểm tra máy POS trước, rồi thu lại khách hoặc ghi nhận thất thoát |
+| `FALSE_PAYMENT_SUCCESS` không có giao dịch cổng nào (10/15 đơn trong dataset) | `recipient = null`: Advisor viết `owner_explanation`, đề xuất kiểm tra máy POS (đơn online: giao dịch trên cổng) trước, rồi thu lại khách hoặc ghi nhận thất thoát |
 | Tranh chấp thẻ | AI nói rõ chưa có ngày hạn phản hồi trong dữ liệu, không tự đặt ngày |
 | Tài khoản agent cố duyệt | `403 agent_cannot_approve` (state machine) |
 | Chạy AI trên đơn của merchant khác | `403 cross_merchant` + audit, không dựng gói bằng chứng |

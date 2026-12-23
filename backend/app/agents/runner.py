@@ -6,6 +6,8 @@ trượt validator thì → NEEDS_REVIEW (người xem thủ công). Không có 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 import re
 import uuid
 from datetime import datetime
@@ -13,7 +15,7 @@ from functools import partial
 from time import perf_counter
 from typing import Callable, Generator
 
-from .. import db
+from .. import config, db
 from .. import events as ev
 from .. import repository as repo
 from .. import telemetry
@@ -42,7 +44,7 @@ MIN_RETRY_S = 5  # còn ít hơn chừng này thì không viết lại nữa
 # Kiểm tra mà chi tiết chỉ gồm giá trị do chính AI viết ra (số, ngày, mã, câu) nên gửi lại được.
 # records_belong_to_merchant chỉ gửi tên: chi tiết của nó có thể gợi ý record thuộc merchant khác.
 FEEDBACK_DETAIL_OK = {"schema", "amounts_match_rules", "dates_match_rules", "root_cause_in_catalog", "no_executed_claims",
-                      "no_internal_codes",
+                      "no_internal_codes", "plain_for_reader",
                       "meaning_matches_rules"}
 
 
@@ -103,7 +105,9 @@ def handoff(run: dict | None) -> dict | None:
     link = {k: v for k, v in (out.get("proposed_link") or {}).items()
             if k in ("record_id", "from_order", "to_order") and ids([v])}
     return dict(status=out["status"], root_cause_code=out["root_cause_code"], confidence=out["confidence"],
-                secondary_causes=out["secondary_causes"], evidence_refs=ids(out["evidence_refs"]), proposed_link=link or None)
+                secondary_causes=out["secondary_causes"], evidence_refs=ids(out["evidence_refs"]), proposed_link=link or None,
+                hypotheses=[dict(code=h["code"], **{k: sorted({r for s in h[k] for r in RECORD_RE.findall(s)}) for k in ("supporting", "against")})
+                            for h in out["hypotheses"]])
 
 
 def known_tokens(spec, pack: dict) -> set[str]:
@@ -190,14 +194,65 @@ class AgentRunner:
     def run(self, *args, **kw) -> dict:
         return drive(self.steps(*args, **kw))
 
+    def analyze_steps(self, merchant_id: str, order_id: str, actor_id: str, *, action: dict | None = None,
+                      simulate: str | None = None) -> Steps:
+        """Đơn có chứng từ mâu thuẫn: Investigator điều tra, rồi Advisor tóm tắt cho chủ shop. Không lưu hành động.
+        Chỉ lời của Advisor được trả ra màn hình; bài điều tra đầy đủ nằm ở lượt chạy `investigation_run_id`.
+        Đã có lời nhắn cho đúng số liệu này thì trả lại luôn, không gọi AI."""
+        if not simulate and (old := self.saved_analysis(merchant_id, order_id, action=action)):
+            return old
+        key = self._analysis_key(merchant_id, order_id, action)
+        inv = yield from self.steps("investigator", merchant_id, order_id, actor_id, simulate=simulate,
+                                    budget_s=config.AI_INVESTIGATE_BUDGET_S)
+        note = None
+        if inv.get("output"):
+            note = yield from self.steps("advisor_note", merchant_id, order_id, actor_id, action=action, investigation=inv,
+                                         simulate=simulate, budget_s=config.AI_DRAFT_BUDGET_S,
+                                         extra=dict(analysis_key=key, investigation_run_id=inv["run_id"],
+                                                    suggested_cause=inv["output"]["root_cause_code"]))
+            if note.get("output"):
+                return self._analysis(note)
+        return dict(order_id=inv["order_id"], status="UNAVAILABLE", note=None, suggested_cause=None,
+                    investigation_run_id=inv["run_id"], advisor_run_id=(note or {}).get("run_id"))
+
+    @staticmethod
+    def _analysis(note: dict) -> dict:
+        return dict(order_id=note["order_id"], status="VALID",
+                    note={k: note["output"][k] for k in ("summary", "next_step", "evidence_refs")},
+                    suggested_cause=note["suggested_cause"], investigation_run_id=note["investigation_run_id"],
+                    advisor_run_id=note["run_id"])
+
+    def saved_analysis(self, merchant_id: str, order_id: str, *, action: dict | None = None) -> dict | None:
+        """Lời nhắn đã viết cho đơn này, nếu số liệu, prompt và model chưa đổi từ lúc viết. Không gọi AI."""
+        runs = [r for r in repo.ai_runs(self.conn, merchant_id, order_id)
+                if r.get("analysis_key") and r.get("output") and not r.get("simulate")]
+        if not runs:
+            return None
+        key = self._analysis_key(merchant_id, order_id, action)
+        return next((self._analysis(r) for r in runs if r["analysis_key"] == key), None)
+
+    def _analysis_key(self, merchant_id: str, order_id: str, action: dict | None) -> str:
+        """Dấu vân tay của mọi thứ hai agent được đọc, cùng phiên bản prompt và model."""
+        gateway = self.gateway_for(None)
+        pack = self._pack(db.MerchantScope(self.conn, merchant_id), repo.finding(self.conn, merchant_id, order_id), action)
+        parts = [gateway.provider_info] + [[AGENTS[a].prompt_version, gateway.build_payload(AGENTS[a], merchant_id, pack)[0]]
+                                           for a in ("investigator", "advisor_note")]
+        return hashlib.sha256(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+    def _pack(self, scope: db.MerchantScope, finding: dict, action: dict | None) -> dict:
+        catalog = [dict(code=r["code"], meaning=r.get("description") or "", action=r.get("default_action_vi") or "")
+                   for r in db.reference(self.conn, "root_causes")]
+        return build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(catalog, key=lambda r: r["code"])}
+
     def steps(self, agent: str, merchant_id: str, order_id: str, actor_id: str, *, action_id: str | None = None,
               action: dict | None = None, investigation: dict | None = None, simulate: str | None = None,
-              budget_s: float | None = None) -> Steps:
+              budget_s: float | None = None, extra: dict | None = None) -> Steps:
         """Chạy một agent cho một đơn. Mỗi `yield` là một lời gọi AI, không đụng kho. `action`: hành động ứng viên (chưa lưu) mà Advisor viết bản nháp cho;
         `action_id`: hành động đã lưu. Không truyền gì thì Advisor viết giải thích chung cho ca.
         `investigation`: lượt chạy Investigator trước đó, chỉ phần mã và ID được gửi cho Advisor.
-        `budget_s`: tổng thời gian cho mọi lần gọi của lượt này; None là không giới hạn."""
+        `budget_s`: tổng thời gian cho mọi lần gọi của lượt này; None là không giới hạn. `extra`: thông tin lưu kèm lượt chạy."""
         spec = AGENTS[agent]
+        name = "advisor" if agent == "advisor_note" else agent  # hai prompt, một Advisor: nhật ký và kho ghi cùng tên
         scope = db.MerchantScope(self.conn, merchant_id)
         finding = repo.finding(self.conn, merchant_id, order_id)
         if not finding:
@@ -206,9 +261,7 @@ class AgentRunner:
             action = repo.action(self.conn, merchant_id, action_id)
             if action and action["order_id"] != finding["order_id"]:  # số tiền của đơn khác sẽ lọt vào lời giải thích
                 raise KeyError(action_id)
-        catalog = [dict(code=r["code"], meaning=r.get("description") or "", action=r.get("default_action_vi") or "")
-                   for r in db.reference(self.conn, "root_causes")]
-        pack = build_pack(scope, finding, action) | {"ROOT_CAUSE_CODES": sorted(catalog, key=lambda r: r["code"])}
+        pack = self._pack(scope, finding, action)
         if hint := handoff(investigation):
             pack["INVESTIGATION"] = hint
         amounts, dates = allowed_numbers(pack)
@@ -217,8 +270,9 @@ class AgentRunner:
                                  record_owner=lambda rid: db.owner_of_record(self.conn, rid),
                                  known_tokens=known_tokens(spec, pack),
                                  # hành động ứng viên chưa lưu: mã của nó vẫn là mã hợp lệ của merchant này
-                                 known_refs=known_refs(spec, pack) | ({action["action_id"]} if action else set()))
-        if agent == "advisor":  # Investigator bàn cả giả thuyết bị loại, nên không áp luật "nói đúng kết luận"
+                                 known_refs=known_refs(spec, pack) | ({action["action_id"]} if action else set()),
+                                 online=finding["channel"] != "POS")
+        if agent != "investigator":  # Investigator bàn cả giả thuyết bị loại, nên không áp luật "nói đúng kết luận"
             status = finding.get("status") or ("WAIT" if finding["root_cause_code"] == "IN_TRANSIT" else "OPEN")
             vctx.orders = {finding["order_id"]: from_finding(
                 finding, status, recommended_actions(finding, repo.approval_limit(self.conn, merchant_id)) if status not in ("WAIT", "MATCHED") else [],
@@ -226,9 +280,9 @@ class AgentRunner:
             vctx.focus = finding["order_id"]
         gateway: AIGateway = self.gateway_for(simulate)
         run = dict(run_id=f"AIR-{uuid.uuid4().hex[:8]}", merchant_id=merchant_id, order_id=finding["order_id"],
-                   agent=agent, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),
+                   agent=name, kind=None, created_at=datetime.now(VN_TZ).isoformat(timespec="seconds"),
                    prompt_version=spec.prompt_version, simulate=simulate, attempts=[],
-                   action_id=action["action_id"] if action else None, request_id=telemetry.current_request_id())
+                   action_id=action["action_id"] if action else None, request_id=telemetry.current_request_id()) | (extra or {})
         start = perf_counter()
         try:
             for i in range(MAX_ATTEMPTS):
@@ -247,14 +301,14 @@ class AgentRunner:
                               ok=vr.ok, failed_checks=vr.errors or None)
                 if vr.ok:
                     break
-                self.bus.publish(ev.AI_VALIDATION_FAILED, actor=f"agent:{agent}", merchant_id=merchant_id,
+                self.bus.publish(ev.AI_VALIDATION_FAILED, actor=f"agent:{name}", merchant_id=merchant_id,
                                  subject_id=finding["finding_id"],
                                  payload=dict(attempt=i + 1, failed_checks=vr.errors, prompt_version=spec.prompt_version))
             run["output"] = vr.parsed if vr.ok else None
             run["status"] = "VALID" if vr.ok else "NEEDS_REVIEW"
             if vr.ok and agent == "investigator" and vr.parsed["status"] == "NEEDS_REVIEW":
                 run["status"] = "NEEDS_REVIEW"
-            run["kind"] = (vr.parsed or {}).get("kind") or ("investigation" if agent == "investigator" else None)
+            run["kind"] = (vr.parsed or {}).get("kind") or {"investigator": "investigation", "advisor_note": "note"}.get(agent)
             run["blocked_output"] = None if vr.ok else "Output bị validator chặn, không hiển thị cho người dùng."
         except GatewayBlocked as e:
             if e.call:
@@ -263,7 +317,7 @@ class AgentRunner:
                        provider=gateway.provider_info["provider"], model=gateway.provider_info["model"])
         with db.transaction(self.conn):
             repo.save_ai_run(self.conn, run)
-            self.bus.publish(ev.AI_DRAFT, actor=f"agent:{agent}", merchant_id=merchant_id, subject_id=finding["finding_id"],
+            self.bus.publish(ev.AI_DRAFT, actor=f"agent:{name}", merchant_id=merchant_id, subject_id=finding["finding_id"],
                              payload=dict(run_id=run["run_id"], model=run.get("model"), provider=run.get("provider"),
                                           prompt_version=spec.prompt_version, input_fields=run.get("fields_sent", []),
                                           status=run["status"], source_links=finding["evidence_refs"],
