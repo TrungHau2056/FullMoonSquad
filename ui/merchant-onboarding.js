@@ -229,7 +229,7 @@
       try {
         try { sessionStorage.removeItem("fms.view"); } catch {} // a new profile starts with its own role
         // the next setup step always follows, even when someone else has already finished setup for this shared shop; a link to one order is kept
-        if (!location.hash.startsWith('#/don/')) location.hash = '#/bat-dau';
+        if (!location.hash.startsWith('#/don/')) history.replaceState(null, '', '#/bat-dau'); // no extra Back step
         await opts.onComplete(profile);
         saveProfile(profile);
         unmount();

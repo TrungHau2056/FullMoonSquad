@@ -20,6 +20,7 @@ const url = `http://127.0.0.1:${Number(process.env.OWNER_PORT || 8000)}/`;
     for (const hash of ["", "#/hom-nay", "#/bat-dau"]) {
       p = await visit(hash); await step2(p, `shop already set up, opened at "${hash}"`);
       await p.evaluate(() => dispatchEvent(new Event("focus"))); await p.waitForTimeout(600); await step2(p, "stays after a background refresh");
+      assert.equal(await p.evaluate(() => history.length), 2, "no extra Back step"); // blank tab + this page
       if (!hash) { await p.click("[data-do=prev]"); await p.waitForSelector("#profile-form"); await p.check("#consent"); await p.click("#submit"); await p.waitForSelector("#fms-merchant-onboarding", {state: "detached"}); await step2(p, "back to step 1 and on again"); }
       assert.deepEqual(p.errors, []); await p.context().close();
     }
