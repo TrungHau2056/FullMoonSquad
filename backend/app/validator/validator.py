@@ -88,6 +88,27 @@ def internal_codes(text: str, *, outgoing: bool) -> list[str]:
     return list(dict.fromkeys(m.group(0) for r in rules for m in r.finditer(t)))
 
 
+# Lời nhắn của Advisor trên trang đơn: ngắn và không có chữ lấy thẳng từ dữ liệu.
+READER_LIMITS = {"summary": 300, "next_step": 160}
+RAW_WORDS_RE = re.compile(r"\b(?:(?-i:SUCCESS|FAILED|COMPLETED|CAPTURED|PENDING|OMS)|settlement|capture|callback|payment|"
+                          r"provider|ghi\s+(?:nợ|có)\s+(?-i:[A-Z]{2,}))\b", re.IGNORECASE)
+
+COUNTER_RE = re.compile(r"\bmáy\s+bán\s+hàng\b|\bPOS\b|\btại\s+quầy\b", re.IGNORECASE)
+
+
+def reader_errors(parsed: dict, *, online: bool = False) -> list[str]:
+    """`online`: đơn không bán tại quầy, nên không có máy POS nào để xem."""
+    out = []
+    for k, limit in READER_LIMITS.items():
+        t = normalize_text(parsed.get(k) or "")
+        if len(t) > limit:
+            out.append(f"{k} dài {len(t)} ký tự, tối đa {limit}")
+        out += internal_codes(t, outgoing=True) + [m.group(0) for m in RAW_WORDS_RE.finditer(t)]
+        if online:
+            out += [f"đơn online, không có {m.group(0)}" for m in COUNTER_RE.finditer(t)]
+    return list(dict.fromkeys(out))
+
+
 def executed_claims(text: str) -> list[str]:
     out = []
     for m in EXECUTED_RE.finditer(text):
@@ -157,11 +178,12 @@ class ValidationContext:
     known_refs: set[str] = field(default_factory=set)
     orders: dict[str, OrderMeaning] = field(default_factory=dict)  # rỗng: bỏ qua kiểm tra số 8
     focus: str | None = None
+    online: bool = False  # đơn không bán tại quầy
 
 
 def _texts(d: dict) -> str:
     parts = []
-    for k in ("text", "summary", "notes", "next_record_to_check", "recipient"):
+    for k in ("text", "summary", "notes", "next_record_to_check", "next_step", "recipient"):
         if d.get(k):
             parts.append(str(d[k]))
     for h in d.get("hypotheses", []) or []:
@@ -232,6 +254,10 @@ def validate(spec: AgentSpec, raw: str, ctx: ValidationContext) -> ValidationRes
                                 outgoing=parsed.get("kind") == "claim_draft")
         checks.append(Check("no_internal_codes", not leaked,
                             "Không lộ mã nội bộ" if not leaked else f"Có mã hoặc chữ nội bộ: {', '.join(leaked)}"))
+
+    if spec.name == "advisor_note":
+        hard = reader_errors(parsed, online=ctx.online)
+        checks.append(Check("plain_for_reader", not hard, "Ngắn, dễ đọc" if not hard else f"Khó đọc: {', '.join(hard)}"))
 
     if ctx.orders:
         wrong = meaning_errors(text, ctx.orders, ctx.focus)

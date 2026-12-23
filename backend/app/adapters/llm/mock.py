@@ -24,7 +24,7 @@ class MockLLM:
     model = "mock-deterministic-v1"
 
     def complete(self, *, agent: str, system: str, payload: dict, temperature: float) -> str:
-        out = investigator(payload) if agent == "investigator" else advisor(payload)
+        out = {"investigator": investigator, "advisor_note": advisor_note}.get(agent, advisor)(payload)
         return json.dumps(out, ensure_ascii=False)
 
     def converse(self, *, system: str, messages: list[dict], tools: list[dict], on_text=None) -> dict:
@@ -189,6 +189,33 @@ def advisor(p: dict) -> dict:
                 amounts_cited_vnd=[x for x in amounts if x is not None], dates_cited=dates, evidence_refs=refs,
                 recipient=a.get("recipient") if kind == "claim_draft" else None,
                 assumptions=[])
+
+
+def advisor_note(p: dict) -> dict:
+    """Tóm tắt kết quả Investigator cho chủ shop, chỉ từ mã, ID và bản ghi có cấu trúc."""
+    r, inv = p["RULE_OUTPUT"], p["INVESTIGATION"]
+    oid, link = r["order_id"], inv.get("proposed_link") or {}
+    bank = next((b for b in p.get("bank_statement", []) if b["bank_line_id"] == link.get("record_id")), None)
+    amounts, dates, counter = [], [], r["channel"] == "POS"
+    if r["root_cause_code"] == "ORDER_MAPPING_ERROR" and link.get("from_order") and link.get("to_order"):
+        a, b = link["from_order"], link["to_order"]
+        summary = f"Khoản thanh toán đang gắn vào đơn {a} nhưng có dấu hiệu thuộc đơn {b}. Chưa rõ đơn {a} đã được trả tiền chưa."
+        step = (f"Xem nhật ký máy POS để biết khách của đơn {a} đã trả tiền chưa." if counter else
+                f"Hỏi cổng thanh toán xem khách của đơn {a} đã trả tiền chưa.")
+    elif r["root_cause_code"] == "TRANSFER_UNMATCHED" and bank:
+        amounts, dates = [bank["amount_vnd"]], [bank["value_date"]]
+        summary = (f"Có {_v(bank['amount_vnd'])} vào ngân hàng ngày {_d(bank['value_date'])}, trùng số tiền với đơn {oid}. "
+                   "Khoản này không ghi mã đơn nên chưa chắc là của đơn này.")
+        step = "Hỏi khách đã chuyển khoản ngày nào, từ tài khoản nào."
+    elif r["root_cause_code"] == "FALSE_PAYMENT_SUCCESS":
+        amounts = [r["open_exposure_vnd"]]
+        summary = (f"{'Máy POS báo đã thu' if counter else 'Đơn báo đã thanh toán'} {_v(r['open_exposure_vnd'])} nhưng không thấy giao dịch thành công nào. "
+                   "Chưa rõ khách đã bị trừ tiền hay chưa.")
+        step = "Xem nhật ký máy POS và biên lai của khách." if counter else "Hỏi cổng thanh toán xem giao dịch này có trừ tiền khách không."
+    else:
+        summary, step = "Chứng từ của đơn này chưa khớp nhau. Chưa đủ căn cứ để biết nguyên nhân.", "Xem lại chứng từ của đơn này."
+    return dict(finding_id=r["finding_id"], merchant_id=r["merchant_id"], summary=summary, next_step=step,
+                evidence_refs=inv["evidence_refs"] or [oid], amounts_cited_vnd=amounts, dates_cited=dates)
 
 
 # ---------------------------------------------------------------- Hỏi đáp

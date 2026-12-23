@@ -325,6 +325,17 @@ class ReasonIn(BaseModel):
     reason: str = Field(min_length=3, max_length=300)
 
 
+class LinkIn(BaseModel):
+    model_config = _example(order_id="ORD-00710")
+    order_id: str = Field(pattern=ORDER)
+
+
+class LockIn(BaseModel):
+    model_config = _example(until="2026-09-30", dry_run=True)
+    until: date = Field(description="Ngày cuối của kỳ cần khóa")
+    dry_run: bool = Field(default=False, description="Chỉ xem số chốt, không khóa")
+
+
 class RunIn(BaseModel):
     model_config = _example(date_from="2026-09-01", date_to="2026-12-02", scope="CHANGED", dry_run=True)
     date_from: date
@@ -865,6 +876,31 @@ async def run_agent(agent: Literal["investigator", "advisor"], body: AIRunIn, re
                                        simulate=body.simulate))
 
 
+@r.post("/findings/{finding_id}/analysis", **doc(AI, "AI xem giúp một đơn có chứng từ mâu thuẫn", {
+    404: NOT_FOUND, 409: "Chứng từ của đơn không mâu thuẫn (`no_analysis_needed`)", 429: RATE_LIMITED}))
+async def analyze_order(finding_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Investigator điều tra, Advisor tóm tắt cho chủ shop. Chỉ trả lời của Advisor; không tạo hành động, không đổi số liệu.
+    Đơn đã có lời nhắn và số liệu chưa đổi thì trả lại lời nhắn đó, không gọi AI."""
+    p = gate().check(request, authorization, "run_ai", x_merchant=xm)
+    c = C()
+    f = _check_order_access(c, p, request, finding_id)
+    if not f.get("needs_ai"):
+        raise ProblemError(409, "no_analysis_needed", "Chứng từ của đơn này không mâu thuẫn, không cần AI xem.")
+    recs = c.approvals.recommendations(f)
+    return await adrive(c.runner.analyze_steps(p.merchant_id, f["order_id"], p.user_id, action=recs[0] if recs else None))
+
+
+@r.get("/findings/{finding_id}/analysis", **doc(AI, "Lời nhắn AI đã lưu của một đơn", {404: NOT_FOUND}))
+async def saved_analysis(finding_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Không gọi AI. Chưa có, hoặc số liệu của đơn đã đổi từ lúc viết, thì `note` là null."""
+    p = gate().check(request, authorization, "view_orders", x_merchant=xm)
+    c = C()
+    f = _check_order_access(c, p, request, finding_id)
+    recs = c.approvals.recommendations(f)
+    old = c.runner.saved_analysis(p.merchant_id, f["order_id"], action=recs[0] if recs else None) if f.get("needs_ai") else None
+    return old or dict(order_id=f["order_id"], status="NONE", note=None)
+
+
 # ------------------------------------------------------------------ hỏi đáp (chỉ đọc)
 @app.exception_handler(chat_svc.ChatError)
 async def _chat_error(request: Request, e: chat_svc.ChatError):
@@ -1016,6 +1052,54 @@ async def list_runs(request: Request, limit: int = Limit, cursor: str | None = C
 async def get_run(run_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
     p = gate().check(request, authorization, "view_settings", x_merchant=xm)
     return C().fees.run_detail(p.merchant_id, run_id)
+
+
+# ------------------------------------------------------------------ tiền về chưa rõ đơn, khóa kỳ
+@r.get("/credits", **doc(SETTINGS, "Tiền về chưa rõ của đơn nào, kèm đơn đang thiếu đúng số tiền đó"))
+async def list_credits(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Chỉ gợi ý theo số tiền, không tự gắn. `unknown`: khoản chưa rõ đơn; `linked`: khoản người dùng đã gắn."""
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return C().credits.view(p.merchant_id)
+
+
+@r.post("/credits/{line_id}/link", **doc(SETTINGS, "Gắn khoản tiền vào một đơn", {
+    404: "Không có khoản tiền này (`not_found`)", 409: "Đã gắn (`already_linked`), đơn không thiếu đúng số tiền (`amount_mismatch`), "
+    "kỳ đã khóa (`period_locked`)"}, idempotency=True))
+async def link_credit(line_id: str, body: LinkIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id, lambda: (200, C().credits.link(p.merchant_id, p.actor, line_id, body.order_id)))
+
+
+@r.post("/credits/{line_id}/unlink", **doc(SETTINGS, "Gỡ khoản tiền gắn nhầm", {
+    404: "Không có khoản tiền này (`not_found`)", 409: "Đơn đã có việc xử lý (`link_in_use`), không phải do người dùng gắn (`wrong_state`), "
+    "kỳ đã khóa (`period_locked`)"}, idempotency=True))
+async def unlink_credit(line_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id, lambda: (200, C().credits.unlink(p.merchant_id, p.actor, line_id)))
+
+
+@r.get("/period", **doc(SETTINGS, "Kỳ đối soát đã khóa đến ngày nào"))
+async def get_period(request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    p = gate().check(request, authorization, "view_settings", x_merchant=xm)
+    return C().period.view(p.merchant_id)
+
+
+@r.post("/period/lock", **doc(SETTINGS, "Khóa kỳ đối soát", {
+    409: "Kỳ đã khóa (`period_locked`), còn mức phí chờ xác nhận (`fee_waiting`), còn đơn cần đối soát lại (`rerun_needed`)"}, idempotency=True))
+async def lock_period(body: LockIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Số liệu đến hết ngày khóa không đổi được nữa. Tiền về sau ngày khóa cho đơn cũ vẫn được ghi nhận.
+    `dry_run: true` trả số chốt của kỳ, không khóa."""
+    p = gate().check(request, authorization, "operate", x_merchant=xm)
+    if body.dry_run:
+        return JSONResponse(C().period.lock(p.merchant_id, p.actor, body.until.isoformat(), dry_run=True))
+    return await idempotent(request, C().conn, p.user_id, lambda: (200, C().period.lock(p.merchant_id, p.actor, body.until.isoformat())))
+
+
+@r.post("/period/unlock", **doc(SETTINGS, "Mở khóa kỳ", {409: "Chưa có kỳ nào bị khóa (`wrong_state`)"}, idempotency=True))
+async def unlock_period(body: ReasonIn, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Chỉ chủ shop mở được và phải ghi lý do."""
+    p = gate().check(request, authorization, "edit_settings", x_merchant=xm)
+    return await idempotent(request, C().conn, p.user_id, lambda: (200, C().period.unlock(p.merchant_id, p.actor, redact(body.reason))))
 
 
 # ------------------------------------------------------------------ cài đặt của shop

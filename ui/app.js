@@ -26,7 +26,9 @@ const WHO = {
 const RCN = {"IN_TRANSIT":["Tiền đang về, còn trong hạn","in_transit",""],"FEE_NOT_ACCRUED":["Sổ chưa ghi phí cổng thanh toán","accounting","merchant_finance"],"FEE_OVERCHARGE":["Đối tác thu phí cao hơn hợp đồng","at_risk","payment_ops"],"STALE_FEE_SCHEDULE":["Sổ đang dùng biểu phí cũ","accounting","merchant_finance"],"SETTLEMENT_LATE":["Quá hạn nhưng chưa thấy tiền về ngân hàng","at_risk","payment_ops"],"REFUND_NOT_SYNCED":["Đã hoàn tiền cho khách nhưng sổ chưa ghi","accounting","merchant_finance"],"COD_NOT_REMITTED":["Hãng vận chuyển đã thu tiền nhưng chưa trả shop","at_risk","carrier_ops"],"TRANSFER_UNMATCHED":["Tiền đã vào tài khoản nhưng chưa biết của đơn nào","unapplied","bank_recon"],"DUPLICATE_CAPTURE":["Khách bị trừ tiền 2 lần cho 1 đơn","excess","payment_ops"],"PARTIAL_PAYMENT":["Khách mới trả một phần","at_risk","merchant_finance"],"PLATFORM_SUBSIDY_MISSING":["Sổ chưa ghi tiền sàn trợ giá","accounting","merchant_finance"],"COMMISSION_NOT_ACCRUED":["Sổ chưa ghi hoa hồng sàn","accounting","merchant_finance"],"PROVIDER_HOLD":["Đối tác đang giữ tiền, chưa trả","at_risk","payment_ops"],"SHIPPING_OMITTED":["Đối tác trả thiếu tiền ship khách đã trả","at_risk","payment_ops"],"CHARGEBACK":["Khách tranh chấp giao dịch thẻ, ngân hàng đã trừ tiền","realized","payment_ops"],"CANCEL_NOT_REFUNDED":["Đơn đã hủy nhưng chưa hoàn tiền cho khách","excess","merchant_finance"],"ORDER_MAPPING_ERROR":["Tiền bị ghi vào nhầm đơn","allocation","payment_ops"],"FALSE_PAYMENT_SUCCESS":["Máy POS báo đã thu nhưng tiền không về","at_risk","payment_ops"],"CASH_DRAWER_SHORT":["Tiền mặt cuối ca bị thiếu","realized","store_ops"],"WITHHOLDING_NOT_ACCRUED":["Sổ chưa ghi khoản sàn khấu trừ","accounting","merchant_finance"],"PAYOUT_NETTING":["Sàn phạt giao trễ dù đơn giao đúng hạn","at_risk","marketplace_ops"]};
 const LOSS = {in_transit: "Chưa mất tiền, chỉ cần chờ", accounting: "Không mất tiền, chỉ cần sửa sổ", at_risk: "Cần đối tác xác nhận và chuyển phần chưa trả", unapplied: "Tiền đã về, chỉ cần gắn đúng đơn", excess: "Shop đang giữ tiền của khách", realized: "Tiền đã bị trừ", allocation: "Tổng tiền đúng nhưng ghi sai đơn"};
 const OWNR = {merchant_finance: "kế toán", payment_ops: "kế toán, làm việc với cổng thanh toán", carrier_ops: "kế toán, làm việc với hãng vận chuyển", bank_recon: "kế toán, đối chiếu sao kê ngân hàng", store_ops: "quản lý cửa hàng", marketplace_ops: "kế toán, làm việc với sàn"};
-const rcLine = o => { const n = o.rc && RCN[o.rc]; return n ? `<p class="rcl small"><b>${o.wallet ? "Tiền đang ở ví, chưa rút về ngân hàng" : n[0]}</b> <code title="Mã theo danh mục nguyên nhân của đề">${o.rc}</code><br>${o.wallet ? "Không mất tiền, chỉ cần rút về ngân hàng" : o.state === "issue" && lateOnly(o) ? "Chưa thấy tiền về ngân hàng, chưa kết luận mất tiền" : LOSS[n[1]]}${n[2] ? `. Người xử lý: ${OWNR[n[2]]}.` : "."}</p>` : ""; };
+/* an online order has no POS terminal: same cause, different name */
+const rcName = (o, c) => c === "FALSE_PAYMENT_SUCCESS" && o.ch !== "POS" ? "Đơn báo đã thanh toán nhưng tiền không về" : (RCN[c] || [c])[0];
+const rcLine = o => { const n = o.rc && RCN[o.rc]; return n ? `<p class="rcl small"><b>${o.wallet ? "Tiền đang ở ví, chưa rút về ngân hàng" : rcName(o, o.rc)}</b> <code title="Mã theo danh mục nguyên nhân của đề">${o.rc}</code><br>${o.wallet ? "Không mất tiền, chỉ cần rút về ngân hàng" : o.state === "issue" && lateOnly(o) ? "Chưa thấy tiền về ngân hàng, chưa kết luận mất tiền" : LOSS[n[1]]}${n[2] ? `. Người xử lý: ${OWNR[n[2]]}.` : "."}</p>` : ""; };
 const CH = {WEB: "Website", POS: "Tại quầy", SHOPEE: "Shopee", TIKTOK: "TikTok Shop"};
 const SRC = {oms: ["Phần mềm bán hàng", "Đơn hàng, vận đơn, hoàn hủy", "KiotViet, Sapo, POS365"], bank: ["Tài khoản ngân hàng", "Sao kê tiền vào, tiền ra", ""], books: ["Sổ kế toán", "Doanh thu, phí, công nợ", "MISA, Fast, file Excel"],
   gateway: ["Cổng thanh toán, ví điện tử", "Giao dịch, phí", "VNPAY, MoMo, ZaloPay, VietQR"], carrier: ["Hãng giao hàng", "Tiền thu hộ (COD), phí giao hàng", "J&T, GHN, GHTK"], market: ["Sàn thương mại điện tử", "Đơn hàng, hoa hồng, thanh toán", "Shopee, TikTok Shop"]};
@@ -343,15 +345,23 @@ function sourceNote() {
     ${kv([["Đã về ngân hàng", "Sao kê ngân hàng, bảng kê đối tác"], ["Chưa nhận đủ", "Đơn hàng trừ phí hợp đồng, so với tiền đã về ngân hàng"], ["Đang về", "Đơn hàng, hạn trả trong hợp đồng"], ["Hoàn tiền khách", "Giao dịch thu trùng, đơn hủy chưa hoàn"]])}
     <p class="sub small">Đang dùng: ${on.map(k => SRC[k][0]).join("; ")}. Ứng dụng này và app ngân hàng không đọc được số dư ví MoMo, ZaloPay hay ví sàn, cần mở ví để xem. Mở từng đơn để xem mã chứng từ gốc. <a class="link" href="#/ket-noi">Xem nguồn dữ liệu</a></p></details>`;
 }
-/* money still owed per partner and how late it is. Orders without a day count (chargeback, held money, customer debt) stay in the total but not in the average. */
+/* ageing report: money still owed per partner, split by days past the due date. Orders without a due date (chargeback, held money, customer debt) have their own column. */
+const AGES = [["1–30 ngày", o => o.age > 0 && o.age <= 30], ["31–60 ngày", o => o.age > 30 && o.age <= 60], ["Trên 60 ngày", o => o.age > 60], ["Chưa có hạn", o => !(o.age > 0)]];
+const owedRows = () => whole().filter(o => missingMoney(o) && !atCounter(o)), owerOf = o => o.cust ? "Khách chưa trả đủ" : o.p || "Chưa rõ đối tác";
 function debtors() {
-  const who = new Map(), day = n => n ? `${n} ngày` : '<span class="sub">Chưa tính</span>';
-  for (const o of whole().filter(o => missingMoney(o) && !atCounter(o))) { const k = o.cust ? "Khách chưa trả đủ" : o.p || "Chưa rõ đối tác"; who.set(k, [...(who.get(k) || []), o]); }
+  const who = new Map(), all = owedRows(), amt = n => n ? f(n) : '<span class="sub">0</span>';
+  for (const o of all) who.set(owerOf(o), [...(who.get(owerOf(o)) || []), o]);
   if (!who.size) return "";
+  const ages = AGES.filter(([, fn], i) => i < 3 || all.some(fn)), split = r => ages.map(([, fn], i) => `<td class="num${i === 2 && r.some(fn) ? " neg" : ""}">${amt(sumOf(r.filter(fn), openAmt))}</td>`).join("");
   const kinds = r => [...new Set(r.map(o => seeWallet(o) ? "Quá hạn, xem ví trước" : lateOnly(o) ? gapName(o).replace(" chưa về", "") : o.rc ? "Có chênh lệch" : "Cần xác minh"))].join("; ");
-  const rows = [...who].map(([k, r]) => { const late = r.filter(o => o.age > 0); return {k, r, late, p: r[0].cust ? "" : r[0].p, n: sumOf(r, openAmt), avg: late.length ? Math.round(sumOf(late, o => o.age) / late.length) : 0, max: Math.max(0, ...late.map(o => o.age))}; }).sort((a, b) => b.n - a.n);
-  return `<section class="card"><header><div><h2>Tiền chưa nhận đủ, theo đối tác</h2><p class="sub small">Đơn vị: VND</p></div><button class="link" data-tab="short">Xem từng đơn →</button></header><div class="wrap"><table class="cht debt"><thead><tr><th>Đối tác</th><th class="num">Đơn</th><th class="num">Chưa nhận</th><th class="num">Trễ trung bình</th><th class="num">Trễ lâu nhất</th></tr></thead><tbody>${rows.map(x => `<tr ${x.p ? `data-debtor="${esc(x.p)}"` : ""}><td>${x.p ? `<a href="#/don-hang" data-debtor="${esc(x.p)}">${esc(x.k)}</a>` : esc(x.k)}${x.p ? `<div class="sub small">${kinds(x.r)}</div>` : ""}</td><td class="num">${x.r.length}</td><td class="num neg">${f(x.n)}</td><td class="num">${day(x.avg)}</td><td class="num">${day(x.max)}</td></tr>`).join("")}</tbody></table></div>
-    <p class="sub small">"Quá hạn" là chưa thấy tiền ở ngân hàng, chưa kết luận mất tiền. Số ngày trễ tính từ hạn trả trong hợp đồng.${rows.some(x => x.late.length < x.r.length) ? " Đơn tranh chấp thẻ, bị giữ tiền hoặc khách trả thiếu chưa tính được ngày trễ." : ""}</p></section>`;
+  const rows = [...who].map(([k, r]) => ({k, r, p: r[0].cust ? "" : r[0].p, n: sumOf(r, openAmt)})).sort((a, b) => b.n - a.n);
+  return `<section class="card agec"><header><div><h2>Tuổi nợ theo đối tác</h2><p class="sub small">Đến hết ${D.cutoff} · Đơn vị: VND</p></div><div class="lh"><button class="link" data-do="agecsv">Xuất CSV</button><button class="link" data-tab="short">Xem từng đơn →</button></div></header><div class="wrap"><table class="cht debt"><thead><tr><th>Đối tác</th><th class="num">Đơn</th><th class="num">Chưa nhận</th>${ages.map(([t]) => `<th class="num">${t}</th>`).join("")}</tr></thead><tbody>${rows.map(x => `<tr ${x.p ? `data-debtor="${esc(x.p)}"` : ""}><td>${x.p ? `<a href="#/don-hang" data-debtor="${esc(x.p)}">${esc(x.k)}</a>` : esc(x.k)}${x.p ? `<div class="sub small">${kinds(x.r)}</div>` : ""}</td><td class="num">${x.r.length}</td><td class="num"><b>${f(x.n)}</b></td>${split(x.r)}</tr>`).join("")}</tbody>
+    <tfoot><tr><td>Tổng</td><td class="num">${all.length}</td><td class="num">${f(sumOf(all, openAmt))}</td>${split(all)}</tr></tfoot></table></div>
+    <p class="sub small">Số ngày tính từ hạn trả trong hợp đồng. Quá hạn là chưa thấy tiền ở ngân hàng, chưa kết luận mất tiền.</p></section>`;
+}
+function saveCsv(name, rows) {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n") + "\n"], {type: "text/csv"}));
+  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function home() {
   const all = whole(), L = live(), wait = all.filter(o => o.state === "wait" && !noData(o));
@@ -583,20 +593,19 @@ function ordersView() {
 
 /* ---------- one order ---------- */
 const layer = (h, tag, cls, body) => `<section class="lay ${cls}"><header><h2>${h}</h2><span class="ltag">${cls === "ai" ? ic("spark", 13, 2) : ""}${tag}</span></header>${body}</section>`;
-/* Investigator: only where records disagree, and only when asked. It suggests; it changes no number and no status. */
+/* Only where records disagree, and only when asked: Investigator studies the records, Advisor writes this note. It changes no number and no status. */
 const AIX = new Map();
 function aiLayer(o) {
   if (!window.LIVE?.investigate || !window.API_BRIDGE?.findings[o.id]?.needs_ai) return "";
-  const x = AIX.get(o.id), name = c => (RCN[c] || [c])[0], li = (t, L) => L?.length ? `<p><b>${t}</b></p><ul>${L.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : "";
-  const go = t => `<div class="acts"><button class="btn sm" data-do="investigate" data-k="${o.id}">${ic("spark", 16, 2)}${t}</button></div>`;
-  if (S.aiDown) return layer("Phân tích thêm", "AI viết", "ai", '<p class="sub"><span class="chip">AI tạm ngừng</span> Các phần trên không dùng AI nên vẫn đầy đủ.</p>');
-  if (x?.wait) return layer("Phân tích thêm", "AI viết", "ai", '<p class="sub adraft" role="status"><span class="spin g"></span>AI đang so các chứng từ, tối đa khoảng 1 phút.</p>');
-  if (!x?.out) return layer("Phân tích thêm", "AI viết", "ai", `<p class="sub">${x?.err ? "AI chưa phân tích được. Bạn có thể thử lại." : "Chứng từ của đơn này chưa thống nhất. AI có thể so các khả năng và chỉ ra chứng từ cần xem tiếp."}</p>${go(x?.err ? "Thử lại" : "Nhờ AI phân tích")}`);
-  const r = x.out, sure = {high: "cao", medium: "vừa", low: "thấp"}[r.confidence] || r.confidence;
-  return layer("Phân tích thêm", "AI viết", "ai", `<p>${esc(money_(r.summary))}</p>${kv([["Khả năng AI nghiêng về", name(r.root_cause_code)], ["Độ chắc chắn", sure]])}
-    ${r.next_record_to_check ? `<p><b>Nên xem tiếp:</b> ${esc(money_(r.next_record_to_check))}</p>` : ""}
-    <details ${folded(o.id + ":ai", false)}><summary>Lý lẽ của AI</summary>${r.hypotheses.map(h => `<div class="hyp"><b>${esc(name(h.code))}</b>${li("Ủng hộ", h.supporting?.map(money_))}${li("Chưa chắc", h.against?.map(money_))}</div>`).join("")}</details>
-    <p class="sub small">AI chỉ gợi ý, không đổi số liệu hay trạng thái. Kiểm tra chứng từ trước khi quyết định.</p>`);
+  if (!S.aiDown) LIVE.savedNote(o.id);
+  const x = AIX.get(o.id), box = b => layer("AI xem giúp", "AI gợi ý", "ai", b);
+  if (S.aiDown) return box('<p class="sub"><span class="chip">AI tạm ngừng</span> Các phần trên không dùng AI nên vẫn đầy đủ.</p>');
+  if (x?.load) return box('<p class="sub">Đang mở…</p>');
+  if (x?.wait) return box('<p class="sub adraft" role="status"><span class="spin g"></span>AI đang xem chứng từ, có thể mất hơn 1 phút. Bạn vẫn làm việc khác được.</p>');
+  if (!x?.out) return box(`<p class="sub">${x?.err ? "AI chưa xem được đơn này." : "Chứng từ của đơn này chưa khớp nhau."}</p><div class="acts"><button class="btn sm" data-do="investigate" data-k="${o.id}">${ic("spark", 16, 2)}${x?.err ? "Thử lại" : "Nhờ AI xem"}</button></div>`);
+  /* two things only: what happened, what to check next. The cause is named only when AI disagrees with the rules above. */
+  const r = x.out, other = r.cause !== o.rc && RCN[r.cause] && rcName(o, r.cause);
+  return box(`<p>${esc(money_(r.summary))}</p>${other ? `<p><b>AI nghĩ khác:</b> ${esc(other)}</p>` : ""}<p><b>Cần kiểm tra:</b> ${esc(money_(r.next_step))}</p>`);
 }
 const money_ = t => String(t || "").replace(/(\d{1,3}(?:\.\d{3})+)\s*₫/g, (_, n) => n.replace(/\./g, ",") + " VND");
 /* records the numbers come from, then files people add. Demo: added files stay in this browser tab only. */
@@ -610,6 +619,7 @@ function samples(o) {
   const add = (name, kind, size, rows) => out.push({name: `${name}-${o.id}.pdf`, kind, size, by, mock: rows.filter(r => r[1])});
   add("hoa-don", "Hóa đơn", 118000, [...base, ["Kênh bán", CH[o.ch]], ["Giá trị đơn", gmv ? vnd(gmv) : ""]]);
   if (o.src === "carrier") add("van-don", "Vận đơn, biên bản giao hàng", 236000, [...base, ["Hãng giao hàng", o.p], ["Mã vận đơn", refOf(o, "SHP")], ["Tiền thu hộ", o.calc[0] ? vnd(o.calc[0][1]) : ""]]);
+  else if (o.rc === "FALSE_PAYMENT_SUCCESS" && o.ch !== "POS") add("giao-dich", "Biên nhận giao dịch", 87000, [...base, ["Đối tác", o.p], ["Trạng thái ghi trên đơn", "Đã thanh toán"], ["Số tiền", o.exp > 0 ? vnd(o.exp) : ""]]);
   else if (o.rc === "FALSE_PAYMENT_SUCCESS") add("bien-lai-pos", "Biên lai máy POS", 92000, [...base, ["Cổng thanh toán", o.p], ["Trạng thái máy POS báo", "Thành công"], ["Số tiền", o.exp > 0 ? vnd(o.exp) : ""]]);
   else if (o.p && !cashOrder(o)) add("giao-dich", "Biên nhận giao dịch", 87000, [...base, ["Đối tác", o.p], ["Mã giao dịch", refOf(o, "TXN")], ["Hợp đồng", o.ct]]);
   return out;
@@ -1334,6 +1344,12 @@ const CMD = {
     sheet.showModal(); $("textarea", sheet).focus();
   },
   unlink(el) { const k = el.dataset.s; S.on[k] = false; if (S.how) delete S.how[k]; render(true); }, next() { S.step++; render(); }, prev() { if (!S.step) return showProfile(); S.step--; render(); },
+  agecsv() {
+    const due = o => o.due || ((o.dates || []).find(d => d[0] === "Hạn thanh toán") || [])[1] || "";
+    saveCsv(`tuoi-no-${S.shop}-${isoOf(D.cutoff)}.csv`, [["Đối tác", "Mã đơn", "Ngày đặt", "Hạn trả", "Số ngày quá hạn", "Nhóm tuổi nợ", "Chưa nhận (VND)"],
+      ...owedRows().sort((a, b) => owerOf(a).localeCompare(owerOf(b), "vi") || (b.age || 0) - (a.age || 0)).map(o => [owerOf(o), o.id, o.date, due(o), o.age > 0 ? o.age : "", AGES.find(([, fn]) => fn(o))[0], openAmt(o)])]);
+    toast("Đã tải báo cáo tuổi nợ.");
+  },
   clearOrders() { S.q = S.ch = S.p = ""; S.tab = "all"; render(true); },
   skip() { S.ready = true; open_("#/hom-nay"); },
   first() {

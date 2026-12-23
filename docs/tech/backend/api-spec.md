@@ -186,6 +186,8 @@ COMPLETED_EXTERNALLY, PARTLY_RECOVERED ─write_off─► hành động WRITE_OF
 | Method, path | Quyền | Input | Output |
 |---|---|---|---|
 | `POST /ai/{agent}/run`, `agent` là `investigator` hoặc `advisor` | `run_ai` | `{order_id, action_id?, simulate?}` | Lượt chạy `{run_id, agent, kind, prompt_version, provider, model, fields_sent[], attempts[{validation}], output (null nếu trượt), status: VALID / NEEDS_REVIEW / BLOCKED}`. Không tạo hành động. |
+| `POST /findings/{id}/analysis` | `run_ai` | – | Chỉ đơn `needs_ai`, đơn khác trả 409 `no_analysis_needed`. Investigator rồi Advisor: `{order_id, status: VALID / UNAVAILABLE, note: {summary, next_step, evidence_refs[]} hoặc null, suggested_cause, investigation_run_id, advisor_run_id}`. Không tạo hành động. Đã có lời nhắn cho đúng số liệu này thì trả lại luôn, không gọi AI. |
+| `GET /findings/{id}/analysis` | `view_orders` | – | Lời nhắn đã lưu, dạng như trên, không gọi AI. Chưa có, hoặc số liệu, prompt, model đã đổi: `{order_id, status: NONE, note: null}` |
 | `GET /questions` | `view_orders` | – | `{usage: {limit, used, remaining, resets_at}, reads[{key, label, includes}]}`: lượt hỏi còn lại và nhóm dữ liệu chatbot được đọc |
 | `POST /findings/{id}/questions` | `run_ai` | `{question (2–500 ký tự), conversation_id?}` | Hỏi về một đơn: `{turn_id, conversation_id, status, answer, order_ids[], looked_up[], tasks[], model, duration_ms, usage}`. `tasks[]`: việc chưa lập có `action_type` (nút Gửi đi duyệt), việc đã lập có `step` (nút Mở việc) |
 | `POST /questions` | `run_ai` | như trên | Hỏi về cả shop, output như trên |
@@ -352,6 +354,12 @@ Lỗi: `422 file_unreadable`, `422 mapping_invalid`, `422 mapping_incomplete`, `
 | `POST /runs` | `operate` | `{date_from, date_to, scope: CHANGED / ALL, dry_run}` | `dry_run: true`: `200` số đơn sẽ chạy và bỏ qua, không ghi. `false`: `201` kết quả, cần `Idempotency-Key` |
 | `GET /runs` | `view_settings` | `limit`, `cursor` | Các lần chạy, mới nhất trước |
 | `GET /runs/{id}` | `view_settings` | – | Đơn có thay đổi: trạng thái, số tiền trước và sau, mức phí đã dùng |
+| `GET /credits` | `view_settings` | – | Tiền về chưa rõ đơn (`unknown`) kèm các đơn đang thiếu đúng số tiền đó, và khoản người dùng đã gắn (`linked`). Chỉ gợi ý, không tự gắn |
+| `POST /credits/{line_id}/link` | `operate` | `{order_id}` | Gắn khoản tiền vào đơn rồi đối soát lại. `409`: `already_linked`, `amount_mismatch`, `period_locked`. Cần `Idempotency-Key` |
+| `POST /credits/{line_id}/unlink` | `operate` | – | Gỡ khoản gắn nhầm. `409`: `link_in_use` khi đơn đã có việc xử lý, `wrong_state`, `period_locked`. Cần `Idempotency-Key` |
+| `GET /period` | `view_settings` | – | Ngày khóa, người khóa, số liệu khi khóa |
+| `POST /period/lock` | `operate` | `{until, dry_run}` | `dry_run: true`: chỉ xem số liệu. `409`: `period_locked`, `fee_waiting`, `rerun_needed`. Khóa rồi thì nhập chứng từ, đổi biểu phí, đối soát lại trong kỳ đều bị từ chối |
+| `POST /period/unlock` | `edit_settings` | `{reason}` | Chỉ chủ shop, ghi lý do vào nhật ký. `409`: `wrong_state` |
 
 `CHANGED` chỉ lấy đơn mới, đơn chưa khớp và đơn có thay đổi phí. **Mỗi lần chạy tối đa 100 ngày.** Một shop chạy chưa tới một giây nên API trả kết quả ngay, không chạy nền.
 
