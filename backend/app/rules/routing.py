@@ -57,6 +57,7 @@ CLAIM_LABELS = {
 
 WALLET_METHODS = ("EWALLET", "ESCROW")  # trả tiền vào ví hoặc số dư của shop, shop tự rút về ngân hàng
 POS_CHECK_LABEL = "Kiểm tra máy POS, thu lại khách hoặc ghi nhận thất thoát"  # PROVIDER_REQUEST chưa rõ đối tác
+ONLINE_CHECK_LABEL = "Kiểm tra giao dịch thanh toán, thu lại khách hoặc ghi nhận thất thoát"  # như trên, đơn online không có máy POS
 
 
 def action_label(action_type: str, code: str | None, method: str | None = None) -> str:
@@ -134,7 +135,7 @@ def recommended_actions(f: dict, limit: int = config.TWO_APPROVER_THRESHOLD_VND)
     elif code is None:
         out.append(("LINK_CORRECTION", 0, "merchant_finance", None))
 
-    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=POS_CHECK_LABEL if atype == "PROVIDER_REQUEST" and not recipient else action_label(atype, code, f.get("method")),
+    return [dict(action_id=f"ACT-{oid}-{i}", action_type=atype, label=(POS_CHECK_LABEL if f.get("channel", "POS") == "POS" else ONLINE_CHECK_LABEL) if atype == "PROVIDER_REQUEST" and not recipient else action_label(atype, code, f.get("method")),
                  amount_vnd=int(amount or 0), owner=owner, recipient=recipient,
                  required_approvals=required_approvals(atype, int(amount or 0), limit), priority=f["priority"])
             for i, (atype, amount, owner, recipient) in enumerate(out, 1)]

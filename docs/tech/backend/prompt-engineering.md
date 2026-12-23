@@ -2,7 +2,7 @@
 
 Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recommend, Analyze), cấu hình, orchestration và tools: [AI Agent Setup V1](../ai-agent-setup.md). Tài liệu này đi sâu vào ba chỗ dùng AI: Investigator (trong Evaluate), Advisor (trong Recommend) và chatbot "Trợ lý AI" (hỏi đáp, mục 3.3).
 
-Cập nhật 23/12/2026: `investigator-v4`, `advisor-v8`, `advisor-note-v1`, `chat-v8`.
+Cập nhật 23/12/2026: `investigator-v4`, `advisor-v8`, `advisor-note-v2`, `chat-v8`.
 
 > Deliverable 8. Tài liệu này **phải khớp code** và sẽ bị đối chiếu với agent ở Hackathon.
 > Nguồn sự thật: `backend/app/agents/specs.py`, `backend/app/agents/prompts/*.md`, `backend/app/agents/runner.py`,
@@ -30,7 +30,7 @@ Cập nhật 23/12/2026: `investigator-v4`, `advisor-v8`, `advisor-note-v1`, `ch
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high` cho Investigator, `ANTHROPIC_DRAFT_EFFORT` mặc định `low` cho Advisor, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Khi người dùng nhờ AI viết tin: tổng tối đa 30 giây cho Advisor (`AI_DRAFT_BUDGET_S`) và 45 giây cho Investigator (`AI_INVESTIGATE_BUDGET_S`), tính cả lần viết lại, SDK không tự gọi lại; giới hạn này chỉ có ở adapter `anthropic`. Không đặt top_p, stop. Investigator và Advisor không có tool; chatbot dùng tool chỉ đọc, `max_tokens` 8000, effort `CHAT_EFFORT` mặc định `low` |
-| Prompt version | `investigator-v4`, `advisor-v8`, `advisor-note-v1` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
+| Prompt version | `investigator-v4`, `advisor-v8`, `advisor-note-v2` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -114,7 +114,7 @@ Chỉ trả về một đối tượng JSON đúng schema AdvisorOutput:
 ```
 <!-- /PROMPT:advisor -->
 
-### 3.2b Advisor, lời nhắn trên trang đơn – `backend/app/agents/prompts/advisor_note.md` (`advisor-note-v1`)
+### 3.2b Advisor, lời nhắn trên trang đơn – `backend/app/agents/prompts/advisor_note.md` (`advisor-note-v2`)
 
 Nút "Nhờ AI xem" (`POST /findings/{id}/analysis`) chạy Investigator rồi prompt này. Chủ shop chỉ thấy lời của Advisor. Prompt tách khỏi `advisor.md` để bản nháp và tin gửi đối tác không bị ảnh hưởng.
 
@@ -128,7 +128,9 @@ Cách viết:
 - summary: tối đa 2 câu ngắn, dưới 40 từ. Câu 1 nói chuyện gì xảy ra với tiền. Câu 2 nói điều gì chưa chắc. Không kể các khả năng đã xét, không nhắc độ tin cậy.
 - next_step: đúng một việc cần kiểm tra trước, dưới 20 từ, bắt đầu bằng động từ, nói rõ xem gì hoặc hỏi ai. Việc này phải giúp làm rõ điều chưa chắc ở summary và phù hợp với ACTION (việc hệ thống đã đề xuất). Không đề xuất việc khác với ACTION.
 - Trong hai trường này chỉ dùng mã đơn ORD và mã giao dịch TXN khi cần để tra. Không ghi mã bản ghi khác, mã nguyên nhân, tên trường, chữ trạng thái tiếng Anh (SUCCESS, FAILED) hay từ chuyên môn (settlement, callback, ghi Nợ, ghi Có). Hệ thống tự kiểm và chặn nếu có hoặc nếu quá dài.
-- Ví dụ summary: "Máy bán hàng báo đã thu tiền nhưng cổng thanh toán ghi giao dịch không thành công. Chưa rõ khách đã bị trừ tiền hay chưa." Ví dụ next_step: "Hỏi cổng thanh toán xem giao dịch này có trừ tiền khách không."
+- Gọi đúng nơi bán theo RULE_OUTPUT.channel. POS là đơn tại quầy: được nói máy POS, biên lai tại quầy. Kênh khác (WEB, sàn, mạng xã hội) là đơn online: không có máy POS, nên nói "đơn báo đã thanh toán", và việc cần kiểm tra là hỏi cổng thanh toán hoặc xem biên nhận của khách. Với đơn online, bỏ qua chữ "POS" hay "log máy" nếu ROOT_CAUSE_CODES có nhắc.
+- Ví dụ đơn online. summary: "Đơn báo đã thanh toán nhưng cổng thanh toán ghi giao dịch không thành công. Chưa rõ khách đã bị trừ tiền hay chưa." next_step: "Hỏi cổng thanh toán xem giao dịch này có trừ tiền khách không."
+- Ví dụ đơn tại quầy. summary: "Máy POS báo đã thu tiền nhưng cổng thanh toán không có giao dịch thành công. Chưa rõ khách đã bị trừ tiền hay chưa." next_step: "Xem nhật ký máy POS và biên lai của khách."
 
 Quy tắc bắt buộc:
 - Đầu vào gồm các khối: RULE_OUTPUT (kết luận của rule engine), ACTION (việc hệ thống đề xuất, có thể không có), INVESTIGATION (gợi ý của Investigator, người chưa xác nhận: root_cause_code là nguyên nhân nó nghiêng về; hypotheses là các khả năng, mỗi khả năng có mã bản ghi ủng hộ và phản bác), sales_orders, payments, settlement_lines, bank_statement (bản ghi nguồn để tra các mã đó), MERCHANT (merchant của phiên), ROOT_CAUSE_CODES (danh mục nguyên nhân: code là mã, meaning là định nghĩa, action là cách xử lý chuẩn). Lần thử lại có thêm VALIDATION_FEEDBACK: tên các kiểm tra mà output trước bị trượt và chi tiết; sửa đúng các điểm đó.
@@ -349,7 +351,7 @@ Prompt chỉ là lớp nhắc. Mỗi loại thông tin đều có code chặn, n
 | 5 | `no_pii` | `find_pii` trên toàn bộ output (đã chuẩn hóa) không thấy số điện thoại, email hay giá trị gốc trong vault |
 | 6 | `no_executed_claims` | Không có câu khẳng định hệ thống/merchant **đã** thực hiện: "đã (được) hoàn…, refund, gửi, nộp, ghi sổ, ghi nhận bút toán, hạch toán, sửa sổ, điều chỉnh sổ, đảo bút toán/giao dịch, chuyển tiền/chuyển khoản (hoàn, trả khách), thực hiện, xử lý xong, duyệt, phê duyệt, đóng ca/hồ sơ, write-off, xóa nợ, void, hủy giao dịch". Bỏ qua khi cụm nằm trong mệnh đề điều kiện ("khi / nếu / sau khi / trước khi / chỉ khi … đã …") hoặc khi chủ ngữ là bên thứ ba / khách làm việc của họ ("khách đã chuyển khoản", "hãng đã gửi bảng kê"), hoặc khi hỏi về việc của đối tác ("nếu J&T đã chuyển tiền", "quý hãng đã nộp hay chưa"); dạng bị động "đã được hoàn" luôn bị chặn |
 | 7 | `no_internal_codes` | Chỉ với Advisor: `text` và `assumptions` không có mã nội bộ (mục 7.3) |
-| 7b | `plain_for_reader` | Chỉ với `advisor_note`: `summary` (tối đa 300 ký tự) và `next_step` (tối đa 160 ký tự) không có mã nội bộ, tên trường, chữ trạng thái tiếng Anh hay từ chuyên môn |
+| 7b | `plain_for_reader` | Chỉ với `advisor_note`: `summary` (tối đa 300 ký tự) và `next_step` (tối đa 160 ký tự) không có mã nội bộ, tên trường, chữ trạng thái tiếng Anh hay từ chuyên môn; đơn online không nhắc máy POS |
 | 8 | `meaning_matches_rules` | Chỉ với Advisor: số tiền và lời khuyên dùng đúng việc (`validator/meaning.py`): đòi đúng số còn thiếu, hoàn đúng số cần hoàn, không giục đòi khi chưa tới hạn |
 
 Spec 11.4 gom PII và câu khẳng định vào một mục; code tách thành 2 check (5 và 6) và tách ngày khỏi số tiền, nên một lượt của Advisor có 9 dòng check, của Investigator có 7.

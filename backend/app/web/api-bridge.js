@@ -64,6 +64,8 @@
   };
   const PNAME = { JNT: "J&T", CASH: "Tiền mặt", BANK_TRANSFER: "Chuyển khoản", TIKTOK: "TikTok Shop", SHOPEE: "Shopee",
                   VIETQR: "VietQR", ONEPAY: "OnePay", MOMO: "MoMo", ZALOPAY: "ZaloPay", VNPAY: "VNPAY", GHN: "GHN", GHTK: "GHTK" };
+  /* Đơn online không có máy POS: cùng nguyên nhân, gọi khác. */
+  const RC_ONLINE = { FALSE_PAYMENT_SUCCESS: ["Đơn báo đã thanh toán nhưng không có tiền", "Đối chiếu giao dịch với cổng thanh toán; thu lại khách hoặc ghi nhận thất thoát."] };
   const SRC = m => ({ COD: "carrier", ESCROW: "market", CASH: "oms", TRANSFER: "bank" }[m] || "gateway");
   const KIND = { REFUND: "refund", LEDGER_FIX: "book", LINK_CORRECTION: "link", CASH_SHORTAGE_REVIEW: "claim" };
   const STEP = { ORD: "Đơn hàng", PAY: "Thanh toán", TXN: "Giao dịch cổng", SHP: "Vận đơn", STL: "Tiền về từ đối tác", BNK: "Ngân hàng",
@@ -105,15 +107,15 @@
   bridge.toAct = toAct;
 
   function toOrder(f, shop) {
-    const p = PNAME[f.provider] || f.provider || "", state = STATE[f.status] || "issue", rc = f.root_cause_code;
+    const p = PNAME[f.provider] || f.provider || "", state = STATE[f.status] || "issue", rc = f.root_cause_code, RCX = f.channel === "POS" ? RC : { ...RC, ...RC_ONLINE };
     const net = f.entitled_net_vnd ?? f.contractual_net_vnd ?? null, due = dmy(f.expected_payout_date), age = f.days_overdue || 0;
     const o = { id: f.order_id, shop, ch: f.channel, p, src: SRC(f.method), date: dmy(f.order_time), net, got: f.received_vnd || 0,
       exp: f.open_exposure_vnd || 0, state, rc, pr: f.priority || "P3", ct: f.contract_id || "", age, due,
       grace: dmy(f.grace_end_date), review: dmy(f.recheck_date || f.grace_end_date), cust: rc === "PARTIAL_PAYMENT", wallet: !!f.extra?.in_wallet,
-      title: state === "ok" ? undefined : f.extra?.in_wallet ? "Tiền đang ở ví" : (RC[rc] || [rc])[0], chain: [], calc: [], dates: [], terms: "", acts: [] };
+      title: state === "ok" ? undefined : f.extra?.in_wallet ? "Tiền đang ở ví" : (RCX[rc] || [rc])[0], chain: [], calc: [], dates: [], terms: "", acts: [] };
     if (state === "ok") return o;
-    o.why = money((f.reasoning || []).join(" ")) || (RC[rc] || ["", ""])[0];
-    o.todo = f.extra?.in_wallet ? `Tiền đã ở ví ${p}. Rút về ngân hàng, không cần liên hệ đối tác.` : rc === "SETTLEMENT_LATE" && ["EWALLET", "ESCROW"].includes(f.method) ? `Mở ví ${p} kiểm tra. Có tiền thì rút về ngân hàng, chưa có thì liên hệ ${p}.` : (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
+    o.why = money((f.reasoning || []).join(" ")) || (RCX[rc] || ["", ""])[0];
+    o.todo = f.extra?.in_wallet ? `Tiền đã ở ví ${p}. Rút về ngân hàng, không cần liên hệ đối tác.` : rc === "SETTLEMENT_LATE" && ["EWALLET", "ESCROW"].includes(f.method) ? `Mở ví ${p} kiểm tra. Có tiền thì rút về ngân hàng, chưa có thì liên hệ ${p}.` : (RCX[rc] || ["", "Kiểm tra chứng từ."])[1];
     o.short = o.exp ? `${o.exp < 0 ? "Thừa" : ["COD_NOT_REMITTED", "SETTLEMENT_LATE", "PROVIDER_HOLD"].includes(rc) ? "Chưa về ngân hàng" : "Thiếu"} ${num(o.exp)} VND${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
     o.terms = money((f.date_reasoning || []).join(" "));
     const b = f.net_breakdown || {};

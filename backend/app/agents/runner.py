@@ -270,7 +270,8 @@ class AgentRunner:
                                  record_owner=lambda rid: db.owner_of_record(self.conn, rid),
                                  known_tokens=known_tokens(spec, pack),
                                  # hành động ứng viên chưa lưu: mã của nó vẫn là mã hợp lệ của merchant này
-                                 known_refs=known_refs(spec, pack) | ({action["action_id"]} if action else set()))
+                                 known_refs=known_refs(spec, pack) | ({action["action_id"]} if action else set()),
+                                 online=finding["channel"] != "POS")
         if agent != "investigator":  # Investigator bàn cả giả thuyết bị loại, nên không áp luật "nói đúng kết luận"
             status = finding.get("status") or ("WAIT" if finding["root_cause_code"] == "IN_TRANSIT" else "OPEN")
             vctx.orders = {finding["order_id"]: from_finding(

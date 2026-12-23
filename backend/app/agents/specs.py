@@ -120,7 +120,7 @@ AGENTS: dict[str, AgentSpec] = {
         },
     ),
     "advisor_note": AgentSpec(
-        name="advisor_note", prompt_file="advisor_note.md", prompt_version="advisor-note-v1",
+        name="advisor_note", prompt_file="advisor_note.md", prompt_version="advisor-note-v2",
         output_model=AdvisorNote, allow_untrusted_text=False, external_output=False,
         allowed_fields={
             "RULE_OUTPUT": RULE_FIELDS,

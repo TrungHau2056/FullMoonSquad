@@ -48,6 +48,7 @@ def test_no_known_partner_means_no_letter():
     a = recommended_actions(f)[0]
     assert a["recipient"] is None and "máy POS" in a["label"]
     assert recommended_actions(f | dict(provider="MOMO"))[0]["recipient"] == "MOMO"
+    assert "POS" not in recommended_actions(f | dict(channel="WEB"))[0]["label"]  # đơn online không có máy POS
 
 
 def test_carrier_claim_has_what_the_carrier_looks_up():
@@ -140,3 +141,11 @@ def test_saved_note_stays_inside_the_shop(client, login):
     client.post("/api/v1/findings/ORD-00219/analysis", headers=login("u-015-acct"))
     r = client.get("/api/v1/findings/ORD-00219/analysis", headers=login("u-018-acct"))
     assert r.status_code in (403, 404) and "summary" not in r.text
+
+
+def test_online_order_is_never_told_to_check_a_pos_terminal():
+    note = dict(summary="Máy bán hàng báo đã thu tiền nhưng tiền không về.", next_step="Xem nhật ký máy POS.")
+    assert len(reader_errors(note, online=True)) == 2 and reader_errors(note) == []
+    ok = dict(summary="Đơn báo đã thanh toán nhưng cổng ghi không thành công.", next_step="Hỏi cổng xem đơn ORD-00085 có trừ tiền khách không.")
+    assert reader_errors(ok, online=True) == []
+    assert "channel" in AGENTS["advisor_note"].allowed_fields["RULE_OUTPUT"]
