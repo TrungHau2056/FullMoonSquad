@@ -64,7 +64,12 @@ async function check(browser, width) {
   }));
   await fits();
   await go("hom-nay");
-  await click(".prog .pgf a");
+  assert.equal(await p.locator(".prog .pgf .btn").count(),1);
+  assert(await p.evaluate(()=>{ // partners add up to the missing money that should reach the bank
+    const rows=[...document.querySelectorAll(".debt tbody tr")], owed=whole().filter(o=>missingMoney(o)&&!atCounter(o)).reduce((t,o)=>t+openAmt(o),0);
+    return rows.reduce((t,r)=>t+int(r.cells[2].textContent),0)===owed;
+  }));
+  await click(".prog .pgs [data-wt=lam]");
   await p.waitForSelector(".work-board");
   await go("hom-nay");
   assert.equal(await p.locator(".aibar").count(),0);
@@ -99,7 +104,7 @@ async function check(browser, width) {
   assert.equal(await p.locator("#nav [data-k=dong-tien]").count(),0);
   await go("hom-nay");
   assert(await p.evaluate(()=>{ // the channel table adds up to the money tiles
-    const tile=i=>int(document.querySelectorAll(".money-tiles .tile b")[i].textContent), rows=[...document.querySelectorAll("table.cht tbody tr")];
+    const tile=i=>int(document.querySelectorAll(".money-tiles .tile b")[i].textContent), rows=[...document.querySelectorAll("table.cht:not(.debt) tbody tr")];
     const sum=i=>rows.reduce((t,r)=>t+int(r.cells[i].textContent),0);
     return rows.length===3 && sum(1)===tile(0) && sum(2)===int(document.querySelector(".money-tiles [data-tab=wait] b").textContent) && sum(3)===int(document.querySelector(".money-tiles [data-tab=short] b").textContent);
   }));

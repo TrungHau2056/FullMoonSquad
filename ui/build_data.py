@@ -124,7 +124,7 @@ def story(r, o, pay, partner, due, grace):
         return (f"{partner} chưa trả tiền COD", f"Giao ngày {when}, hạn trả {vn(due)}",
                 f"{partner} giao thành công ngày {when}, thu hộ {cod}. Sau phí phải trả shop {n(net)}, hạn {vn(due)}. Đến {today} chưa nhận được tiền.",
                 f"Yêu cầu {partner} trả {n(exp)}.",
-                [act("A1", "claim", f"Yêu cầu {partner} trả tiền COD", exp, partner, f"Vận đơn {ship}",
+                [act("A1", "claim", f"Đề nghị {partner} chuyển tiền COD", exp, partner, f"Vận đơn {ship}",
                      f"Kính gửi {partner},\n\nĐơn {i}, vận đơn {ship}, giao thành công ngày {when}, COD {cod} VND. Số tiền phải trả shop sau phí là {n(net)} VND, hạn {vn(due)}. Đến ngày {today} shop chưa nhận được khoản này.\n\nĐề nghị {partner} kiểm tra và thanh toán, hoặc phản hồi lý do và ngày dự kiến trả.")])
     if rc == "SETTLEMENT_LATE":
         return (f"{partner} thanh toán trễ", f"Khách trả {n(gross)}, hạn về {vn(due)}",
