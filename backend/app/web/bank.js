@@ -55,7 +55,7 @@
     const tile = (k, dot, h, b, s) => `<button class="tile ${dot}" data-bk="${k}"><span>${h}</span><b class="num">${b}</b><small class="sub">${s}</small></button>`;
     const max = Math.max(...Object.values(d.by_group).map(g => g.total_vnd), 1);
     return `<div class="hi"><div><h1>Tổng quan khách hàng</h1><p class="sub">${d.shared}/${d.merchants} shop đồng ý chia sẻ${d.sample ? ` (${d.sample} shop mẫu)` : ""} · Đến hết ${day(d.cutoff_date)}</p></div></div>
-      <section class="card"><div class="tiles money-tiles">
+      <section class="card"><div class="tiles money-tiles bkt">
         ${tile("all", "", "Doanh thu 30 ngày", vnd(R.last_vnd), `${trend({ change_pct: change })} so với 30 ngày trước`)}
         ${tile("stuck", "refund", "Đang vướng tiền", `${n.stuck} shop`, "Trễ hạn, bị giữ hoặc chưa khớp")}
         ${tile("down", "b", "Doanh thu giảm", `${n.down} shop`, `Giảm từ ${-d.rule.down_pct}% trở lên`)}
@@ -112,11 +112,11 @@
     const good = r.offers.filter(o => o.reasons.length || o.stage !== "NEW"), rest = r.offers.filter(o => !good.includes(o));
     return `${back}<div class="hi"><div><h1>${esc(r.trade_name)}</h1><p class="sub">${TYPE[r.business_type]} · Nhận tiền ở ${esc(r.bank_name)} · Đến hết ${day(r.cutoff_date)}</p></div><div class="bkc">${states(r)}</div></div>
       ${x ? `<section class="card ${r.status.includes("stuck") ? "bkm" : ""}"><p class="sub small">${r.status.includes("stuck") ? "Vấn đề chính" : "Vấn đề nhỏ, chưa cần gọi"}</p><h2>${why(r)}</h2><p><b>Mở lời:</b> ${x.opener}</p></section>` : `<section class="card"><h2>Chưa có vấn đề cần tư vấn</h2></section>`}
-      <section class="card"><div class="tiles money-tiles">
+      <section class="card"><div class="tiles money-tiles bkt">
         ${tile("", "Doanh thu 30 ngày", vnd(r.revenue.last_vnd), `${trend(r.revenue)} so với 30 ngày trước`)}
         ${tile("c", "Tiền đã về từ 01/09", vnd(r.inflow_vnd), `Về ${esc(r.bank_name)} · Đang về ${f(r.in_transit_vnd)} VND`)}
         ${tile("", "Đơn đã khớp", pc(r.matched, r.orders), `${r.matched}/${r.orders} đơn`)}
-        ${tile("b", "Quá hạn", r.overdue_orders ? `${about(r.overdue_vnd)} VND` : "0 VND", `${r.overdue_orders} đơn`)}</div></section>
+        ${tile("b", "Quá hạn", r.overdue_orders ? `${about(r.overdue_vnd)}\u00a0VND` : "0 VND", `${r.overdue_orders} đơn`)}</div></section>
       <section class="card"><h2>Dịch vụ nên tư vấn</h2>${good.map(o => offer(o, id, x)).join("") || '<p class="sub">Chưa có dịch vụ nào có lý do rõ.</p>'}
         ${rest.length ? `<details class="bkd"><summary>Chưa nên chào lúc này (${rest.length})</summary>${rest.map(o => offer(o, id)).join("")}</details>` : ""}
         <p class="sub small bkn">Phí và thời gian tiền về của VPBank chưa có nguồn chính thức, cần kiểm tra trước khi tư vấn.</p></section>
