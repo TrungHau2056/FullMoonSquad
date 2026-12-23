@@ -86,10 +86,10 @@
 
   function extra(o, x, i) { // đề xuất không có sẵn trong danh sách của UI
     const base = { oid: o.id, amt: x.amount_vnd, to: "Sổ kế toán", note: "", msg: "", type: x.action_type };
-    if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "áp dụng cho mọi việc liên quan đến sổ kế toán",
+    if (x.action_type === "RECEIPT_ENTRY") return { ...base, id: "R" + i, kind: "book", rcpt: true, why: "việc này sửa sổ của shop",
       name: `Nhờ kế toán ghi sổ tiền ${o.p} trả${i > 1 ? `, lần ${i}` : ""}`, note: `Báo Có ngân hàng, đơn ${o.id}`,
       entry: [["Nợ", "112", "Tiền gửi ngân hàng", o.id, x.amount_vnd], ["Có", "131", "Phải thu khách hàng", o.id, x.amount_vnd]] };
-    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "áp dụng cho mọi việc liên quan đến sổ kế toán" };
+    if (x.action_type === "WRITE_OFF") return { ...base, id: ["REJECTED", "CANCELLED"].includes(x.status) ? "W" + i : "L1", kind: "loss", name: "Ghi lỗ phần không thu được", why: "việc này sửa sổ của shop" };
     return { ...bridge.toAct(x, 0, o.p, o.shop), oid: o.id, id: "B" + i };
   }
 

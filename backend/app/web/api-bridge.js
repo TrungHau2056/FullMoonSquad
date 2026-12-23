@@ -98,7 +98,7 @@
   }
   function toAct(a, i, p, shop, f) {
     const type = a.action_type, two = a.required_approvals > 1, max = bridge.settings[shop]?.approval.single_approver_limit_vnd || 1e6, cap = max.toLocaleString("en-US");
-    return { id: "A" + (i + 1), type, two, why: !two ? `đến ${cap} VND, không sửa sổ kế toán` : a.amount_vnd > max ? `trên ${cap} VND` : "áp dụng cho mọi lần sửa sổ hoặc gắn lại đơn",
+    return { id: "A" + (i + 1), type, two, why: !two ? `đến ${cap} VND, không sửa sổ kế toán` : a.amount_vnd > max ? `trên ${cap} VND` : "việc này sửa sổ của shop",
       kind: kindOf(type), name: a.label.replace(/\bprovider\b|đối tác/g, p || "đối tác"), amt: a.amount_vnd,
       to: type === "REFUND" || type === "COLLECT_BALANCE" ? "Khách hàng" : type === "CASH_SHORTAGE_REVIEW" ? "Cửa hàng"
         : type === "LEDGER_FIX" ? "Sổ kế toán" : type === "LINK_CORRECTION" ? "Phần mềm bán hàng" : p,

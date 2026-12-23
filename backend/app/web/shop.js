@@ -12,7 +12,7 @@
   const TASK_ST = { TODO: "ok", WAITING: "track", DONE: "closed" }, TASK_LANE = { lam: "TODO", cho: "WAITING", xong: "DONE" };
   const STAFF = { accountant: ["Kế toán", "Lập yêu cầu, duyệt trong hạn mức"], approver2: ["Người duyệt thay", "Duyệt lần 2 khi shop không có kế toán"], viewer: ["Người xem", "Chỉ xem"] };
   const FROM = { CONTRACT: "Hợp đồng", PARTNER_NOTICE: "Thông báo của đối tác", MANUAL: "Nhập tay" };
-  const SHARE = "Xem xét hạn mức thấu chi, ứng tiền trước", MAX_MB = 3;
+  const SHARE = "VPBank tham khảo khi xem xét hạn mức thấu chi, ứng tiền trước. Đây không phải đơn vay", MAX_MB = 3;
   const stamp = iso => (iso ? `${iso.slice(11, 16)} ngày ${dmy(iso.slice(0, 10))}` : "");
   const data = () => L.store[S.shop] || {};
   const own = () => S.role === "own" || route()[0] === "bat-dau";
@@ -83,8 +83,8 @@
   const TERMS = `<details class="terms"><summary>Đọc điều khoản</summary>${FMSOnboarding.TERMS}</details>`;
   /* hai mục đích, hai lần đồng ý riêng: cho tư vấn dịch vụ không có nghĩa là cho dùng doanh thu để xét vốn */
   const PURPOSE = {
-    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, tiền về theo kênh, tỷ lệ khớp, tiền quá hạn, vấn đề đang gặp, ngân hàng nhận tiền (số tổng và số đơn, không có mã đơn)", why: "Cán bộ VPBank gợi ý dịch vụ phù hợp, gửi đề xuất qua thông báo trong ứng dụng", now: () => (S.adv || {})[S.shop] },
-    fin: { api: "FINANCING", name: "Xem xét vốn", see: "Tổng doanh thu đã xác minh", why: SHARE, now: () => S.fin[S.shop] },
+    adv: { api: "RM_VIEW", name: "Tư vấn dịch vụ thu tiền", see: "Doanh thu, số đơn, tiền đã về và đang về, tỷ lệ đơn khớp, tiền quá hạn, vấn đề đang gặp, tên ngân hàng nhận tiền", why: "Cán bộ VPBank liên hệ shop để gợi ý dịch vụ phù hợp, gửi đề xuất qua thông báo trong ứng dụng", now: () => (S.adv || {})[S.shop] },
+    fin: { api: "FINANCING", name: "Xem xét vốn", see: "Tổng tiền đã nhận của các đơn đã khớp. Chỉ xem được khi shop chọn cả Tư vấn dịch vụ thu tiền", why: SHARE, now: () => S.fin[S.shop] },
   };
   const shared = p => kv([["VPBank được xem", p.see], ["VPBank không được xem", "Mã đơn, người mua, hợp đồng phí"], ["Mục đích", p.why], ["Thời hạn", "12 tháng, rút lại được"]]);
   const STEPS = ["Hồ sơ", "Nguồn dữ liệu", "Đối soát lần đầu"];

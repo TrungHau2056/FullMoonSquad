@@ -99,7 +99,7 @@ const BOT = {name: "Hệ thống", title: "Tự động"};
 /* Second approval: above the limit (claims to the same partner are added up) or any change to the books */
 function rule(a) {
   if (a.two != null) return a;
-  if (a.kind === "book" || a.kind === "loss") return {two: true, why: "áp dụng cho mọi việc liên quan đến sổ kế toán"};
+  if (a.kind === "book" || a.kind === "loss") return {two: true, why: "việc này sửa sổ của shop"};
   const single = a.kind !== "claim" || ["Khách hàng", "Cửa hàng"].includes(a.to), shop = byId(a.oid).shop;
   const sum = single ? a.amt : Object.values(S.acts).filter(x => byId(x.oid).shop === shop && x.kind === "claim" && x.to === a.to && !["rej", "cancel"].includes(x.st)).reduce((t, x) => t + x.amt, 0);
   if (a.amt > limit()) return {two: true, why: `trên ${f(limit())} VND`};
@@ -872,7 +872,7 @@ function prop(a) {
     ...(a.ref ? [[fi("hash", atWallet(a) ? "Mã giao dịch" : a.kind === "claim" ? "Mã yêu cầu" : "Mã chứng từ"), esc(a.ref)], ...(a.sent !== a.amt ? [[fi("cash", "Số tiền đã gửi"), vnd(a.sent)]] : [])] : []), ...(a.ref && a.rem && live ? [[fi("bell", "Nhắc lại"), a.rem]] : [])];
   const signed = WHO[a.by[0]]?.name, todo = sign && a.st === "p1" ? `Kiểm tra rồi tạo việc.${r.two ? ` ${own ? "Kế toán" : "Chủ shop"} sẽ đồng ý sau.` : ""}` : sign && a.st === "p2" ? `${signed ? `${signed} đã đồng ý, còn chờ bạn.` : "Còn chờ bạn đồng ý."}`
     : a.st === "back" ? (own && sign ? "Chờ kế toán trả lời. Bạn vẫn có thể tạo việc ngay." : acc ? "Trả lời câu hỏi của chủ shop." : "") : a.st === "no" && a.to !== "Cửa hàng" && b ? "Bổ sung chứng từ hoặc ghi lỗ." : "";
-  const more = [a.note ? ["Nguồn", a.note] : 0, both ? ["Cần 2 người đồng ý", `Vì ${r.why}.${free() ? " Ai đồng ý trước cũng được." : ""}`] : 0, a.esc && live ? ["Đã báo", up.slice(0, a.esc).join(", ")] : 0].filter(Boolean);
+  const more = [a.note ? ["Nguồn", a.note] : 0, both ? ["Cần 2 người đồng ý", `${r.why.startsWith("trên") ? `Khoản này ${r.why}` : r.why[0].toUpperCase() + r.why.slice(1)} nên cần thêm một người kiểm tra lại, để tránh nhầm.${free() && (!a.mk || a.kind === "loss") ? " Chủ shop hay kế toán đồng ý trước đều được." : ""}`] : 0, a.esc && live ? ["Đã báo", up.slice(0, a.esc).join(", ")] : 0].filter(Boolean);
   const open_t = a.entry ? `Xem gợi ý bút toán${edit ? ", sửa việc" : ""}` : edit ? "Xem và sửa chi tiết" : sent ? `Xem tin gửi ${toWho(a)}` : "Xem chi tiết";
   const body = a.st === "rej" ? "" : `${more.length ? kv(more) : ""}${entry(a)}${taskFields(a, k, edit, sent)}`;
   return `<article class="prop card" id="act-${a.id}"><details class="ptask" ${folded(k + ":t", needsMe(a) || route()[2] === a.id)}><summary>${sparkle(a)}<span class="ph"><h3>${esc(a.tname || a.name)}</h3><b class="num">${f(a.amt)} <small>VND</small></b></span>
