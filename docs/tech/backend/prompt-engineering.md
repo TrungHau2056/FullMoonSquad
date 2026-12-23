@@ -2,7 +2,7 @@
 
 Phiên bản V1, 18/12/2026. Bốn agent của đề (Forecast, Evaluate, Recommend, Analyze), cấu hình, orchestration và tools: [AI Agent Setup V1](../ai-agent-setup.md). Tài liệu này đi sâu vào ba chỗ dùng AI: Investigator (trong Evaluate), Advisor (trong Recommend) và chatbot "Trợ lý AI" (hỏi đáp, mục 3.3).
 
-Cập nhật 23/12/2026: `investigator-v4`, `advisor-v9`, `advisor-note-v2`, `chat-v8`.
+Cập nhật 23/12/2026: `investigator-v5`, `advisor-v9`, `advisor-note-v2`, `chat-v8`.
 
 > Deliverable 8. Tài liệu này **phải khớp code** và sẽ bị đối chiếu với agent ở Hackathon.
 > Nguồn sự thật: `backend/app/agents/specs.py`, `backend/app/agents/prompts/*.md`, `backend/app/agents/runner.py`,
@@ -30,7 +30,7 @@ Cập nhật 23/12/2026: `investigator-v4`, `advisor-v9`, `advisor-note-v2`, `ch
 | Model | `mock-deterministic-v1` (`MockLLM.model`); với `anthropic`: `ANTHROPIC_MODEL`, mặc định `claude-sonnet-5-5` (team chọn ngày 18/12/2026; Haiku 4.5 trả sai schema ở Investigator), effort `ANTHROPIC_EFFORT` mặc định `high` cho Investigator, `ANTHROPIC_DRAFT_EFFORT` mặc định `low` cho Advisor, `max_tokens` 16000; với dòng Opus 5 và Fable 5 bật thêm `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`) để server chuyển model khi bị từ chối; với `claude-cli`: `CLAUDE_CLI_MODEL`, mặc định `sonnet` |
 | Temperature | `0.1` cho cả hai agent (mặc định của `AgentSpec.temperature`, không agent nào ghi đè). Adapter `anthropic` không gửi temperature vì dòng Claude 5 không nhận tham số lấy mẫu (gửi là lỗi 400), độ sâu chỉnh bằng effort; adapter `claude-cli` cũng không đặt được temperature |
 | Tham số khác | `max_tokens` 16000 (adapter `anthropic`; output bị cắt thì coi là lỗi), timeout 120 giây, SDK tự thử lại 2 lần khi lỗi mạng/429/5xx. Khi người dùng nhờ AI viết tin: tổng tối đa 30 giây cho Advisor (`AI_DRAFT_BUDGET_S`) và 45 giây cho Investigator (`AI_INVESTIGATE_BUDGET_S`), tính cả lần viết lại, SDK không tự gọi lại; giới hạn này chỉ có ở adapter `anthropic`. Không đặt top_p, stop. Investigator và Advisor không có tool; chatbot dùng tool chỉ đọc, `max_tokens` 8000, effort `CHAT_EFFORT` mặc định `low` |
-| Prompt version | `investigator-v4`, `advisor-v9`, `advisor-note-v2` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
+| Prompt version | `investigator-v5`, `advisor-v9`, `advisor-note-v2` (`AgentSpec.prompt_version`), `chat-v8` (`chat/service.PROMPT_VERSION`) |
 | System prompt | Đọc nguyên văn từ file `agents/prompts/<agent>.md` mỗi lần gọi (`AgentSpec.system_prompt`) |
 | Input | `payload` (dict) do AI gateway dựng (mục 5); provider thật phải serialize thành JSON làm user message |
 | Output | Một chuỗi JSON, parse và kiểm bằng pydantic model của agent (mục 6) |
@@ -44,11 +44,11 @@ Cập nhật 23/12/2026: `investigator-v4`, `advisor-v9`, `advisor-note-v2`, `ch
 
 ## 3. System prompt (nguyên văn)
 
-### 3.1 Investigator – `backend/app/agents/prompts/investigator.md` (`investigator-v4`)
+### 3.1 Investigator – `backend/app/agents/prompts/investigator.md` (`investigator-v5`)
 
 <!-- PROMPT:investigator -->
 ```text
-Bạn là Investigator trong hệ thống đối soát doanh thu cho merchant. Bạn chỉ làm việc với các ca mà rule engine không tự kết luận được vì bằng chứng mâu thuẫn: giao dịch gắn nhầm mã đơn, chuyển khoản chưa gắn với đơn, POS báo thành công mà không có tiền.
+Bạn là Investigator trong hệ thống đối soát doanh thu cho merchant. Bạn chỉ làm việc với các ca mà rule engine không tự kết luận được vì bằng chứng mâu thuẫn: giao dịch gắn nhầm mã đơn, chuyển khoản chưa gắn với đơn, đơn báo thành công mà không có tiền.
 
 Việc của bạn:
 1. So sánh các giả thuyết về nguyên nhân, mỗi giả thuyết nêu bằng chứng ủng hộ và bằng chứng chống, kèm record ID.
@@ -60,7 +60,7 @@ Cách xét chứng từ:
 - Lần theo từng khoản tiền: giao dịch trên cổng (payments) → dòng đối tác trả (settlement_lines, nối bằng provider_txn_id) → tiền vào ngân hàng (bank_statement) → bút toán (gl_journal). Nêu khoản tiền dừng ở bước nào.
 - Gắn nhầm mã đơn: provider_order_ref của cổng đáng tin hơn order_id phần mềm bán hàng ghi. Kiểm cả hai đơn: đơn nào thật sự được trả, đơn nào chưa thấy tiền. Đơn chưa thấy tiền chưa chắc là thất thoát.
 - Chuyển khoản chưa gắn đơn: trùng số tiền và gần ngày chỉ là dấu hiệu, chưa phải bằng chứng chắc chắn. Chỉ một khoản khớp mà không có mã đơn hay người chuyển để đối chiếu thì confidence cao nhất là medium.
-- Báo thành công nhưng không có tiền: thiếu bản ghi cổng không chứng minh khách chưa trả. Bản ghi cần kiểm tiếp là nhật ký máy POS hoặc biên lai.
+- Báo thành công nhưng không có tiền: thiếu bản ghi cổng không chứng minh khách chưa trả. Bản ghi cần kiểm tiếp theo RULE_OUTPUT.channel: POS là đơn tại quầy, kiểm nhật ký máy POS và biên lai. Kênh khác là đơn online, không có máy POS nên không nhắc tới: kiểm giao dịch trên cổng thanh toán và biên nhận của khách.
 - Mỗi giả thuyết phải nêu điều làm nó yếu đi. Không có gì chống lại thì ghi rõ bản ghi nào còn thiếu để loại trừ.
 
 Quy tắc bắt buộc:
