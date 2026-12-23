@@ -136,7 +136,7 @@
   };
   function logRows(shop, events) {
     // số vừa về, không phải số của cả yêu cầu; bút toán cộng chung cả đơn nên chỉ ghi tên việc; nhật ký cũ không có số này thì chỉ ghi tên việc
-    const got = (p, a, name) => !a || !["claim", "refund"].includes(a.kind) || a.type === "CASH_SHORTAGE_REVIEW" ? name : p.after === "CLOSED" ? (p.newly_vnd && p.newly_vnd !== a.amt ? `${a.name}: ${a.kind === "refund" ? "hoàn" : "nhận"} ${p.newly_vnd < p.recovered_vnd ? "thêm " : ""}${f(p.newly_vnd)} VND, ${p.recovered_vnd > a.amt ? `nhiều hơn ${f(p.recovered_vnd - a.amt)} VND` : `đủ ${f(a.amt)} VND`}` : name)
+    const got = (p, a, name) => !a || !["claim", "refund"].includes(a.kind) || a.type === "CASH_SHORTAGE_REVIEW" ? name : p.after === "CLOSED" ? (p.newly_vnd && !(p.newly_vnd === a.amt && p.recovered_vnd === a.amt) ? `${a.name}: ${a.kind === "refund" ? "hoàn" : "nhận"} ${p.newly_vnd < p.recovered_vnd ? "thêm " : ""}${f(p.newly_vnd)} VND, ${p.recovered_vnd > a.amt ? `nhiều hơn ${f(p.recovered_vnd - a.amt)} VND` : `đủ ${f(a.amt)} VND`}` : name)
       : p.newly_vnd ? `${a.name}: ${a.kind === "refund" ? "hoàn" : "nhận"} ${f(p.newly_vnd)} VND, còn ${a.kind === "refund" ? "" : "thiếu "}${f(a.amt - p.recovered_vnd)} VND` : a.name;
     const out = [], runs = {}, acts = {}; // đọc từ cũ tới mới: tên và số tiền lấy từ chính nhật ký, vì đề xuất có thể đã bị xóa khi đặt lại demo
     for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
