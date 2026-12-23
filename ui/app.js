@@ -615,7 +615,7 @@ const refOf = (o, p) => (window.API_BRIDGE?.findings[o.id]?.evidence_refs || [])
 function samples(o) {
   if (o.state !== "issue" || !o.id) return [];
   const gmv = window.API_BRIDGE?.findings[o.id]?.gmv_vnd, by = WHO.acc.name, base = [["Mã đơn", o.id], ["Ngày đặt", o.date]], out = [];
-  const add = (name, kind, size, rows) => out.push({name: `${name}-${o.id}.pdf`, kind, size, by, at: "tệp mẫu", mock: rows.filter(r => r[1])});
+  const add = (name, kind, size, rows) => out.push({name: `${name}-${o.id}.pdf`, kind, size, by, mock: rows.filter(r => r[1])});
   add("hoa-don", "Hóa đơn", 118000, [...base, ["Kênh bán", CH[o.ch]], ["Giá trị đơn", gmv ? vnd(gmv) : ""]]);
   if (o.src === "carrier") add("van-don", "Vận đơn, biên bản giao hàng", 236000, [...base, ["Hãng giao hàng", o.p], ["Mã vận đơn", refOf(o, "SHP")], ["Tiền thu hộ", o.calc[0] ? vnd(o.calc[0][1]) : ""]]);
   else if (o.rc === "FALSE_PAYMENT_SUCCESS") add("bien-lai-pos", "Biên lai máy POS", 92000, [...base, ["Cổng thanh toán", o.p], ["Trạng thái máy POS báo", "Thành công"], ["Số tiền", o.exp > 0 ? vnd(o.exp) : ""]]);
@@ -624,15 +624,48 @@ function samples(o) {
 }
 const filesOf = o => { if (!FILES.has(o.id)) FILES.set(o.id, samples(o)); return FILES.get(o.id); };
 const fsize = n => n < 1048576 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace(".", ",")} MB`;
+/* newest first by default; sorting never changes the stored order, so row buttons keep pointing at the right file */
+const FSORT = {new: "Mới thêm trước", kind: "Theo loại", name: "Theo tên tệp"};
+const fileRows = o => { const F = filesOf(o).map((x, i) => [x, i]), t = k => (a, b) => a[0][k].localeCompare(b[0][k], "vi", {numeric: true}), nw = (a, b) => (b[0].ts || 0) - (a[0].ts || 0) || a[1] - b[1];
+  return F.sort(S.fsort === "kind" ? (a, b) => t("kind")(a, b) || nw(a, b) : S.fsort === "name" ? t("name") : nw); };
+const fileRow = (o, x, i) => { const key = `data-k="${o.id}" data-i="${i}"`, img = x.url && x.type !== "application/pdf", see = x.mock ? `type="button" data-do="viewdoc" ${key}` : `href="${x.url}" target="_blank" rel="noopener"`, tag = x.mock ? "button" : "a";
+  return `<li><${tag} class="fth${img ? "" : " pdf"}" ${see} tabindex="-1" aria-hidden="true">${img ? `<img src="${x.url}" alt="">` : "PDF"}</${tag}>
+    <div>${x.mock ? `<b>${x.kind}<span class="chip">Tệp mẫu</span></b>` : `<select class="fkind" data-fkind ${key} aria-label="Loại chứng từ của ${esc(x.name)}">${FKIND.map(k => `<option ${k === x.kind ? "selected" : ""}>${k}</option>`).join("")}</select>`}
+      <span class="sub small">${esc(x.name)}</span><span class="sub small">${fsize(x.size)}${x.mock ? "" : ` · ${esc(x.by)} thêm lúc ${x.at}`}</span></div>
+    <${tag} class="btn sm" ${see} aria-label="Xem ${esc(x.name)}">Xem</${tag}><button class="fdel" data-do="detach" ${key} aria-label="Gỡ ${esc(x.name)}" title="Gỡ tệp">${ic("x", 18, 2)}</button></li>`; };
 function docsCard(o, finding) {
   const by = new Map(); for (const r of finding.evidence_refs || []) { const n = DOCN[r.split("-")[0]] || "Khác"; by.set(n, [...(by.get(n) || []), r]); }
-  const F = filesOf(o), n = (finding.evidence_refs || []).length;
-  return `<section class="card evidence" id="chung-tu"><header><h2>Chứng từ</h2><button class="btn sm" data-do="attach" data-k="${o.id}">${ic("plus", 16, 2.2)}Đính kèm</button></header>
-    <details ${folded(o.id + ":src", false)}><summary>${n} bản ghi từ nguồn dữ liệu</summary>${by.size ? kv([...by].map(([k, r]) => [k, r.map(esc).join("<br>")])) : '<p class="sub">Chưa có mã nguồn.</p>'}<p class="sub small">Giá trị đơn ${vnd(finding.gmv_vnd)}. Dùng các mã này để tra trên phần mềm bán hàng và bảng kê.</p></details>
-    <h3>Tệp đính kèm${F.length ? ` · ${F.length}` : ""}</h3>
-    ${F.length ? `<ul class="files">${F.map((x, i) => `<li>${ic("list", 18)}<div>${x.mock ? `<button class="link" data-do="viewdoc" data-k="${o.id}" data-i="${i}">${esc(x.name)}</button>` : `<a href="${x.url}" target="_blank" rel="noopener">${esc(x.name)}</a>`}<span class="sub small">${x.kind} · ${fsize(x.size)} · ${x.by}, ${x.at}</span></div><button class="link" data-do="detach" data-k="${o.id}" data-i="${i}" aria-label="Gỡ ${esc(x.name)}">Gỡ</button></li>`).join("")}</ul>` : '<p class="sub small">Chưa có tệp nào. Có thể thêm vận đơn, bảng kê, ảnh số dư ví hoặc hóa đơn.</p>'}
-    <p class="sub small">Bản demo: có sẵn tệp mẫu. Tệp bạn thêm chỉ giữ đến khi tải lại trang.</p></section>`;
+  const F = fileRows(o), n = (finding.evidence_refs || []).length;
+  return `<section class="card evidence" id="chung-tu" data-drop="${o.id}"><details ${folded(o.id + ":docs", false)}><summary><h2>Chứng từ</h2><span class="sub">${F.length ? `${F.length} tệp` : "Chưa có tệp"}</span>${ic("go", 18, 2)}</summary>
+    <div class="fbar"><label class="btn sm fadd">${ic("plus", 16, 2.2)}Thêm tệp<input type="file" data-files="${o.id}" multiple accept=".pdf,.png,.jpg,.jpeg" aria-label="Thêm tệp chứng từ"></label>${F.length > 1 ? `<label class="fsort"><span>Sắp xếp</span><select class="in" data-fsort>${Object.entries(FSORT).map(([k, t]) => `<option value="${k}" ${(S.fsort || "new") === k ? "selected" : ""}>${t}</option>`).join("")}</select></label>` : ""}</div>
+    <p class="ferr" role="alert">${esc((S.ferr || {})[o.id] || "")}</p>
+    ${F.length ? `<ul class="files">${F.map(([x, i]) => fileRow(o, x, i)).join("")}</ul>` : ""}
+    <p class="sub small fnote">PDF, PNG, JPG, tối đa ${FMAX} MB. Có thể kéo thả tệp vào khung này. Nhớ che số điện thoại và địa chỉ khách. Bản demo: tệp bạn thêm chỉ giữ đến khi tải lại trang.</p>
+    <details class="fsrc" ${folded(o.id + ":src", false)}><summary>${n} bản ghi từ nguồn dữ liệu</summary>${by.size ? kv([...by].map(([k, r]) => [k, r.map(esc).join("<br>")])) : '<p class="sub">Chưa có mã nguồn.</p>'}<p class="sub small">Giá trị đơn ${vnd(finding.gmv_vnd)}. Dùng các mã này để tra trên phần mềm bán hàng và bảng kê.</p></details></details></section>`;
 }
+/* the file name gives a first guess of the kind; the person can change it on the row */
+const guessKind = n => { const t = n.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/[^a-z0-9]+/g, " ");
+  return FKIND[[/van don|giao hang|bien ban/, /bang ke|doi soat/, /sao ke|ngan hang/, /so du|\bvi\b/, /hoa don|invoice/, /giao dich|bien nhan/, /\bpos\b|bien lai/].findIndex(r => r.test(t))] || "Khác"; };
+function addFiles(oid, list) {
+  const o = byId(oid), bad = [], had = filesOf(o), add = [], ts = Date.now();
+  for (const x of list) {
+    if (!FTYPE.includes(x.type)) bad.push(`${x.name}: chỉ nhận PDF, PNG hoặc JPG.`); else if (!x.size) bad.push(`${x.name}: tệp trống.`); else if (x.size > FMAX * 1048576) bad.push(`${x.name}: lớn hơn ${FMAX} MB.`);
+    else if ([...had, ...add].some(y => y.name === x.name && y.size === x.size)) bad.push(`${x.name}: đã có trong danh sách.`);
+    else add.push({name: x.name, size: x.size, type: x.type, kind: guessKind(x.name), by: WHO[S.role].name, at: now(), ts, url: URL.createObjectURL(x)});
+  }
+  (S.ferr = S.ferr || {})[oid] = bad.join(" "); FOLD.set(oid + ":docs", true);
+  if (add.length) { FILES.set(oid, [...had, ...add]); for (const x of add) say("Đính kèm chứng từ", x.name, oid); toast(add.length > 1 ? `Đã thêm ${add.length} tệp.` : "Đã thêm 1 tệp."); }
+  render(true);
+}
+/* dropping a file beside the box must not make the browser leave the page */
+const hasFiles = e => [...(e.dataTransfer?.types || [])].includes("Files") && $("#chung-tu"), dropBox = e => e.target.closest?.("#chung-tu"), dropOn = el => $("#chung-tu")?.classList.toggle("on", !!el);
+document.addEventListener("dragover", e => { if (!hasFiles(e)) return; e.preventDefault(); const d = dropBox(e); e.dataTransfer.dropEffect = d ? "copy" : "none"; dropOn(d); });
+document.addEventListener("dragleave", e => { if (!e.relatedTarget) dropOn(); });
+document.addEventListener("drop", e => { if (!hasFiles(e)) return; e.preventDefault(); dropOn(); const d = dropBox(e); if (d) addFiles(d.dataset.drop, e.dataTransfer.files); });
+document.addEventListener("change", e => { const d = e.target.dataset;
+  if (d.files) addFiles(d.files, [...e.target.files]);
+  else if (d.fsort != null) { S.fsort = e.target.value; render(true); $("[data-fsort]")?.focus(); }
+  else if (d.fkind != null) { const x = filesOf(byId(d.k))[+d.i]; if (x) { x.kind = e.target.value; render(true); } } });
 const kv = r => `<dl class="kv">${r.map(([k, v, c]) => `<div class="${c || ""}"><dt>${k}</dt><dd class="num${/^-?[\d,]+ VND$/.test(v) ? " one" : ""}">${v}</dd></div>`).join("")}</dl>`;
 const chain = o => `<ol class="chain">${o.chain.map(x => OWED.includes(o.rc) && S.rec[o.id] && x[2] === "miss" ? [x[0], openAmt(o) ? "Đã nhận một phần" : "Đã nhận", openAmt(o) ? "wait" : "ok", ""] : x).map(x => / chuyển tiền$/.test(x[0]) && x[2] === "miss" && x[1] === "Chưa có" && o.age > 0 ? [x[0], `Trễ hạn ${o.age} ngày`, "miss", x[3]] : x).map(x => x[0] === "Ngân hàng" && x[2] !== "ok" ? [x[0], x[1] === "Chưa có" ? "Chưa có giao dịch" : x[1], "na", x[3]] : x).map(([k, t, s, d]) => `<li class="${s}"><i>${s === "ok" ? ic("ok", 13, 3) : s === "miss" ? ic("x", 13, 3) : ""}</i><div><b>${k}</b>${d ? `<time>${d}</time>` : ""}<span>${t}</span></div></li>`).join("")}</ol>`;
 function detail(id) {
@@ -1336,15 +1369,6 @@ const CMD = {
   ckfold() { S.ckshut[S.shop] = !S.ckshut[S.shop]; render(true); },  /* ckshut now means "expanded"; collapsed by default */
   ckopen(el) { S.ck = el.dataset.k; render(true); },
   investigate(el) { window.LIVE?.investigate(el.dataset.k); },
-  attach(el) {
-    const o = byId(el.dataset.k);
-    ask("Đính kèm chứng từ", `<p class="sub">Đơn ${o.id}</p><label>Tệp (PDF, PNG, JPG, tối đa ${FMAX} MB)<input class="in" type="file" name="f" accept=".pdf,.png,.jpg,.jpeg"></label><label>Loại chứng từ<select class="in" name="k">${FKIND.map(k => `<option>${k}</option>`).join("")}</select></label><p class="sub small">Che số điện thoại và địa chỉ khách trước khi đính kèm.</p>`, "Đính kèm", d => {
-      const x = d.get("f"); if (!x || !x.size) return "Chọn một tệp.";
-      if (!FTYPE.includes(x.type)) return "Chỉ nhận PDF, PNG hoặc JPG."; if (x.size > FMAX * 1048576) return `Tệp lớn hơn ${FMAX} MB.`;
-      FILES.set(o.id, [...filesOf(o), {name: x.name, size: x.size, kind: d.get("k"), by: WHO[S.role].name, at: now(), url: URL.createObjectURL(x)}]);
-      say("Đính kèm chứng từ", x.name, o.id); toast("Đã đính kèm.");
-    });
-  },
   viewdoc(el) {
     const x = filesOf(byId(el.dataset.k))[+el.dataset.i]; if (!x) return;
     ask(x.kind, `<div class="docv"><span class="chip o">Tệp mẫu</span><h3>${x.kind}</h3>${kv(x.mock.map(([k, v]) => [k, esc(v)]))}<p class="sub small">Tạo từ số liệu của đơn để minh họa, không phải chứng từ thật.</p></div>`, "Đóng", () => {});
