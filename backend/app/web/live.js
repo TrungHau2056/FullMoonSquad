@@ -61,9 +61,9 @@
       for (let cur = ""; cur !== null;) { const r = await get(`/actions?limit=200${cur && `&cursor=${encodeURIComponent(cur)}`}`); out.push(...r.data); cur = r.next_cursor || null; }
       return out;
     };
-    const [actions, log, consent, settings, contracts, sources, reviews, tasks] = await Promise.all([all(), get("/audit?limit=200"), get("/consent"),
-      get("/settings"), get("/contracts"), get("/sources"), get("/ai/reviews"), get("/tasks")]);
-    return { actions, log: log.data, logMore: !!log.next_cursor, consent, settings, contracts: contracts.data, sources: sources.data, reviews, tasks: tasks.data };
+    const [actions, log, consent, settings, contracts, sources, reviews, tasks, credits, period] = await Promise.all([all(), get("/audit?limit=200"), get("/consent"),
+      get("/settings"), get("/contracts"), get("/sources"), get("/ai/reviews"), get("/tasks"), get("/credits"), get("/period")]);
+    return { actions, log: log.data, logMore: !!log.next_cursor, consent, settings, contracts: contracts.data, sources: sources.data, reviews, tasks: tasks.data, credits, period };
   }
 
   function fill(a, x) {
@@ -173,10 +173,13 @@
       else if (e.event_type === "FEE_VERSION_ADDED") row("Sửa biểu phí", `${NAME[p.provider] || p.provider}: ${p.before} → ${p.after}, từ ${day(p.effective_from)}${p.effective_to ? ` đến ${day(p.effective_to)}` : ""}${p.verified ? "" : ", chờ chủ shop xác nhận"}`, "", `${FROM[p.source]}. Ảnh hưởng ${p.affected_orders} đơn`);
       else if (e.event_type === "FEE_SCHEDULE_CONFIRMED") row("Xác nhận biểu phí đối tác", p.fee_version_ids.length ? `${p.fee_version_ids.length} mức mới` : "", "", "Đối chiếu với hợp đồng");
       else if (e.event_type === "FEE_VERSION_VOIDED") row("Hủy mức biểu phí", `${NAME[p.provider] || p.provider}: ${p.before}, từ ${day(p.effective_from)}. Lý do: ${p.reason}`);
-      else if (e.event_type === "RUN_FINISHED") row(p.trigger ? "Đối soát tự động" : "Đối soát lại", `${p.orders_processed} đơn, bỏ qua ${p.orders_skipped} đơn đã khớp, ${p.orders_changed} đơn đổi kết quả, ${p.need_action} đơn cần xử lý`, "", `${day(p.date_from)} đến ${day(p.date_to)}${p.trigger ? ", sau khi nhập file" : ""}`);
+      else if (e.event_type === "RUN_FINISHED") row(p.trigger ? "Đối soát tự động" : "Đối soát lại", `${p.orders_processed} đơn, bỏ qua ${p.orders_skipped} đơn đã khớp, ${p.orders_changed} đơn đổi kết quả, ${p.need_action} đơn cần xử lý`, "", `${day(p.date_from)} đến ${day(p.date_to)}${!p.trigger ? "" : /^IMP-\w+-\d+$/.test(p.trigger) ? ", sau khi gắn tiền vào đơn" : ", sau khi nhập file"}`);
       else if (e.event_type === "APPROVAL_SETTING_CHANGED") { const c = p.changes || {}, l = c.single_approver_limit_vnd; row("Đổi quy tắc duyệt", [l && `hạn mức ${f(l.before)} VND → ${f(l.after)} VND`, c.approval_order && `thứ tự duyệt: ${ORD[c.approval_order.after][0].toLowerCase()}`, c.second_approver_invite_id && `người duyệt thay: ${p.second_approver_name || "bỏ chỉ định"}`].filter(Boolean).join(", "), "", "Quy tắc duyệt của cửa hàng"); }
       else if (e.event_type === "CHANNEL_ADDED") row("Thêm kênh bán", CH[p.channel] || NAME[p.channel] || p.channel);
       else if (e.event_type === "STAFF_INVITED") row("Mời nhân viên", `${p.name}, ${{ accountant: "Kế toán", approver2: "Người duyệt thay", viewer: "Người xem" }[p.role]}`);
+      else if (e.event_type === "CREDIT_LINKED" || e.event_type === "CREDIT_UNLINKED") row(e.event_type === "CREDIT_LINKED" ? "Gắn tiền vào đơn" : "Gỡ tiền khỏi đơn", `${f(p.amount_vnd)} VND, tiền về ${day(p.value_date)}`, p.order_id, "Sao kê ngân hàng");
+      else if (e.event_type === "PERIOD_LOCKED") row("Khóa kỳ đối soát", `Đến hết ${day(p.until)}. ${p.snapshot.orders} đơn, còn thiếu ${f(p.snapshot.missing_vnd)} VND`);
+      else if (e.event_type === "PERIOD_UNLOCKED") row("Mở khóa kỳ đối soát", `Kỳ đến ${day(p.before)}. Lý do: ${p.reason}`);
       else if (e.event_type === "SETUP_COMPLETED") row("Hoàn thành thiết lập", "");
       else if (e.event_type === "AI_REVIEWED") row("Đánh giá AI", p.passed ? "Đạt cả 4 câu hỏi" : `Chưa đạt ${p.wrong.length}/4 câu hỏi`, p.order_id, p.subject_type === "chat" ? "Câu trả lời của trợ lý" : "Bản nháp AI viết");
       else if (e.event_type === "TASK_ADDED") row("Thêm việc", p.title, p.order_id || "");
