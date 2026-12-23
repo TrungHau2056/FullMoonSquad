@@ -352,6 +352,12 @@ Lỗi: `422 file_unreadable`, `422 mapping_invalid`, `422 mapping_incomplete`, `
 | `POST /runs` | `operate` | `{date_from, date_to, scope: CHANGED / ALL, dry_run}` | `dry_run: true`: `200` số đơn sẽ chạy và bỏ qua, không ghi. `false`: `201` kết quả, cần `Idempotency-Key` |
 | `GET /runs` | `view_settings` | `limit`, `cursor` | Các lần chạy, mới nhất trước |
 | `GET /runs/{id}` | `view_settings` | – | Đơn có thay đổi: trạng thái, số tiền trước và sau, mức phí đã dùng |
+| `GET /credits` | `view_settings` | – | Tiền về chưa rõ đơn (`unknown`) kèm các đơn đang thiếu đúng số tiền đó, và khoản người dùng đã gắn (`linked`). Chỉ gợi ý, không tự gắn |
+| `POST /credits/{line_id}/link` | `operate` | `{order_id}` | Gắn khoản tiền vào đơn rồi đối soát lại. `409`: `already_linked`, `amount_mismatch`, `period_locked`. Cần `Idempotency-Key` |
+| `POST /credits/{line_id}/unlink` | `operate` | – | Gỡ khoản gắn nhầm. `409`: `link_in_use` khi đơn đã có việc xử lý, `wrong_state`, `period_locked`. Cần `Idempotency-Key` |
+| `GET /period` | `view_settings` | – | Ngày khóa, người khóa, số liệu khi khóa |
+| `POST /period/lock` | `operate` | `{until, dry_run}` | `dry_run: true`: chỉ xem số liệu. `409`: `period_locked`, `fee_waiting`, `rerun_needed`. Khóa rồi thì nhập chứng từ, đổi biểu phí, đối soát lại trong kỳ đều bị từ chối |
+| `POST /period/unlock` | `edit_settings` | `{reason}` | Chỉ chủ shop, ghi lý do vào nhật ký. `409`: `wrong_state` |
 
 `CHANGED` chỉ lấy đơn mới, đơn chưa khớp và đơn có thay đổi phí. **Mỗi lần chạy tối đa 100 ngày.** Một shop chạy chưa tới một giây nên API trả kết quả ngay, không chạy nền.
 

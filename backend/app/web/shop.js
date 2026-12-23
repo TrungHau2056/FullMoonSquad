@@ -251,7 +251,9 @@
   function example() {
     const o = whole().filter(x => x.state === "issue" && OWED.includes(x.rc) && openAmt(x) > 0).sort((a, b) => openAmt(b) - openAmt(a))[0]; if (!o) return "";
     const line = `01/12/2026,${openAmt(o)},,${o.p} tra tien don ${o.id},FT-${o.id.slice(4)}`;
-    return [TPL.bank.join(","), line, line, "02/12/2026,,,Dong nay thieu so tien,FT-THIEU-TIEN"].join("\n") + "\n";
+    /* khoản thứ hai không ghi mã đơn, để thử gợi ý theo số tiền */
+    const o2 = whole().filter(x => x !== o && x.state === "issue" && OWED.includes(x.rc) && !atCounter(x) && openAmt(x) > 0).sort((a, b) => openAmt(b) - openAmt(a))[0];
+    return [TPL.bank.join(","), line, ...(o2 ? [`01/12/2026,${openAmt(o2)},,${o2.p} CHUYEN TIEN COD,FT-${+o2.id.slice(4)}9`] : []), line, "02/12/2026,,,Dong nay thieu so tien,FT-THIEU-TIEN"].join("\n") + "\n";
   }
   window.wizard = (k0, choose) => {
     const W = { k: k0, step: 1, name: "", raw: "", map: null, fix: {}, p: null, busy: false, who: me() };
@@ -289,6 +291,7 @@
       ${dup.length ? `<details class="terms"><summary>Dòng trùng (${dup.length})</summary><p class="small">${dup.slice(0, 30).map(x => `Dòng ${x.line_no}: ${esc(x.reason).toLowerCase()}`).join("<br>")}</p></details>` : ""}
       ${W.k === "bank" ? `<div class="note ${p.changes.length ? "g" : ""}"><b>Sau khi nhập:</b> ${p.changes.length ? p.changes.slice(0, 6).map(c => c.received_after_vnd === c.received_before_vnd ? `${c.order_id} đổi kết quả theo mức phí mới` : `${c.order_id} nhận ${f(c.received_after_vnd)} VND${c.missing_after_vnd ? `, còn thiếu ${f(c.missing_after_vnd)} VND` : ", đủ tiền"}`).join("; ") + "." : "không đơn nào đổi kết quả."}${fees ? ` Lần đối soát này cũng áp dụng ${fees} mức phí đã xác nhận.` : ""}</div>${p.rows_outgoing ? `<p class="note">${f(p.rows_outgoing)} dòng tiền ra có nhắc mã đơn. Hệ thống không tự trừ vào đơn vì không biết đó là hoàn khách hay đối tác thu lại. Kiểm tra lại các dòng này.</p>` : ""}` : '<p class="note">Dữ liệu này dùng để tra cứu theo đơn. Kết quả đối soát chỉ đổi khi có sao kê ngân hàng mới.</p>'}`;
     };
+    const loose = () => W.p.records.filter(r => !r.order_id && r.amount_vnd > 0).length;
     const draw = () => {
       const at = get(".body") ? get(".body").scrollTop : 0;
       sheet.className = "sheet wide";
@@ -321,7 +324,7 @@
         if (W.step === 1) { await check(); W.step = W.p.matches_template ? 3 : 2; return; }
         if (W.step === 2) { await check(); if (W.p.missing_fields.length) throw new Error(`Chưa ghép cột: ${W.p.missing_fields.join(", ").toLowerCase()}.`); W.step = 3; return; }
         const r = await send(true), n = r.run ? r.run.orders_changed : 0;
-        W.done = `Đã nhập ${f(r.rows_new)} dòng.${r.run ? ` ${n ? `${n} đơn đổi kết quả` : "Không đơn nào đổi kết quả"}, còn ${r.run.need_action} đơn cần xử lý.` : ""}`;
+        W.done = `Đã nhập ${f(r.rows_new)} dòng.${r.run ? ` ${n ? `${n} đơn đổi kết quả` : "Không đơn nào đổi kết quả"}, còn ${r.run.need_action} đơn cần xử lý.` : ""}${r.run && loose() ? ` ${loose()} khoản tiền chưa rõ đơn, xem ở mục Đơn hàng.` : ""}`;
       }, W.step === 3 ? "Đang nhập…" : "Đang đọc file…"));
     };
     draw();
@@ -385,9 +388,71 @@
     fm.addEventListener("input", look); show();
   };
 
+  /* ---------- tiền về chưa rõ đơn: gợi ý đơn đang thiếu đúng số tiền, người dùng chọn ---------- */
+  const credits = () => data().credits || { unknown: [], linked: [] };
+  const credit = id => credits().unknown.find(x => x.line_id === id);
+  const canLink = () => S.role === "own" || S.role === "acc";
+  const pickLine = (x, c) => `<div class="line"><div><a class="link" href="#/don/${c.order_id}"><b>${c.order_id}</b></a><div class="sub small">${[CH[c.channel], NAME_(c.provider), `đặt ${dmy(c.order_date)}`, c.in_transit ? "Đang về" : ""].filter(Boolean).join(" · ")}</div></div>${canLink() ? `<button class="btn sm" data-do="crlink" data-v="${x.line_id}" data-k="${c.order_id}">Gắn vào đơn</button>` : ""}</div>`;
+  const NAME_ = p => (byProvider(p) || {}).p || p;
+  const byProvider = p => D.orders.find(o => o.shop === S.shop && (bridge.findings[o.id] || {}).provider === p);
+  const creditCard = () => {
+    const { unknown, linked } = credits(); if (!unknown.length && !linked.length) return "";
+    return `<section class="card" id="credits"><header><div><h2>Tiền về chưa rõ đơn</h2>${unknown.length ? '<p class="sub small">Gợi ý các đơn đang thiếu đúng số tiền</p>' : ""}</div>${unknown.length ? `<span class="chip o">${unknown.length} khoản</span>` : ""}</header>
+      ${unknown.map(x => `<div class="crd"><div class="crt"><span>${esc(x.description || "Không có nội dung")}<span class="sub small"> · ${dmy(x.value_date)}</span></span><b class="num">+${f(x.amount_vnd)}</b></div>${x.candidates.map(c => pickLine(x, c)).join("") || '<p class="sub small">Không có đơn nào thiếu đúng số tiền này.</p>'}${x.candidates_total > x.candidates.length ? `<p class="sub small">Và ${x.candidates_total - x.candidates.length} đơn khác cùng số tiền.</p>` : ""}</div>`).join("")}
+      ${linked.length ? `<details class="terms" ${unknown.length ? "" : "open"}><summary>Đã gắn (${linked.length})</summary>${linked.map(x => `<div class="line"><div><a class="link" href="#/don/${x.order_id}"><b>${x.order_id}</b></a><div class="sub small">${f(x.amount_vnd)} VND · ${dmy(x.value_date)} · ${person(x.linked_by)} gắn lúc ${stamp(x.linked_at)}</div></div>${x.can_unlink && canLink() && !isLocked(x.value_date) ? `<button class="link" data-do="crunlink" data-v="${x.line_id}">Gỡ</button>` : ""}</div>`).join("")}</details>` : ""}</section>`;
+  };
+  CMD.crlink = el => {
+    const x = credit(el.dataset.v), id = el.dataset.k; if (!x || L.busy()) return;
+    const others = x.candidates_total - 1;
+    form("Gắn tiền vào đơn", `${kv([["Đơn hàng", id], ["Số tiền", vnd(x.amount_vnd)], ["Ngày tiền về", dmy(x.value_date)], ["Nội dung", esc(x.description || "")]])}${others ? `<p class="note w">Có ${others} đơn khác cũng thiếu số tiền này. Kiểm tra chứng từ trước khi gắn.</p>` : ""}`, "Gắn vào đơn", null,
+      async () => { await post(`/credits/${x.line_id}/link`, { order_id: id }); return `Đã gắn ${f(x.amount_vnd)} VND vào ${id}.`; });
+  };
+  CMD.crunlink = el => { if (L.busy()) return; const u = me(), id = el.dataset.v; L.commit(() => {}, async () => { const r = await L.api(bridge.post(u, `/credits/${id}/unlink`)); return `Đã gỡ khoản tiền khỏi ${r.order_id}.`; }); };
+  const ordersView0 = ordersView;
+  window.ordersView = () => { const h = ordersView0(), c = ["issue", "all"].includes(S.tab) ? creditCard() : ""; return c ? h.replace('<section class="card">', `${c}<section class="card">`) : h; };
+  const detail0 = detail;
+  window.detail = id => {
+    const o = byId(id); let h = detail0(id); if (!o || o.shop !== S.shop) return h;
+    if (isLocked(iso(o.date))) h = h.replace("</h1>", ' <span class="chip">Kỳ đã khóa</span></h1>');
+    const x = credits().unknown.find(u => u.candidates.some(c => c.order_id === id)); if (!x) return h;
+    const box = `<section class="card"><h2>Tiền về trùng số tiền</h2>${kv([["Số tiền", vnd(x.amount_vnd)], ["Ngày tiền về", dmy(x.value_date)], ["Nội dung", esc(x.description || "")]])}${canLink() ? `<div class="acts"><button class="btn sm" data-do="crlink" data-v="${x.line_id}" data-k="${id}">Gắn vào đơn</button></div>` : ""}</section>`;
+    return h.replace('<div class="g2">', `<div class="g2">${box}`);
+  };
+
+  /* ---------- khóa kỳ đối soát ---------- */
+  const period = () => data().period || {};
+  const isLocked = day => !!period().locked_until && day <= period().locked_until;
+  const nextDay = d => { const x = new Date(`${d}T00:00:00Z`); x.setUTCDate(x.getUTCDate() + 1); return x.toISOString().slice(0, 10); };
+  const openFrom = () => (period().locked_until ? nextDay(period().locked_until) : iso(D.shops[S.shop].from));
+  const closing = s => kv([["Đơn trong kỳ", f(s.orders)], ["Đã khớp", f(s.matched)], ["Đang về", `${f(s.in_transit)} đơn, ${vnd(s.in_transit_vnd)}`], ["Chưa khớp, chuyển sang kỳ sau", `${f(s.open)} đơn, ${vnd(s.missing_vnd)}`]]);
+  const lockTab = mine_ => {
+    const p = period(), all = p.locked_until && p.locked_until >= p.last_date;
+    return `${head("Khóa kỳ đối soát", "Sau khi khóa, số liệu của kỳ không thay đổi", S.role === "own" || S.role === "acc" ? (all ? "" : '<button class="btn sm" data-do="lock">${p.locked_until ? "Khóa kỳ tiếp theo" : "Khóa kỳ"}</button>') : "")}
+      ${p.locked_until ? `${kv([["Đã khóa đến hết", dmy(p.locked_until)], ["Người khóa", `${person(p.locked_by)}, ${stamp(p.locked_at)}`]])}<h3 class="grp">Số liệu khi khóa</h3>${closing(p.lock_snapshot)}${mine_ ? '<p class="small"><button class="link" data-do="unlock">Mở khóa</button></p>' : ""}` : '<p class="note">Chưa khóa kỳ nào.</p>'}
+      <h3 class="grp">Trong kỳ đã khóa</h3><table class="rul"><tbody><tr><td>Nhập chứng từ, sao kê</td><td>Không được</td></tr><tr><td>Sửa hoặc hủy biểu phí</td><td>Không được</td></tr><tr><td>Đối soát lại</td><td>Không được</td></tr><tr><td>Ghi nhận tiền về sau ngày khóa</td><td>Được, tính vào kỳ sau</td></tr><tr><td>Mở khóa</td><td>Chủ shop, cần ghi lý do</td></tr></tbody></table>`;
+  };
+  CMD.lock = () => {
+    const p = period(), lo = openFrom(), hi = p.last_date, end = new Date(Date.UTC(+lo.slice(0, 4), +lo.slice(5, 7), 0)).toISOString().slice(0, 10);
+    form("Khóa kỳ đối soát", `<label>Khóa đến hết ngày<input class="in" type="date" name="d" value="${end < hi ? end : hi}" min="${lo}" max="${hi}"></label><div id="lprev"><p class="sub small">Đang tải số liệu…</p></div>`, "Khóa kỳ", q => (q.get("d") ? "" : "Chọn ngày khóa."),
+      async q => { await post("/period/lock", { until: q.get("d") }); return `Đã khóa kỳ đến hết ${dmy(q.get("d"))}.`; });
+    const fm = get("form"); let turn = 0;
+    const look = wait(async () => {
+      const d = new FormData(fm).get("d"), n = ++turn; if (!d) return;
+      const r = await bridge.post(me(), "/period/lock", { until: d, dry_run: true }).catch(() => null), box = get("#lprev");
+      if (n !== turn || !r || !box) return;
+      box.innerHTML = r.ok ? closing(r.data.snapshot) : `<p class="note w">${esc(r.data.detail)}</p>`; get("form>.btn").disabled = !r.ok;
+    });
+    fm.addEventListener("input", look); look();
+  };
+  CMD.unlock = () => form("Mở khóa kỳ", `<p>Kỳ đến hết ${dmy(period().locked_until)} sẽ sửa được trở lại.</p><label>Lý do<input class="in" name="r" maxlength="200" autocomplete="off"></label>`, "Mở khóa", q => (q.get("r").trim().length < 3 ? "Nhập lý do mở khóa." : ""),
+    async q => { await L.api(bridge.post(L.uid("own"), "/period/unlock", { reason: q.get("r").trim() })); return "Đã mở khóa kỳ."; });
+  const home0 = window.home;
+  window.home = () => { const u = period().locked_until, h = home0(); return u ? h.replace(`Dữ liệu đến hết ${D.cutoff}</p>`, `Dữ liệu đến hết ${D.cutoff} · Đã khóa kỳ đến ${dmy(u)}</p>`) : h; };
+
   /* ---------- đối soát lại ---------- */
   window.rerun = () => {
-    const lo = iso(D.shops[S.shop].from), hi = iso(D.cutoff), body = q => ({ date_from: q.get("a"), date_to: q.get("b"), scope: q.get("s") });
+    if (openFrom() > iso(D.cutoff)) return toast("Các kỳ đã khóa. Chủ shop cần mở khóa trước khi đối soát lại.");
+    const lo = openFrom(), hi = iso(D.cutoff), body = q => ({ date_from: q.get("a"), date_to: q.get("b"), scope: q.get("s") });
     const bad = q => (!q.get("a") || !q.get("b") || q.get("a") > q.get("b") ? "Khoảng ngày không hợp lệ." : "");
     form("Đối soát lại", `<div class="fg2"><label>Từ ngày<input class="in" type="date" name="a" value="${lo}" min="${lo}" max="${hi}"></label><label>Đến ngày<input class="in" type="date" name="b" value="${hi}" min="${lo}" max="${hi}"></label></div>
       <fieldset class="pick"><legend>Phạm vi</legend><label><input type="radio" name="s" value="CHANGED" checked> Đơn mới, đơn chưa khớp và đơn có thay đổi</label><label><input type="radio" name="s" value="ALL"> Tất cả đơn trong khoảng ngày</label></fieldset><p class="note" id="rprev">Đang đếm số đơn…</p>`, "Bắt đầu đối soát", bad,
@@ -434,7 +499,7 @@
   };
 
   /* ---------- Thiết lập: cửa hàng, nhân viên, quy tắc duyệt, dữ liệu, hoạt động ---------- */
-  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"], ["terms", "Điều khoản và chia sẻ dữ liệu"]]],
+  SYS_NAV.splice(0, SYS_NAV.length, ["Cửa hàng", [["store", "Thông tin cửa hàng"], ["mem", "Nhân viên và phân quyền"], ["terms", "Điều khoản và chia sẻ dữ liệu"], ["lock", "Khóa kỳ đối soát"]]],
     ["Hoạt động", [["log", "Nhật ký"], ["qa", "Chất lượng AI"]]]);
   window.memTab = mine_ => {
     const staff = S.mem[S.shop] || [], a = (data().settings || {}).approval || {}, alt = staff.find(m => m.invitation_id === a.second_approver_invite_id), lim = f(limit()), both = free() ? "Cả hai, ai duyệt trước cũng được" : "Kế toán trước, chủ shop sau";
@@ -465,7 +530,7 @@
     const acc = kind === "acc", nav = acc ? ACC_NAV : SYS_NAV, key = acc ? "st" : "sy", tabs = Object.fromEntries(nav.flatMap(g => g[1])), title = acc ? "Tài khoản" : "Thiết lập";
     if (force) S[key] = force;
     const t = tabs[S[key]] ? S[key] : nav[0][1][0][0];
-    const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab }[t](S.role === "own");
+    const body = { profile: profileTab, security: securityTab, noti: notiTab, store: storeTab, mem: memTab, terms: termsTab, log: logTab, qa: qaTab, lock: lockTab }[t](S.role === "own");
     return `<div class="hi"><h1>${title}</h1></div><div class="setl"><nav class="snav card" aria-label="${title}">${nav.map(([g, l]) => `<h3 class="grp">${g}</h3>${l.map(([k, v]) => `<button data-do="stab" data-g="${key}" data-t="${k}" ${t === k ? 'aria-current="page"' : ""}>${v}</button>`).join("")}`).join("")}</nav><section class="card stab">${body}</section></div>`;
   };
 
