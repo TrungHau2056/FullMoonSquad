@@ -99,7 +99,7 @@ function rule(a) {
   const single = a.kind !== "claim" || ["Khách hàng", "Cửa hàng"].includes(a.to), shop = byId(a.oid).shop;
   const sum = single ? a.amt : Object.values(S.acts).filter(x => byId(x.oid).shop === shop && x.kind === "claim" && x.to === a.to && !["rej", "cancel"].includes(x.st)).reduce((t, x) => t + x.amt, 0);
   if (a.amt > limit()) return {two: true, why: `trên ${f(limit())} VND`};
-  if (sum > limit()) return {two: true, why: `tổng yêu cầu gửi ${a.to} là ${f(sum)}, trên ${f(limit())} VND`};
+  if (sum > limit()) return {two: true, why: `tổng yêu cầu gửi ${a.to} là ${f(sum)} VND, trên ${f(limit())} VND`};
   return {two: false, why: `đến ${f(limit())} VND, không sửa sổ kế toán`};
 }
 /* Who may agree first is the shop's choice (set-up, Settings). "any": either the accountant or the owner; two-person tasks always need the owner. */
@@ -357,7 +357,7 @@ function home() {
 function chTable() {
   const s = D.shops[S.shop], all = whole().filter(o => !noData(o));
   const rows = Object.entries(s.ch).map(([c, m]) => { const r = all.filter(o => o.ch === c), n = cnt(r), ok = cnt(r.filter(fine)), debt = r.filter(o => o.state === "issue" && !ended(o) && openAmt(o) > 0).reduce((t, o) => t + openAmt(o), 0); return `<tr data-chf="${c}"><td><a href="#/don-hang" data-chf="${c}">${CH[c]}</a></td><td class="num">${f(sumOf(r.filter(o => !atCounter(o)), o => o.got || 0))}</td><td class="num">${f(sumOf(r.filter(o => o.state === "wait"), o => o.net || 0))}</td><td class="num${debt ? " neg" : ""}">${f(debt)}</td><td class="num">${n ? pct(ok / n) : "Chưa có"}</td><td class="num">${String(m.days).replace(".", ",")} ngày</td></tr>`; }).join("");
-  return `<section class="card"><header><h2>Theo kênh bán</h2><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Tiền còn thiếu</th><th class="num">Tỷ lệ khớp</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
+  return `<section class="card"><header><div><h2>Theo kênh bán</h2><p class="sub small">Đơn vị: VND</p></div><a class="link" href="#/kenh">Chi tiết</a></header><div class="wrap"><table class="cht"><thead><tr><th>Kênh</th><th class="num">Đã về</th><th class="num">Đang về</th><th class="num">Tiền còn thiếu</th><th class="num">Tỷ lệ khớp</th><th class="num">Tiền về sau</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
 }
 
 /* ---------- work board ---------- */
@@ -512,7 +512,7 @@ function ordersView() {
 }
 
 /* ---------- one order ---------- */
-const kv = r => `<dl class="kv">${r.map(([k, v, c]) => `<div class="${c || ""}"><dt>${k}</dt><dd class="num">${v}</dd></div>`).join("")}</dl>`;
+const kv = r => `<dl class="kv">${r.map(([k, v, c]) => `<div class="${c || ""}"><dt>${k}</dt><dd class="num${/^-?[\d,]+ VND$/.test(v) ? " one" : ""}">${v}</dd></div>`).join("")}</dl>`;
 const chain = o => `<ol class="chain">${o.chain.map(x => OWED.includes(o.rc) && S.rec[o.id] && x[2] === "miss" ? [x[0], openAmt(o) ? "Đã nhận một phần" : "Đã nhận", openAmt(o) ? "wait" : "ok", ""] : x).map(x => / chuyển tiền$/.test(x[0]) && x[2] === "miss" && x[1] === "Chưa có" && o.age > 0 ? [x[0], `Trễ hạn ${o.age} ngày`, "miss", x[3]] : x).map(x => x[0] === "Ngân hàng" && x[2] !== "ok" ? [x[0], x[1] === "Chưa có" ? "Chưa có giao dịch" : x[1], "na", x[3]] : x).map(([k, t, s, d]) => `<li class="${s}"><i>${s === "ok" ? ic("ok", 13, 3) : s === "miss" ? ic("x", 13, 3) : ""}</i><div><b>${k}</b>${d ? `<time>${d}</time>` : ""}<span>${t}</span></div></li>`).join("")}</ol>`;
 function detail(id) {
   const o = byId(id), back = `<button class="link back" data-do="back">${ic("back", 16, 2.2)} Quay lại</button>`;
@@ -527,7 +527,7 @@ function detail(id) {
   const guess = o.rc === "TRANSFER_UNMATCHED" ? '<p class="note w">Gợi ý theo số tiền và thời gian. Kiểm tra trước khi gắn.</p>' : "";
   /* evidence that disagrees: say what to look at, and that the amount counts once */
   const conflict = ["ORDER_MAPPING_ERROR", "TRANSFER_UNMATCHED"].includes(o.rc) && !shut, hamt = ((host(o).acts || [])[0] || {}).amt;
-  const check = conflict ? `<p class="note w"><b>Cần kiểm tra.</b> Chứng từ chưa thống nhất. Cần xem: ${o.chain.filter(c => c[2] === "miss" || c[0] === "Ngân hàng").map(c => `${c[0].toLowerCase()} ${c[1].split(" · ")[0]}`).join("; ")}.${hamt ? ` Khoản ${f(hamt)} chỉ tính một lần.` : ""}</p>` : "";
+  const check = conflict ? `<p class="note w"><b>Cần kiểm tra.</b> Chứng từ chưa thống nhất. Cần xem: ${o.chain.filter(c => c[2] === "miss" || c[0] === "Ngân hàng").map(c => `${c[0].toLowerCase()} ${c[1].split(" · ")[0]}`).join("; ")}.${hamt ? ` Khoản ${f(hamt)} VND chỉ tính một lần.` : ""}</p>` : "";
   const why = o.state === "ok" ? cashOrder(o) ? "<p>Đã đối chiếu với kiểm quỹ. Khoản này không đi qua ngân hàng.</p>" : "<p>Đơn hàng, sao kê và sổ kế toán đã khớp.</p>" : S.aiDown ? `<p>${o.short}</p><p class="aid"><span class="chip">AI tạm ngừng</span> Không tải được giải thích. <button class="link" data-do="ai">Thử lại</button></p>${check}` : `<p>${o.why}</p><p><b>Đề xuất:</b> ${o.todo}</p>${guess}${check}`;
   const explanation = updatedBalance
     ? `<p>Thiếu ban đầu <span class="num">${vnd(o.exp)}</span> · <strong>Còn phải thu <span class="num">${vnd(v)}</span></strong></p>
@@ -542,7 +542,7 @@ function detail(id) {
     <p class="sub small">Dùng các mã này để kiểm tra trên phần mềm bán hàng và bảng kê trước khi duyệt.</p></details>` : "";
   if (o.state === "ok") return `${back}${top}${proof}`;
   const calc = `<section class="card"><h2>Lịch sử đơn hàng</h2>${chain(o)}</section>
-    <section class="card cols">${o.calc.length ? `<div><h2>Số tiền</h2>${kv([...o.calc.map(([k, n], i) => [k, sg(n), i === o.calc.length - 1 ? "sum" : ""]), [cashOrder(o)?"Thu tại quầy":"Đã về tài khoản", cashOrder(o)?"Theo kiểm quỹ":sg(o.got + (OWED.includes(o.rc) ? S.rec[o.id] || 0 : 0))]])}</div>` : `<div><h2>Số tiền</h2><p class="sub">Không phát sinh phí.</p></div>`}
+    <section class="card cols">${o.calc.length ? `<div><h2>Số tiền</h2>${kv([...o.calc.map(([k, n], i) => [k, vnd(n), i === o.calc.length - 1 ? "sum" : ""]), [cashOrder(o)?"Thu tại quầy":"Đã về tài khoản", cashOrder(o)?"Theo kiểm quỹ":vnd(o.got + (OWED.includes(o.rc) ? S.rec[o.id] || 0 : 0))]])}</div>` : `<div><h2>Số tiền</h2><p class="sub">Không phát sinh phí.</p></div>`}
       <div><h2>Hạn thanh toán</h2>${o.dates.length ? kv(datesOf(o)) + (o.terms ? `<p class="sub small terms">${o.terms}</p>` : "") : '<p class="sub">Không có hạn thanh toán.</p>'}</div></section>`;
   const A = actsOf(o), side = o.state === "wait" ? `<section class="card"><h2>Tiền đang về</h2>${kv([["Dự kiến tiền về", o.due], ["Ân hạn", `Đến hết ${o.grace}`], ["Rủi ro", "0 VND"], ["Kiểm tra lại", o.review]])}<p class="sub small">Chưa quá hạn, không cần liên hệ ${o.p}.</p></section>${askBox(o)}`
     : `${taskPanel(A, o.same ? `<p class="note">Xử lý chung với đơn <a class="link" href="#/don/${o.same}">${o.same}</a>.</p>` : "")}${askBox(o)}`;
@@ -561,18 +561,18 @@ const datesOf = o => o.dates.flatMap(([label, value]) => {
 function feeCard(o) {
   if (!o.fee3 || !o.calc.length) return "";
   const [c, d, b] = o.fee3, off = d != null && d !== c, bad = b !== c;
-  const msg = off ? `${o.p} đã trừ ${f(d)}, ${d > c ? "nhiều" : "ít"} hơn hợp đồng ${f(Math.abs(d - c))}${o.rc === "DUPLICATE_CAPTURE" ? " (do tính phí 2 lần cho cùng một giao dịch)" : ""}.` : bad ? `Kế toán đang ghi nhận phí ${f(b)}, lệch hợp đồng ${f(Math.abs(b - c))}.` : d == null ? `Phí kế toán ghi nhận đúng hợp đồng. ${o.p} chưa trả tiền nên chưa biết họ trừ bao nhiêu, hãy so lại khi tiền về.` : `Phí ${o.p} trừ khớp với hợp đồng.`;
-  return `<section class="card"><h2>Kiểm tra phí</h2>${kv([["Phí theo hợp đồng", f(c)], [`${o.p} thực trừ`, d == null ? '<span class="sub">Chưa có (chưa trả tiền)</span>' : `<span class="${off ? "warn" : ""}">${f(d)}</span>`], ["Kế toán đã ghi nhận", `<span class="${bad ? "warn" : ""}">${f(b)}</span>`]])}<p class="note${off || bad ? " w" : ""}">${msg}</p></section>`;
+  const msg = off ? `${o.p} đã trừ ${f(d)} VND, ${d > c ? "nhiều" : "ít"} hơn hợp đồng ${f(Math.abs(d - c))} VND${o.rc === "DUPLICATE_CAPTURE" ? " (do tính phí 2 lần cho cùng một giao dịch)" : ""}.` : bad ? `Kế toán đang ghi nhận phí ${f(b)} VND, lệch hợp đồng ${f(Math.abs(b - c))} VND.` : d == null ? `Phí kế toán ghi nhận đúng hợp đồng. ${o.p} chưa trả tiền nên chưa biết họ trừ bao nhiêu, hãy so lại khi tiền về.` : `Phí ${o.p} trừ khớp với hợp đồng.`;
+  return `<section class="card"><h2>Kiểm tra phí</h2>${kv([["Phí theo hợp đồng", vnd(c)], [`${o.p} thực trừ`, d == null ? '<span class="sub">Chưa có (chưa trả tiền)</span>' : `<span class="${off ? "warn" : ""}">${vnd(d)}</span>`], ["Kế toán đã ghi nhận", `<span class="${bad ? "warn" : ""}">${vnd(b)}</span>`]])}<p class="note${off || bad ? " w" : ""}">${msg}</p></section>`;
 }
 /* Ask AI: answers come from this order's records only; 5 questions per order per day */
 const TURNS = 5;
 const QS = o => [[openAmt(o) > 0 ? "Vì sao thiếu tiền?" : openAmt(o) < 0 ? "Vì sao thừa tiền?" : o.state === "wait" ? "Khi nào tiền về?" : "Vì sao cần xử lý?", o.state === "wait" ? "due" : "why"], ["Cần xem chứng từ nào?", "docs"], ["Ai duyệt?", "who"]];
 function reply(o, k) {
-  if (k === "why") return `${o.why}${o.calc.length ? " " + o.calc.map(([a, n]) => `${a}: ${sg(n)}`).join(". ") + "." : ""}`;
+  if (k === "why") return `${o.why}${o.calc.length ? " " + o.calc.map(([a, n]) => `${a}: ${vnd(n)}`).join(". ") + "." : ""}`;
   if (k === "docs") { const m = o.chain.filter(c => c[2] === "miss"); return `Chứng từ của đơn: ${o.chain.map(c => `${c[0]} ${c[1]}`).join("; ")}.${m.length ? ` Cần xem kỹ: ${m.map(c => c[0].toLowerCase()).join(", ")}.` : ""}`; }
   if (k === "who") return actsOf(o).length ? actsOf(o).map(a => { const r = rule(a); return `${a.name}: ${r.two ? free() ? "cần chủ shop và kế toán, ai duyệt trước cũng được" : "kế toán duyệt trước, chủ shop duyệt sau" : free() ? "kế toán hoặc chủ shop duyệt" : "kế toán duyệt"} (${r.why}).`; }).join(" ") : "Đơn chưa có việc cần duyệt.";
   if (k === "due") return o.dates.length ? datesOf(o).map(([a, v]) => `${a}: ${v}`).join(". ") + (o.state === "wait" ? ". Rủi ro hiện tại: 0 VND." : ".") : "Đơn không có hạn thanh toán.";
-  if (k === "fee") { const [c, d, b] = o.fee3; return `Phí theo hợp đồng ${f(c)}. ${d == null ? `${o.p} chưa trả tiền nên chưa trừ phí.` : `${o.p} đã trừ ${f(d)}.`} Sổ kế toán ghi ${f(b)}.`; }
+  if (k === "fee") { const [c, d, b] = o.fee3; return `Phí theo hợp đồng ${f(c)} VND. ${d == null ? `${o.p} chưa trả tiền nên chưa trừ phí.` : `${o.p} đã trừ ${f(d)} VND.`} Sổ kế toán ghi ${f(b)} VND.`; }
   return "Chỉ hỗ trợ câu hỏi về đơn này.";
 }
 const topic = (o, q) => { const s = q.toLowerCase(); return /phí/.test(s) && o.fee3 && o.calc.length ? "fee" : /chứng từ|giấy tờ|bằng chứng|hóa đơn/.test(s) ? "docs" : /duyệt/.test(s) ? "who" : /hạn|khi nào|bao giờ|ngày/.test(s) ? "due" : /thiếu|thừa|vì sao|tại sao|lý do/.test(s) ? "why" : ""; };
@@ -718,9 +718,9 @@ function prop(a) {
     ${b ? `<div class="todo">${todo ? `<p class="small">${todo}</p>` : ""}${b}</div>` : ""}${sim ? `<details class="sim"><summary>Demo: giả lập phản hồi</summary>${sim}</details>` : ""}</details></article>`;
 }
 /* journal entry drafted from the books and the bank line */
-const entryText = a => a.entry.map(([s, c, , id, n]) => `${s} ${c} (${id}): ${f(n)}`).join("\n") + (a.later ? "\n" + a.later : "");
+const entryText = a => a.entry.map(([s, c, , id, n]) => `${s} ${c} (${id}): ${f(n)} VND`).join("\n") + (a.later ? "\n" + a.later : "");
 const entry = a => !a.entry ? "" : `<div class="msg ent"><div class="mh"><b>Gợi ý bút toán cho kế toán</b>${a.st === "ok" && ["acc", "own"].includes(S.role) ? `<button class="link" data-act="copy" data-k="${a.oid + a.id}">${ic("copy", 15, 2)} Sao chép</button>` : ""}</div>
-  <table><tbody>${a.entry.map(([s, c, t, id, n]) => `<tr class="${s === "Có" ? "cr" : ""}"><th scope="row">${s} ${c}</th><td>${t}<small>${id}</small></td><td class="num">${f(n)}</td></tr>`).join("")}</tbody></table>${a.later ? `<p class="small">${a.later}</p>` : ""}</div>`;
+  <table><tbody>${a.entry.map(([s, c, t, id, n]) => `<tr class="${s === "Có" ? "cr" : ""}"><th scope="row">${s} ${c}</th><td>${t}<small>${id}</small></td><td class="num">${f(n)} VND</td></tr>`).join("")}</tbody></table>${a.later ? `<p class="small">${a.later}</p>` : ""}</div>`;
 /* evidence summary drafted for the accountant when the owner asks back */
 const answer = o => `${o.why}\n\nChứng từ: ${o.chain.map(c => `${c[0]}: ${c[1]}`).join("; ")}.`;
 
@@ -742,7 +742,7 @@ const CHC = {WEB: "#1d4f9f", POS: "#12a594", SHOPEE: "#8b5cf6", TIKTOK: "#c2417f
 function channels() {
   const s = D.shops[S.shop], all = whole().filter(o => !noData(o)), adv = ADVICE[S.shop] || {}, own = S.role === "own", tab = S.kt === "phi" ? "phi" : "kenh";
   const R = Object.entries(s.ch).map(([c, m]) => [c, chStat(c, m, all)]), T = k => R.reduce((q, [, x]) => q + x[k], 0), N = T("n"), G = T("gmv");
-  const tip = (c, x) => { const a = adv[c]; return esc(`<b>${CH[c]}</b><dl><dt>Doanh thu</dt><dd>${f(x.gmv)}</dd><dt>Đã khớp</dt><dd>${x.ok}/${x.n} đơn</dd><dt>Đang về</dt><dd>${x.wait} đơn</dd><dt>Cần xử lý</dt><dd>${x.iss} đơn</dd><dt>Tiền còn thiếu</dt><dd>${f(x.debt)}</dd>${x.over ? `<dt>Thu thừa</dt><dd>${f(x.over)}</dd>` : ""}<dt>Phí</dt><dd>${f(x.ded)} (${pct(x.fee)})</dd><dt>Tiền về sau</dt><dd>${dd(x.days)} ngày</dd></dl><p>${recFor(c, all, a).t}</p>`); };
+  const tip = (c, x) => { const a = adv[c]; return esc(`<b>${CH[c]}</b><dl><dt>Doanh thu</dt><dd>${f(x.gmv)} VND</dd><dt>Đã khớp</dt><dd>${x.ok}/${x.n} đơn</dd><dt>Đang về</dt><dd>${x.wait} đơn</dd><dt>Cần xử lý</dt><dd>${x.iss} đơn</dd><dt>Tiền còn thiếu</dt><dd>${f(x.debt)} VND</dd>${x.over ? `<dt>Thu thừa</dt><dd>${f(x.over)} VND</dd>` : ""}<dt>Phí</dt><dd>${f(x.ded)} VND (${pct(x.fee)})</dd><dt>Tiền về sau</dt><dd>${dd(x.days)} ngày</dd></dl><p>${recFor(c, all, a).t}</p>`); };
   const lg = r => `<ul class="vlg">${r.map(([col, l, v, w]) => `<li><i style="background:${col}"></i><span>${l}</span><b class="num">${v}</b><em>${w}</em></li>`).join("")}</ul>`, share = (a, b) => (b ? Math.round(a / b * 100) : 0) + "%";
   const bar = (l, v, segs, max, tp) => `<li data-tip="${tp}"><span>${l}</span><i class="trk"><i style="width:${max ? Math.max(segs.reduce((q, y) => q + y[0], 0) / max * 100, 1.5) : 0}%">${segs.filter(y => y[0]).map(([n, col]) => `<i style="flex:${n};background:${col}"></i>`).join("")}</i></i><b class="num">${v}</b></li>`;
   const card = (h, n, sub, inner) => `<article class="vz"><header><h2>${h}</h2><p><b class="num">${n}</b>${sub ? ` <span class="sub small">${sub}</span>` : ""}</p></header>${inner}</article>`;
@@ -750,10 +750,10 @@ function channels() {
   const owe = new Map(); for (const o of all) if (actionable(o) && openAmt(o) > 0) { const w = o.cust ? "Khách còn nợ" : cashOrder(o) ? "Lệch quỹ" : o.p || "Cần xác minh", q = owe.get(w) || [0, 0, 0]; q[o.age > 60 ? 1 : 0] += openAmt(o); q[2] += cnt([o]); owe.set(w, q); }
   const OW = [...owe].sort((a, b) => b[1][0] + b[1][1] - a[1][0] - a[1][1]), omax = OW.length ? OW[0][1][0] + OW[0][1][1] : 0, fmax = Math.max(...R.map(([, x]) => x.fee));
   const BY = [...R].sort((a, b) => b[1].gmv - a[1].gmv), viz = `<div class="vzs">
-    ${card("Doanh thu", f(G), "", `<div class="vzd">${donut(BY.map(([c, x]) => [x.gmv, CHC[c], tip(c, x)]), top ? share(top[1].gmv, G) : "0%", top ? CH[top[0]] : "")}${lg(BY.map(([c, x]) => [CHC[c], CH[c], f(x.gmv), share(x.gmv, G)]))}</div>`)}
+    ${card("Doanh thu", vnd(G), "", `<div class="vzd">${donut(BY.map(([c, x]) => [x.gmv, CHC[c], tip(c, x)]), top ? share(top[1].gmv, G) : "0%", top ? CH[top[0]] : "")}${lg(BY.map(([c, x]) => [CHC[c], CH[c], f(x.gmv), share(x.gmv, G)]))}</div>`)}
     ${card("Đơn hàng", N, "", `<div class="vzd">${donut(ST3.map(([col, l, v]) => [v, col, esc(`<b>${l}</b><p>${v}/${N} đơn</p>`)]), share(T("ok"), N), "đã khớp")}${lg(ST3.map(([col, l, v]) => [col, l, v, share(v, N)]))}</div>`)}
-    ${card("Phí", f(T("ded")), `${pct(T("paid") ? T("ded") / T("paid") : G ? T("ded") / G : 0)} số tiền khách trả`, `<ul class="vbs">${[...R].sort((a, b) => b[1].fee - a[1].fee).map(([c, x]) => bar(CH[c], pct(x.fee), [[x.fee * 1000, CHC[c]]], fmax * 1000, tip(c, x))).join("")}</ul>`)}
-    ${card("Tiền còn thiếu", f(T("debt")), "", OW.length ? `<ul class="vbs">${OW.map(([w, [a, b, n]]) => bar(esc(w), f(a + b), [[a, "#f0a37a"], [b, "#c81410"]], omax, esc(`<b>${esc(w)}</b><dl><dt>Số đơn</dt><dd>${n}</dd><dt>Đến 60 ngày</dt><dd>${f(a)}</dd><dt>Trên 60 ngày</dt><dd>${f(b)}</dd></dl>`))).join("")}</ul><p class="vkey"><span class="a1">Đến 60 ngày</span><span class="a2">Trên 60 ngày</span></p>` : '<p class="sub small">Không có khoản quá hạn.</p>')}
+    ${card("Phí", vnd(T("ded")), `${pct(T("paid") ? T("ded") / T("paid") : G ? T("ded") / G : 0)} số tiền khách trả`, `<ul class="vbs">${[...R].sort((a, b) => b[1].fee - a[1].fee).map(([c, x]) => bar(CH[c], pct(x.fee), [[x.fee * 1000, CHC[c]]], fmax * 1000, tip(c, x))).join("")}</ul>`)}
+    ${card("Tiền còn thiếu", vnd(T("debt")), "", OW.length ? `<ul class="vbs">${OW.map(([w, [a, b, n]]) => bar(esc(w), f(a + b), [[a, "#f0a37a"], [b, "#c81410"]], omax, esc(`<b>${esc(w)}</b><dl><dt>Số đơn</dt><dd>${n}</dd><dt>Đến 60 ngày</dt><dd>${f(a)} VND</dd><dt>Trên 60 ngày</dt><dd>${f(b)} VND</dd></dl>`))).join("")}</ul><p class="vkey"><span class="a1">Đến 60 ngày</span><span class="a2">Trên 60 ngày</span></p>` : '<p class="sub small">Không có khoản quá hạn.</p>')}
   </div>`;
   const RULES = esc(`<b>Cách tính</b><ul><li>Doanh thu: tổng giá trị đơn hàng.</li><li>Tiền còn thiếu: chênh lệch cần kiểm tra theo đối tác, khách nợ hoặc quỹ tiền mặt. Đơn còn trong hạn được tách riêng.</li><li>Phí: phí thanh toán, hoa hồng sàn, phí thu hộ, trên tổng tiền trước phí.</li><li>COD: 7 ngày làm việc từ ngày đặt, ân hạn 1 ngày.</li><li>Tiền còn trong ví sàn: không tính là thiếu.</li></ul>`);
   const body = tab === "phi" ? feeBlock(own)
@@ -805,14 +805,14 @@ function checks(x) {
   const miss = x.n ? x.iss / x.n : 0, owe = x.gmv ? x.debt / x.gmv : 0;
   return [
     ["Đối soát", lvl(miss, .05, .15), `${x.ok}/${x.n} đơn khớp (${x.n ? Math.round(x.ok / x.n * 100) : 0}%)${x.iss ? `, ${x.iss} đơn cần xử lý` : ""}`, "Tính theo đơn cần xử lý; đơn đang về trong hạn không tính. Tốt khi đến 5% số đơn, có vấn đề khi trên 15%."],
-    ["Tiền còn thiếu", x.late ? 2 : lvl(owe, 0, .05), x.debt ? `${f(x.debt)} VND, bằng ${pct(owe)} doanh thu${x.late ? `; ${f(x.late)} quá hạn hơn 60 ngày` : ""}` : "Không có", "Có vấn đề khi bằng hơn 5% doanh thu hoặc có khoản quá hạn hơn 60 ngày."],
+    ["Tiền còn thiếu", x.late ? 2 : lvl(owe, 0, .05), x.debt ? `${f(x.debt)} VND, bằng ${pct(owe)} doanh thu${x.late ? `; ${f(x.late)} VND quá hạn hơn 60 ngày` : ""}` : "Không có", "Có vấn đề khi bằng hơn 5% doanh thu hoặc có khoản quá hạn hơn 60 ngày."],
     ["Phí", lvl(x.fee, .015, .03), `${pct(x.fee)} số tiền khách trả (${f(x.ded)} VND)`, "Tốt khi đến 1,5%, có vấn đề khi trên 3%."],
     ["Tốc độ tiền về", lvl(x.days, 2, 5), `Trung bình ${dd(x.days)} ngày làm việc`, "Tốt khi đến 2 ngày, có vấn đề khi trên 5 ngày."]];
 }
 /* money in the bank that is not sales: shown apart so it never counts as revenue */
 const NONSALE = {interest: "Lãi tiền gửi", owner_or_related_topup: "Chủ hoặc người liên quan nạp thêm", bank_fee: "Phí ngân hàng"};
 const nonSales = s => Object.entries(s.other || {}).filter(([k, v]) => NONSALE[k] && v) // direct transfers, chargebacks and negative payouts belong to orders, already in "Đã về"
-  .map(([k, v]) => [`${NONSALE[k]}${k === "owner_or_related_topup" ? ' <span class="chip o">Cần phân loại</span>' : ""}`, sg(v)]);
+  .map(([k, v]) => [`${NONSALE[k]}${k === "owner_or_related_topup" ? ' <span class="chip o">Cần phân loại</span>' : ""}`, vnd(v)]);
 /* orders of one partner in a date range, for the impact of a fee change */
 const aff = (p, a, b) => (D.days[S.shop] || []).filter(d => d[2] === p && d[0] >= a && (!b || d[0] <= b)).length;
 function feeBlock(own) {
@@ -867,7 +867,7 @@ function memTab(own) {
     <div class="box">${MEMS().map(m => `<div class="line"><i class="av">${esc(m.ini)}</i><div><b>${esc(m.name)}</b>${m.chip ? ` <span class="chip ${m.wait ? "o" : ""}">${m.chip}</span>` : ""}<div class="sub small">${m.role} · ${m.note}</div></div></div>`).join("")}</div>
     <h3 class="grp">Quy tắc duyệt</h3><div class="box">
     ${ordPick(ord(), !own)}
-    <label class="line"><div><b>Hạn mức một người duyệt</b><div class="sub small">Vượt hạn mức cần thêm người thứ hai. Tối đa ${f(MAX)} VND</div></div><input class="in num" data-set="lim" inputmode="numeric" value="${f(limit())}" ${own ? "" : "disabled"}></label>
+    <label class="line"><div><b>Hạn mức một người duyệt (VND)</b><div class="sub small">Vượt hạn mức cần thêm người thứ hai. Tối đa ${f(MAX)} VND</div></div><input class="in num" data-set="lim" inputmode="numeric" value="${f(limit())}" ${own ? "" : "disabled"}></label>
     <div class="line"><div><b>Vượt hạn mức hoặc sửa sổ kế toán</b><div class="sub small">${free() ? "Cần cả kế toán và chủ shop" : "Kế toán duyệt trước, chủ shop duyệt sau"}</div></div><span class="swt on">Bắt buộc</span></div>
     <label class="line"><div><b>Khi không có kế toán</b><div class="sub small">Chủ shop duyệt trước, người được chỉ định duyệt sau${(S.mem[S.shop] || []).length ? "" : ". Mời nhân viên để chỉ định"}</div></div><select class="in" data-set="alt" ${own ? "" : "disabled"}><option value="">Chưa chỉ định</option>${(S.mem[S.shop] || []).map(m => `<option ${S.alt[S.shop] === m.name ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label></div>`;
 }
@@ -915,7 +915,7 @@ function settings(kind, force) {
 function bankView() {
   const s = D.shops[S.shop], all = whole(), ok = all.filter(o => o.state === "ok" && !noData(o)), fin = S.fin[S.shop], t = y => y.reduce((q, o) => q + o.got, 0);
   return `<div class="hi"><div><h1>${esc(s.name)}</h1><p class="sub">Dữ liệu đến hết ngày ${D.cutoff}</p></div></div>${!fin ? "" : `<section class="card"><div class="tiles"><div class="tile c"><span>Tổng đơn</span><b>${cnt(all)}</b></div><div class="tile"><span>Đơn đã khớp</span><b>${cnt(ok)}</b></div><div class="tile b"><span>Doanh thu đã xác minh</span><b class="num">${vnd(t(ok))}</b></div></div></section>`}
-    <section class="card">${fin ? `<h2>Doanh thu đã xác minh theo kênh</h2>${kv(Object.keys(s.ch).map(c => [CH[c], f(t(ok.filter(o => o.ch === c)))]))}<p class="note g">Mục đích: ${esc(fin.purpose).toLowerCase()}. Hết hạn: ${fin.exp}. Chỉ gồm tiền đã nhận của các đơn đã khớp.</p>`
+    <section class="card">${fin ? `<h2>Doanh thu đã xác minh theo kênh</h2>${kv(Object.keys(s.ch).map(c => [CH[c], vnd(t(ok.filter(o => o.ch === c)))]))}<p class="note g">Mục đích: ${esc(fin.purpose).toLowerCase()}. Hết hạn: ${fin.exp}. Chỉ gồm tiền đã nhận của các đơn đã khớp.</p>`
       : '<h2>Shop chưa đồng ý chia sẻ</h2><p class="sub">Cán bộ VPBank chưa xem được số liệu nào của shop này.</p>'}</section>`;
 }
 
@@ -981,11 +981,11 @@ const DO = {
   },
   did(a, o) {
     const out = a.kind === "claim" || a.kind === "refund", firm = out && !["Khách hàng", "Cửa hàng"].includes(a.kind === "refund" ? o.p : a.to), p = a.kind === "refund" ? o.p : a.to, rc = hasMsg(a) && a.msg.trim() ? RCPT(a, o) : null;
-    ask(a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : a.rcpt ? "Xác nhận đã ghi sổ" : "Xác nhận đã sửa", `<label>Số tiền<input class="in num" name="m" inputmode="numeric" value="${f(a.amt)}"></label>
+    ask(a.kind === "claim" ? "Xác nhận đã gửi" : a.kind === "refund" ? "Xác nhận đã hoàn" : a.rcpt ? "Xác nhận đã ghi sổ" : "Xác nhận đã sửa", `<label>Số tiền (VND)<input class="in num" name="m" inputmode="numeric" value="${f(a.amt)}"></label>
       <label><span class="lh">${a.kind === "claim" ? "Mã yêu cầu" : a.kind === "refund" ? "Mã hoàn tiền" : "Số chứng từ"}${firm ? `<button type="button" class="link" data-fill="${a.kind === "refund" ? "HT" : "YC"}-${o.id.slice(4)}">Lấy mã từ ${p} (mô phỏng)</button>` : ""}</span><input class="in" name="r" maxlength="40" placeholder="${firm ? "Nhập mã" : a.kind === "claim" ? "Ví dụ: Zalo 10:00" : "Ví dụ: BT-0123"}"></label>${out ? `<label>Ngày nhắc<input class="in" type="date" name="d" value="${NEXT}" min="2026-12-03"></label>` : ""}${rc ? `<label class="chk"><input type="checkbox" name="c"> Đã kiểm tra người nhận: ${rc[0]} (${rc[2].toLowerCase()})</label>` : ""}`, "Lưu", d => {
       if (rc && !d.get("c")) return "Kiểm tra người nhận tin nhắn trước khi lưu.";
       const m = int(d.get("m")), r = d.get("r").trim(), rem = d.get("d");
-      if (!m || m > a.amt) return `Số tiền từ 1 đến ${f(a.amt)}.`; if (!r) return "Nhập mã."; if (out && (!rem || rem < "2026-12-03")) return "Ngày nhắc phải sau 02/12/2026.";
+      if (!m || m > a.amt) return `Số tiền từ 1 đến ${f(a.amt)} VND.`; if (!r) return "Nhập mã."; if (out && (!rem || rem < "2026-12-03")) return "Ngày nhắc phải sau 02/12/2026.";
       Object.assign(a, {sent: m, ref: r, rem: out ? dmy(rem) : "", st: a.kind === "claim" ? "track" : a.kind === "refund" ? "wait" : "closed"});
       if (a.kind === "loss") { recover(o, a.amt); S.acts[a.of].st = "closed"; }
       say(a.kind === "claim" ? "Đã gửi" : a.kind === "refund" ? "Đã hoàn tiền" : a.rcpt ? "Đã ghi sổ" : "Đã sửa", `${a.name}, ${f(m)} VND, mã ${r}`, o.id); toast(a.st === "closed" ? "Đã lưu." : `Đã lưu. Nhắc ngày ${a.rem}.`);
@@ -998,9 +998,9 @@ const DO = {
     toast(ended(o) ? "Đơn đã hoàn tất." : "Đã lưu. Đơn còn việc chưa xong."); render(true);
   },
   half(a, o) {
-    ask(`${a.to} trả một phần`, `<label>Số tiền đã nhận<input class="in num" name="m" inputmode="numeric" value="${f(Math.max(1, Math.round(openAmt(o) / 2000) * 1000))}"></label>`, "Lưu", d => {
-      const m = int(d.get("m")); if (!m || m >= openAmt(o)) return `Số tiền phải nhỏ hơn ${f(openAmt(o))}.`;
-      recover(o, m); Object.assign(a, {st: "part", esc: 0}); say("Đã thu một phần", `${f(m)} VND, còn thiếu ${f(openAmt(o))} VND`, o.id, BOT, "Sao kê ngân hàng"); receipt(o, m); toast(`Đã lưu. Còn thiếu ${f(openAmt(o))}.`);
+    ask(`${a.to} trả một phần`, `<label>Số tiền đã nhận (VND)<input class="in num" name="m" inputmode="numeric" value="${f(Math.max(1, Math.round(openAmt(o) / 2000) * 1000))}"></label>`, "Lưu", d => {
+      const m = int(d.get("m")); if (!m || m >= openAmt(o)) return `Số tiền phải nhỏ hơn ${f(openAmt(o))} VND.`;
+      recover(o, m); Object.assign(a, {st: "part", esc: 0}); say("Đã thu một phần", `${f(m)} VND, còn thiếu ${f(openAmt(o))} VND`, o.id, BOT, "Sao kê ngân hàng"); receipt(o, m); toast(`Đã lưu. Còn thiếu ${f(openAmt(o))} VND.`);
     });
   },
   deny(a, o) { a.st = "no"; a.esc = 0; say(a.to === "Cửa hàng" ? "Chưa tìm ra khoản thiếu" : `${a.to} từ chối`, a.name, o.id, BOT); render(true); },
@@ -1292,7 +1292,7 @@ document.addEventListener("change", e => {
   else if (d.set === "alt") { S.alt[S.shop] = v; say("Chỉ định người duyệt thứ hai", v || "Bỏ chỉ định", "", null, "Áp dụng khi shop không có kế toán"); toast("Đã lưu."); render(true); }
   else if (d.set === "ord") { S.ord[S.shop] = v; say("Đổi quy tắc duyệt", ORD[v][0], "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); render(true); }
   else if (d.set === "ch") { S.ch = v; render(true); }
-  else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)}.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
+  else if (d.set === "lim") { const n = int(v); if (!n || n > MAX) toast(`Hạn mức từ 1 đến ${f(MAX)} VND.`); else if (n !== limit()) { S.lim[S.shop] = n; say("Đổi hạn mức một người duyệt", `${f(n)} VND`, "", WHO.own, "Quy tắc duyệt của cửa hàng"); toast("Đã lưu."); } render(true); }
   else { S[d.set] = v; $("#list").innerHTML = listHtml(); }
 });
 addEventListener("hashchange", () => { if (route()[0] !== "bat-dau") S.ready = true; render(); $("#main").focus({preventScroll: true}); });
