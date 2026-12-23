@@ -205,8 +205,13 @@
   }
 
   function loadApp() {
-    const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; s.onerror = () => offline("Trang tải chưa đủ, một số nút sẽ không chạy."); document.body.appendChild(s); };
-    load("app.js", () => { if (!bridge.ok) return offline(); syncAdvice(); if (route()[0] === "kenh") render(true); load("live.js", () => load("shop.js", () => load("bank.js", () => load("chat.js")))); });
+    /* Chưa vẽ gì cho tới khi có đủ tiền đã thu và việc đã làm: vẽ sớm thì số tiền, số việc nhảy ngay trước mắt người dùng.
+       Mạng quá chậm thì sau 12 giây vẫn vẽ bằng phần đã có. */
+    bridge.hold = bridge.ok;
+    const show = () => { if (!bridge.hold) return; bridge.hold = false; render(); };
+    if (bridge.hold) setTimeout(show, 12000);
+    const load = (src, then) => { const s = document.createElement("script"); s.src = src; s.onload = then; s.onerror = () => { offline("Trang tải chưa đủ, một số nút sẽ không chạy."); show(); }; document.body.appendChild(s); };
+    load("app.js", () => { if (!bridge.ok) return offline(); syncAdvice(); if (route()[0] === "kenh") render(true); load("live.js", () => load("shop.js", () => load("bank.js", () => load("chat.js", () => LIVE.ready.then(show, show))))); });
   }
 
   /* Không có backend thì app.js chạy bằng số mẫu trong trình duyệt: phải nói rõ, nếu không người dùng tưởng đã lưu. */

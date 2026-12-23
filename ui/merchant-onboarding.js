@@ -45,7 +45,7 @@
   }
   function saveProfile(profile) {
     inMemory = profile;
-    try { sessionStorage.setItem(KEY, JSON.stringify(profile)); } catch {}
+    try { sessionStorage.setItem(KEY, JSON.stringify(profile)); sessionStorage.removeItem("fms.view"); } catch {}
   }
   function mount(opts = {}) {
     if (typeof opts.onComplete !== 'function') throw new TypeError('onComplete is required');
