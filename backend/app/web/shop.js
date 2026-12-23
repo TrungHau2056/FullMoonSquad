@@ -427,7 +427,7 @@
   const closing = s => kv([["Đơn trong kỳ", f(s.orders)], ["Đã khớp", f(s.matched)], ["Đang về", `${f(s.in_transit)} đơn, ${vnd(s.in_transit_vnd)}`], ["Chưa khớp, chuyển sang kỳ sau", `${f(s.open)} đơn, ${vnd(s.missing_vnd)}`]]);
   const lockTab = mine_ => {
     const p = period(), all = p.locked_until && p.locked_until >= p.last_date;
-    return `${head("Khóa kỳ đối soát", "Sau khi khóa, số liệu của kỳ không thay đổi", S.role === "own" || S.role === "acc" ? (all ? "" : '<button class="btn sm" data-do="lock">${p.locked_until ? "Khóa kỳ tiếp theo" : "Khóa kỳ"}</button>') : "")}
+    return `${head("Khóa kỳ đối soát", "Sau khi khóa, số liệu của kỳ không thay đổi", S.role === "own" || S.role === "acc" ? (all ? "" : `<button class="btn sm" data-do="lock">${p.locked_until ? "Khóa kỳ tiếp theo" : "Khóa kỳ"}</button>`) : "")}
       ${p.locked_until ? `${kv([["Đã khóa đến hết", dmy(p.locked_until)], ["Người khóa", `${person(p.locked_by)}, ${stamp(p.locked_at)}`]])}<h3 class="grp">Số liệu khi khóa</h3>${closing(p.lock_snapshot)}${mine_ ? '<p class="small"><button class="link" data-do="unlock">Mở khóa</button></p>' : ""}` : '<p class="note">Chưa khóa kỳ nào.</p>'}
       <h3 class="grp">Trong kỳ đã khóa</h3><table class="rul"><tbody><tr><td>Nhập chứng từ, sao kê</td><td>Không được</td></tr><tr><td>Sửa hoặc hủy biểu phí</td><td>Không được</td></tr><tr><td>Đối soát lại</td><td>Không được</td></tr><tr><td>Ghi nhận tiền về sau ngày khóa</td><td>Được, tính vào kỳ sau</td></tr><tr><td>Mở khóa</td><td>Chủ shop, cần ghi lý do</td></tr></tbody></table>`;
   };

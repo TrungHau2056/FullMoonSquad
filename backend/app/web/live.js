@@ -109,10 +109,12 @@
       fill(a, x);
       if (o.state === "ok" && !o.short) o.short = "Tiền đã về đủ";
       const was = old[o.id + a.id], saved_ = a.msg;
-      for (const k of ["asg", "due", "tname", "chan", "own"]) if (was && was[k]) a[k] = was[k]; // backend chưa lưu người làm và hạn: giữ lựa chọn trong phiên này
+      for (const k of ["asg", "due", "tname", "chan", "own"]) if (was && was[k]) a[k] = was[k]; // lựa chọn đang sửa, chưa gửi lên server: giữ trong phiên này
       // tin nhắn người dùng đang sửa mà bản đã lưu không đổi: giữ chữ đang sửa
       if (was && was.aid === a.aid && was.st === a.st && was.draft0 === saved_ && was.msg) a.msg = was.msg;
       a.draft0 = saved_;
+      const t = x.task; // tên việc, người làm, hạn, kênh đã lưu trên server: còn nguyên sau khi tải lại
+      if (t) Object.assign(a, { ...(t.title ? { tname: t.title } : {}), ...(t.assignee ? { asg: t.assignee } : {}), ...(t.due_date ? { due: t.due_date } : {}), ...(t.channel ? { chan: t.channel } : {}) });
       const all = Math.abs(o.exp), now = x.status === "CANCELLED" && (x.cancel_reason || {}).code === "money_arrived" ? all
         : x.action_type === "REFUND" ? (x.status === "CLOSED" ? all : 0) : CLAIM.includes(x.action_type) ? x.recovered_vnd - (x.recovered_in_source_vnd || 0) + (x.written_off_vnd || 0) : 0;
       if (now) back[o.id] = Math.min(all, (back[o.id] || 0) + now);
@@ -258,9 +260,10 @@
   dialog("yes", (a, o) => {
     const text = a.msg, who = role(), first = a.early && (!a.two || a.by.length > 0);
     return async () => {
+      const task = { title: a.tname || "", assignee: a.asg || null, due_date: a.due || null, channel: a.chan || "" };
       const id = await saved(a, o, text);
       if (first) await receipt(a, o, a.amt);
-      const x = await decide(id, who, "approve", text ? { text } : {});
+      const x = await decide(id, who, "approve", { task, ...(text ? { text } : {}) });
       if (x.status === "CANCELLED") return (x.cancel_reason || {}).code === "money_arrived" ? "Tiền đã về, yêu cầu đã tự hủy." : "Không cần làm nữa, yêu cầu đã tự hủy.";
       if (a.type === "WRITE_OFF" && x.status === "CLOSED") return "Đã duyệt ghi lỗ.";
     };

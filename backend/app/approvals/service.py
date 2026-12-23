@@ -327,7 +327,7 @@ class ApprovalService:
 
     # ------------------------------------------------------------ sơ đồ 4: duyệt
     def decide(self, merchant_id: str, action_id: str, actor: Actor, decision: str, comment: str = "",
-               text: str | None = None) -> dict:
+               text: str | None = None, task: dict | None = None) -> dict:
         """Đọc trạng thái, kiểm quyền và ghi nằm chung một giao dịch: hai người bấm cùng lúc thì người sau thấy kết quả
         của người trước và bị từ chối (wrong_state)."""
         denied = None
@@ -342,6 +342,8 @@ class ApprovalService:
                     self._check_outgoing(a["action_type"], text)
                 if decision == "approve" and text is not None and text != (a.get("draft") or {}).get("text"):
                     a["draft"] = (a.get("draft") or {}) | dict(text=redact(text), edited_by=actor.user_id)
+                if decision == "approve" and task:
+                    a["task"] = task | dict(title=redact(task.get("title") or ""), channel=redact(task.get("channel") or ""))
                 self._apply_decision(a, actor, lv, decision, comment)
         if denied:  # ghi ngoài giao dịch, vì lỗi ném ra trong giao dịch sẽ xóa luôn dòng nhật ký này
             self.bus.publish(ev.ACCESS_DENIED, actor=actor.user_id, merchant_id=merchant_id, subject_id=action_id,

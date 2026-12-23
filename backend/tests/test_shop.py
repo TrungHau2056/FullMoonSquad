@@ -509,6 +509,28 @@ def test_excel_reads_the_visible_sheet_and_never_misreads_decimals():
     assert fr.to_money(fr.read_table(_book("<c><v>1.5E+6</v></c>"))[1][0][1][0]) == 1500000
 
 
+def test_excel_cell_reference_too_long_is_refused_quickly():
+    """Một ô ghi tham chiếu dài hàng trăm nghìn chữ cái từng làm server đứng hàng chục giây."""
+    import time
+
+    from app.services.file_reader import _col
+
+    assert _col("XFD1") == 16383
+    start = time.monotonic()
+    with pytest.raises(ValueError):
+        _col("A" * 300_000 + "1")
+    assert time.monotonic() - start < 1
+
+
+def test_task_fields_chosen_on_approval_are_kept(c):
+    """Tên việc, người làm, hạn và kênh người duyệt chọn phải còn sau khi đọc lại, không chỉ nằm trên trình duyệt."""
+    actor = Actor("u-018-acct", "accountant", "MCH-018")
+    a = c.approvals.draft("MCH-018", "ORD-00047", actor, action_type="CLAIM_CARRIER", rule_text="")["action"]
+    task = dict(title="Gọi J&T", assignee="own", due_date="2026-12-20", channel="Email")
+    c.approvals.decide("MCH-018", a["action_id"], actor, "approve", task=task)
+    assert c.approvals.get("MCH-018", a["action_id"])["task"] == task
+
+
 def test_damaged_excel_says_so():
     raw = bytearray(_book(**{"sharedStrings.xml": "x"}))
     for bad in (bytes(raw[:-30]), _book(**{"sharedStrings.xml": b"<?xml version='1.0' encoding='bogus'?><a/>"})):
