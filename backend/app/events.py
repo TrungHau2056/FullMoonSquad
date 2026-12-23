@@ -37,10 +37,6 @@ TASK_ADDED = "TASK_ADDED"  # việc shop tự ghi
 TASK_MOVED = "TASK_MOVED"
 TASK_REMOVED = "TASK_REMOVED"
 BANK_LEAD_MOVED = "BANK_LEAD_MOVED"  # cán bộ VPBank cập nhật tiến độ tư vấn; shop thấy trong nhật ký
-CREDIT_LINKED = "CREDIT_LINKED"  # người dùng gắn một khoản tiền chưa rõ vào đơn
-CREDIT_UNLINKED = "CREDIT_UNLINKED"
-PERIOD_LOCKED = "PERIOD_LOCKED"
-PERIOD_UNLOCKED = "PERIOD_UNLOCKED"
 PARTNER_EVENT = "PARTNER_EVENT"  # tin từ ngân hàng, cổng, hãng giao
 
 Handler = Callable[[str, str, "str | None", "str | None", dict], None]

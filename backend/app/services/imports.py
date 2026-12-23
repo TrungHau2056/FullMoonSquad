@@ -20,7 +20,6 @@ from ..approvals.service import now
 from ..ingest.pii import PHONE_RE, redact
 from ..rules import calendar as cal
 from .file_reader import plain, read_table, to_date, to_money
-from .period import dmy, locked_until
 
 SOURCES = {"oms": "Phần mềm bán hàng", "bank": "Tài khoản ngân hàng", "books": "Sổ kế toán", "gateway": "Cổng thanh toán, ví điện tử",
            "carrier": "Hãng giao hàng", "marketplace": "Sàn thương mại điện tử"}
@@ -132,7 +131,7 @@ class ImportService:
         cells = [{f: (fixes.get(str(n), {}).get(f) or r[at[f]]).replace(SEP, " ").strip() for f, *_ in fields} for n, r in rows]
         wordy = [f for f, _, kind, _, _ in fields if kind == "text"]
         safe = iter(redact(SEP.join(c[f] for c in cells for f in wordy)).split(SEP)) if wordy else iter(())
-        records, problems, seen, outgoing, until = [], [], set(), 0, locked_until(self.conn, merchant_id)
+        records, problems, seen, outgoing = [], [], set(), 0
         for (n, _), given in zip(rows, cells):
             keys = set(CODE_RE.findall(" ".join(v for f, v in given.items() if f in ("code", "order", "description")).upper()))
             given |= {f: next(safe) for f in wordy}
@@ -167,9 +166,6 @@ class ImportService:
             before = old is not None or known.get(key) is not None or known.get(("same" if code else "any", mark)) is not None
             if before or key in seen:
                 problems.append(line | dict(status="duplicate", field=None, reason="Đã có trong hệ thống" if before else "Lặp lại trong file"))
-                continue
-            if until and day <= until:
-                problems.append(line | dict(status="error", field=None, reason=f"Thuộc kỳ đã khóa đến {dmy(until)}"))
                 continue
             seen.add(key)
             hits = {orders[k] for k in keys if k in orders}
@@ -233,7 +229,7 @@ class ImportService:
                              payload={k: b[k] for k in ("source_type", "file_name", "rows_total", "rows_new", "rows_duplicate", "rows_error", "rows_matched")})
             run = None
             if source == "bank":
-                run = self.fees.run_all(merchant_id, actor, b["import_id"])
+                run = self.fees.run(merchant_id, actor, cal.FIRST_DATE.isoformat(), cal.CUTOFF_DATE.isoformat(), trigger=b["import_id"])
         return b | dict(run=run)
 
     # ------------------------------------------------------------ nguồn dữ liệu, đồng bộ

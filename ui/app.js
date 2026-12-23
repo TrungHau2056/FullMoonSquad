@@ -343,23 +343,15 @@ function sourceNote() {
     ${kv([["Đã về ngân hàng", "Sao kê ngân hàng, bảng kê đối tác"], ["Chưa nhận đủ", "Đơn hàng trừ phí hợp đồng, so với tiền đã về ngân hàng"], ["Đang về", "Đơn hàng, hạn trả trong hợp đồng"], ["Hoàn tiền khách", "Giao dịch thu trùng, đơn hủy chưa hoàn"]])}
     <p class="sub small">Đang dùng: ${on.map(k => SRC[k][0]).join("; ")}. Ứng dụng này và app ngân hàng không đọc được số dư ví MoMo, ZaloPay hay ví sàn, cần mở ví để xem. Mở từng đơn để xem mã chứng từ gốc. <a class="link" href="#/ket-noi">Xem nguồn dữ liệu</a></p></details>`;
 }
-/* ageing report: money still owed per partner, split by days past the due date. Orders without a due date (chargeback, held money, customer debt) have their own column. */
-const AGES = [["1–30 ngày", o => o.age > 0 && o.age <= 30], ["31–60 ngày", o => o.age > 30 && o.age <= 60], ["Trên 60 ngày", o => o.age > 60], ["Chưa có hạn", o => !(o.age > 0)]];
-const owedRows = () => whole().filter(o => missingMoney(o) && !atCounter(o)), owerOf = o => o.cust ? "Khách chưa trả đủ" : o.p || "Chưa rõ đối tác";
+/* money still owed per partner and how late it is. Orders without a day count (chargeback, held money, customer debt) stay in the total but not in the average. */
 function debtors() {
-  const who = new Map(), all = owedRows(), amt = n => n ? f(n) : '<span class="sub">0</span>';
-  for (const o of all) who.set(owerOf(o), [...(who.get(owerOf(o)) || []), o]);
+  const who = new Map(), day = n => n ? `${n} ngày` : '<span class="sub">Chưa tính</span>';
+  for (const o of whole().filter(o => missingMoney(o) && !atCounter(o))) { const k = o.cust ? "Khách chưa trả đủ" : o.p || "Chưa rõ đối tác"; who.set(k, [...(who.get(k) || []), o]); }
   if (!who.size) return "";
-  const ages = AGES.filter(([, fn], i) => i < 3 || all.some(fn)), split = r => ages.map(([, fn], i) => `<td class="num${i === 2 && r.some(fn) ? " neg" : ""}">${amt(sumOf(r.filter(fn), openAmt))}</td>`).join("");
   const kinds = r => [...new Set(r.map(o => seeWallet(o) ? "Quá hạn, xem ví trước" : lateOnly(o) ? gapName(o).replace(" chưa về", "") : o.rc ? "Có chênh lệch" : "Cần xác minh"))].join("; ");
-  const rows = [...who].map(([k, r]) => ({k, r, p: r[0].cust ? "" : r[0].p, n: sumOf(r, openAmt)})).sort((a, b) => b.n - a.n);
-  return `<section class="card agec"><header><div><h2>Tuổi nợ theo đối tác</h2><p class="sub small">Đến hết ${D.cutoff} · Đơn vị: VND</p></div><div class="lh"><button class="link" data-do="agecsv">Xuất CSV</button><button class="link" data-tab="short">Xem từng đơn →</button></div></header><div class="wrap"><table class="cht debt"><thead><tr><th>Đối tác</th><th class="num">Đơn</th><th class="num">Chưa nhận</th>${ages.map(([t]) => `<th class="num">${t}</th>`).join("")}</tr></thead><tbody>${rows.map(x => `<tr ${x.p ? `data-debtor="${esc(x.p)}"` : ""}><td>${x.p ? `<a href="#/don-hang" data-debtor="${esc(x.p)}">${esc(x.k)}</a>` : esc(x.k)}${x.p ? `<div class="sub small">${kinds(x.r)}</div>` : ""}</td><td class="num">${x.r.length}</td><td class="num"><b>${f(x.n)}</b></td>${split(x.r)}</tr>`).join("")}</tbody>
-    <tfoot><tr><td>Tổng</td><td class="num">${all.length}</td><td class="num">${f(sumOf(all, openAmt))}</td>${split(all)}</tr></tfoot></table></div>
-    <p class="sub small">Số ngày tính từ hạn trả trong hợp đồng. Quá hạn là chưa thấy tiền ở ngân hàng, chưa kết luận mất tiền.</p></section>`;
-}
-function saveCsv(name, rows) {
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob(["\ufeff" + rows.map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n") + "\n"], {type: "text/csv"}));
-  a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  const rows = [...who].map(([k, r]) => { const late = r.filter(o => o.age > 0); return {k, r, late, p: r[0].cust ? "" : r[0].p, n: sumOf(r, openAmt), avg: late.length ? Math.round(sumOf(late, o => o.age) / late.length) : 0, max: Math.max(0, ...late.map(o => o.age))}; }).sort((a, b) => b.n - a.n);
+  return `<section class="card"><header><div><h2>Tiền chưa nhận đủ, theo đối tác</h2><p class="sub small">Đơn vị: VND</p></div><button class="link" data-tab="short">Xem từng đơn →</button></header><div class="wrap"><table class="cht debt"><thead><tr><th>Đối tác</th><th class="num">Đơn</th><th class="num">Chưa nhận</th><th class="num">Trễ trung bình</th><th class="num">Trễ lâu nhất</th></tr></thead><tbody>${rows.map(x => `<tr ${x.p ? `data-debtor="${esc(x.p)}"` : ""}><td>${x.p ? `<a href="#/don-hang" data-debtor="${esc(x.p)}">${esc(x.k)}</a>` : esc(x.k)}${x.p ? `<div class="sub small">${kinds(x.r)}</div>` : ""}</td><td class="num">${x.r.length}</td><td class="num neg">${f(x.n)}</td><td class="num">${day(x.avg)}</td><td class="num">${day(x.max)}</td></tr>`).join("")}</tbody></table></div>
+    <p class="sub small">"Quá hạn" là chưa thấy tiền ở ngân hàng, chưa kết luận mất tiền. Số ngày trễ tính từ hạn trả trong hợp đồng.${rows.some(x => x.late.length < x.r.length) ? " Đơn tranh chấp thẻ, bị giữ tiền hoặc khách trả thiếu chưa tính được ngày trễ." : ""}</p></section>`;
 }
 function home() {
   const all = whole(), L = live(), wait = all.filter(o => o.state === "wait" && !noData(o));
@@ -1342,12 +1334,6 @@ const CMD = {
     sheet.showModal(); $("textarea", sheet).focus();
   },
   unlink(el) { const k = el.dataset.s; S.on[k] = false; if (S.how) delete S.how[k]; render(true); }, next() { S.step++; render(); }, prev() { if (!S.step) return showProfile(); S.step--; render(); },
-  agecsv() {
-    const due = o => o.due || ((o.dates || []).find(d => d[0] === "Hạn thanh toán") || [])[1] || "";
-    saveCsv(`tuoi-no-${S.shop}-${isoOf(D.cutoff)}.csv`, [["Đối tác", "Mã đơn", "Ngày đặt", "Hạn trả", "Số ngày quá hạn", "Nhóm tuổi nợ", "Chưa nhận (VND)"],
-      ...owedRows().sort((a, b) => owerOf(a).localeCompare(owerOf(b), "vi") || (b.age || 0) - (a.age || 0)).map(o => [owerOf(o), o.id, o.date, due(o), o.age > 0 ? o.age : "", AGES.find(([, fn]) => fn(o))[0], openAmt(o)])]);
-    toast("Đã tải báo cáo tuổi nợ.");
-  },
   clearOrders() { S.q = S.ch = S.p = ""; S.tab = "all"; render(true); },
   skip() { S.ready = true; open_("#/hom-nay"); },
   first() {
