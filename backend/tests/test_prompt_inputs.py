@@ -2,7 +2,7 @@
 import json
 
 from app import db, repository as repo
-from app.agents.runner import build_pack, handoff
+from app.agents.runner import build_pack, handoff, known_tokens
 from app.agents.specs import AGENTS
 from app.api.main import C
 from app.chat.tools import TOOLS, ToolContext
@@ -17,6 +17,14 @@ def test_investigator_sees_the_money_on_the_other_order(client):
     pack = build_pack(db.MerchantScope(c.conn, "MCH-015"), f, None)
     assert "STL-00133-001" in {x["line_id"] for x in pack["settlement_lines"]}
     assert "BNK-000715" in {x["bank_line_id"] for x in pack["bank_statement"]}
+
+
+def test_investigator_may_name_the_payment_method(client):
+    """AI thật nhắc QR_GATEWAY ở ORD-00085 và bị chặn cả hai lượt vì bị coi là mã nguyên nhân tự đặt."""
+    f = dict(channel="WEB", method="QR_GATEWAY", provider="VNPAY", order_status="COMPLETED",
+             root_cause_code="FALSE_PAYMENT_SUCCESS", category="MADE_UP_CODE")
+    for agent in ("investigator", "advisor", "advisor_note"):
+        assert known_tokens(AGENTS[agent], dict(RULE_OUTPUT=f)) == {"QR_GATEWAY"}
 
 
 def test_only_codes_and_ids_go_from_investigator_to_advisor():

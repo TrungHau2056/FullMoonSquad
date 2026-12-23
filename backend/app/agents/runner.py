@@ -114,8 +114,8 @@ def known_tokens(spec, pack: dict) -> set[str]:
     """Mã viết hoa nằm trong các trường có cấu trúc AI được đọc (không lấy từ UNTRUSTED_DATA)."""
     out: set[str] = set()
     for section, allowed in spec.allowed_fields.items():
-        if section == "RULE_OUTPUT":
-            continue
+        if section == "RULE_OUTPUT":  # chỉ cách bán và cách trả tiền (vd. QR_GATEWAY); mã nguyên nhân vẫn phải thuộc danh mục
+            allowed = [k for k in allowed if k in ("channel", "method", "provider", "order_status")]
         data = pack.get(section) or []
         for r in (data if isinstance(data, list) else [data]):
             for k in allowed:
