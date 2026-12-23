@@ -114,7 +114,7 @@
       ${x ? `<section class="card ${r.status.includes("stuck") ? "bkm" : ""}"><p class="sub small">${r.status.includes("stuck") ? "Vấn đề chính" : "Vấn đề nhỏ, chưa cần gọi"}</p><h2>${why(r)}</h2><p><b>Mở lời:</b> ${x.opener}</p></section>` : `<section class="card"><h2>Chưa có vấn đề cần tư vấn</h2></section>`}
       <section class="card"><div class="tiles money-tiles">
         ${tile("", "Doanh thu 30 ngày", vnd(r.revenue.last_vnd), `${trend(r.revenue)} so với 30 ngày trước`)}
-        ${tile("c", "Tiền đã về từ 01/09", vnd(r.inflow_vnd), `Về ${esc(r.bank_name)} · Đang về ${f(r.in_transit_vnd)}`)}
+        ${tile("c", "Tiền đã về từ 01/09", vnd(r.inflow_vnd), `Về ${esc(r.bank_name)} · Đang về ${f(r.in_transit_vnd)} VND`)}
         ${tile("", "Đơn đã khớp", pc(r.matched, r.orders), `${r.matched}/${r.orders} đơn`)}
         ${tile("b", "Quá hạn", r.overdue_orders ? `${about(r.overdue_vnd)} VND` : "0 VND", `${r.overdue_orders} đơn`)}</div></section>
       <section class="card"><h2>Dịch vụ nên tư vấn</h2>${good.map(o => offer(o, id, x)).join("") || '<p class="sub">Chưa có dịch vụ nào có lý do rõ.</p>'}

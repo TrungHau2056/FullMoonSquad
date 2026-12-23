@@ -167,7 +167,7 @@ tbody tr[data-go]{cursor:pointer} tbody tr[data-go]:hover{background:#f7f9fa}
 .chain .miss span{color:var(--red)} .chain time{display:block;font-size:12.5px;color:var(--ink);margin-top:2px}
 .cols{display:grid;grid-template-columns:1fr 1fr;gap:20px 36px} .cols h2+*{margin-top:6px}
 .kv div{display:flex;justify-content:space-between;gap:18px;padding:9px 0;border-top:1px solid var(--line);font-size:14.5px}
-.kv div:first-child{border-top:0} .kv dt{color:var(--sub)} .kv dd{font-weight:500;text-align:right} .kv .sum dt,.kv .sum dd{font-weight:700;color:var(--ink)}
+.kv div:first-child{border-top:0} .kv dt{color:var(--sub)} .kv dd{font-weight:500;text-align:right} .kv dd.one{white-space:nowrap} .kv .sum dt,.kv .sum dd{font-weight:700;color:var(--ink)}
 
 .tasks{display:grid;gap:10px} .tasks h2,.tgh{display:flex;align-items:center;gap:8px;margin:0} .tasks h2{font-size:18px} .tasks h2 svg{color:var(--green-d)} .tasks h2 span{margin-left:auto;font-size:14px;color:var(--sub);font-weight:500}
 .ph{display:flex;justify-content:space-between;gap:12px;align-items:baseline} .ph h3{font-size:16px} .ph b{font-size:18px}

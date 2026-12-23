@@ -94,7 +94,7 @@
     if (state === "ok") return o;
     o.why = money((f.reasoning || []).join(" ")) || (RC[rc] || ["", ""])[0];
     o.todo = f.extra?.in_wallet ? "Tiền đã ở ví người bán trên sàn. Rút về tài khoản ngân hàng, không cần khiếu nại." : (RC[rc] || ["", "Kiểm tra chứng từ."])[1];
-    o.short = o.exp ? `${o.exp > 0 ? "Thiếu" : "Thừa"} ${num(o.exp)}${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
+    o.short = o.exp ? `${o.exp > 0 ? "Thiếu" : "Thừa"} ${num(o.exp)} VND${due ? `, hạn ${due}` : ""}` : due ? `Hạn ${due}` : o.title;
     o.terms = money((f.date_reasoning || []).join(" "));
     const b = f.net_breakdown || {};
     if (net != null && b.customer_paid != null) {
