@@ -227,6 +227,7 @@
       submitting = true; consentInput.disabled = true; submit.disabled = true;
       submit.textContent = 'Đang thiết lập…';
       try {
+        try { sessionStorage.removeItem("fms.view"); } catch {} // a new profile starts with its own role
         await opts.onComplete(profile);
         saveProfile(profile);
         unmount();
