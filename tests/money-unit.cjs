@@ -34,6 +34,8 @@ async function check(browser, url, width) {
   for (const h of ["#/hom-nay", "#/kenh", "#/don-hang", "#/viec", "#/ket-noi", "#/he-thong"]) await scan(h);
   const tabs = await p.evaluate(() => { location.hash = "#/he-thong"; return [...document.querySelectorAll("[data-do=stab]")].map(b => [b.dataset.g, b.dataset.t]); });
   for (const [g, t] of tabs) { const b = p.locator(`[data-do=stab][data-g="${g}"][data-t="${t}"]`); if (await b.count()) { await b.click(); (await p.evaluate(bare)).forEach(x => found.add(x)); } }
+  await scan("#/hom-nay"); // on the overview tiles the amount and its unit share one line
+  assert.deepEqual(await p.evaluate(() => [...document.querySelectorAll(".money-tiles .tile b")].filter(b => b.offsetHeight > parseFloat(getComputedStyle(b).fontSize) * 2).map(b => b.innerText)), []);
   // one order for each kind of problem and state
   const orders = await p.evaluate(() => [...new Map(inShop().map(o => [o.state + (o.rc || ""), o.id])).values()]);
   assert.ok(orders.length >= 2); for (const id of orders) await scan("#/don/" + id);

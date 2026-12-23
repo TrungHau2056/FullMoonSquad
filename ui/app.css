@@ -578,6 +578,7 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 table.cht{display:table;width:100%;background:none;padding:0} /* .cht is also a tile */
 .tiles.money-tiles{grid-template-columns:repeat(4,minmax(0,1fr))} div.tile{cursor:default}
 @media (max-width:1100px){.tiles.money-tiles{grid-template-columns:1fr 1fr} .money-tiles .tile.b{grid-column:auto} .money-tiles .tile b,.money-tiles .tile.b b{font-size:17px}}
+@media (max-width:460px){.money-tiles .tile{padding:12px 10px} .money-tiles .tile b,.money-tiles .tile.b b{font-size:clamp(13px,8vw - 15.5px,16px)}} /* 48,456,219 VND stays on one line */
 
 /* Shared look: mint texture in the margins, dark green band behind each page title and order header.
    The sign-up screen (merchant-onboarding.js) reads --mint and --band too. */

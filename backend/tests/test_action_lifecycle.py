@@ -42,12 +42,18 @@ def test_claim_tracked_until_full_bank_credit_then_receipt_entries(client, login
     changed = _receipt(client, acct, "ORD-F1818", "bank_credit", 100000)
     assert {"action_id": aid, "before": "COMPLETED_EXTERNALLY", "after": "PARTLY_RECOVERED",
             "recovered_vnd": 100000} in changed
-    changed = _receipt(client, acct, "ORD-F1818", "bank_credit", 147500)
+    _receipt(client, acct, "ORD-F1818", "bank_credit", 40000)  # thu một phần lần hai, trạng thái không đổi
+    changed = _receipt(client, acct, "ORD-F1818", "bank_credit", 107500)
     assert any(c["action_id"] == aid and c["after"] == "CLOSED" for c in changed)
     # Mỗi lần tiền về, hệ thống soạn bút toán Nợ 112 / Có 131, cần 2 người duyệt.
     acts = [x for x in client.get("/api/v1/actions", headers=owner, params={"limit": 200}).json()["data"]
             if x["order_id"] == "ORD-F1818" and x["action_type"] == "RECEIPT_ENTRY"]
-    assert sorted(x["amount_vnd"] for x in acts) == [100000, 147500]
+    assert sorted(x["amount_vnd"] for x in acts) == [40000, 100000, 107500]
+    # Nhật ký ghi đúng số vừa về từng lần, không phải số của cả yêu cầu.
+    log = client.get("/api/v1/audit", headers=owner, params={"limit": 200}).json()["data"]
+    seen = sorted((e["seq"], e["payload"]["newly_vnd"], e["payload"]["recovered_vnd"], e["payload"]["after"]) for e in log
+                  if e["subject_id"] == aid and e["payload"].get("event") == "evidence_found")
+    assert [x[1:] for x in seen] == [(100000, 100000, "PARTLY_RECOVERED"), (40000, 140000, "PARTLY_RECOVERED"), (107500, 247500, "CLOSED")]
     e = acts[0]
     assert e["maker"] == "system:rule-engine" and e["required_approvals"] == 2 and e["receipt_for"] == aid
     assert {(j["account_code"], j["debit_vnd"], j["credit_vnd"]) for j in e["journal_lines"]} == \

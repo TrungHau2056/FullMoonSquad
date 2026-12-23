@@ -135,6 +135,9 @@
     return /-appr2$/.test(id) ? MGR : /^agent:/.test(id) ? AI : BOT;
   };
   function logRows(shop, events) {
+    // số vừa về, không phải số của cả yêu cầu; nhật ký cũ không có số này thì chỉ ghi tên việc
+    const got = (p, a, name) => !a ? name : p.after === "CLOSED" ? (p.newly_vnd && p.newly_vnd < a.amt ? `${a.name}: nhận thêm ${f(p.newly_vnd)} VND, đủ ${f(a.amt)} VND` : name)
+      : p.newly_vnd ? `${a.name}: nhận ${f(p.newly_vnd)} VND, còn thiếu ${f(a.amt - p.recovered_vnd)} VND` : a.name;
     const out = [], runs = {}, acts = {}; // đọc từ cũ tới mới: tên và số tiền lấy từ chính nhật ký, vì đề xuất có thể đã bị xóa khi đặt lại demo
     for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
       const p = e.payload || {}, row = (what, detail, oid, basis) => out.push({ live: true, shop, ts: e.ts, t: e.ts.slice(11, 16), d: day(e.ts), who: actor(shop,e.actor), what, detail: detail || "", oid, basis: basis || "" });
@@ -157,7 +160,7 @@
         else if (p.event === "partner_reply") row("Đã ghi phản hồi của đối tác", name, oid);
         else if (p.event === "evidence_found") {
           if (a && a.kind === "refund") row("Đã xác nhận hoàn tiền", name, oid, "Đối tác xác nhận");
-          else row(p.after === "CLOSED" ? "Tiền đã về đủ" : "Đã thu một phần", name, oid, "Sao kê ngân hàng");
+          else row(p.after === "CLOSED" ? "Tiền đã về đủ" : "Đã thu một phần", got(p, a, name), oid, "Sao kê ngân hàng");
           out.at(-1).who = BOT; // hệ thống tự thấy tiền, không phải người bấm
         }
         else if (p.event === "write_off_approved") row("Đã ghi lỗ", name, oid);
