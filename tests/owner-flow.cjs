@@ -44,7 +44,7 @@ async function check(browser, width) {
   await click("#list [data-go='ORD-00047']:visible");
   await p.waitForSelector(".case");
   assert.match(await p.innerText(".case"),/418,460/);
-  await click(".evidence summary");
+  await click(".evidence > details > summary"); await click(".evidence .fsrc > summary");
   assert.match(await p.innerText(".evidence"),/SHP-000003/);
   await go("don/ORD-02186");
   assert.match(await p.innerText("#main"),/0 VND/);
