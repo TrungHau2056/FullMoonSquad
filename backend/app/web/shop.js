@@ -113,14 +113,10 @@
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="next">${on.length ? "Tiếp tục" : "Dùng dữ liệu mẫu"}</button></div>`
       : `<h1>Đối soát lần đầu</h1><p class="sub">Tìm thấy ${cnt(whole())} đơn từ ${D.shops[S.shop].from} đến ${D.cutoff}. Xong bước này, màn Tổng quan sẽ mở với kết quả.</p>
         <h2 class="runh">Hệ thống sẽ thực hiện</h2>${runList()}
-        <h2 class="runh">Chia sẻ với VPBank (không bắt buộc)</h2>
-        ${Object.entries(PURPOSE).map(([k, p]) => `<label class="chk"><input type="checkbox" data-agree="${k}" ${(S.pick || {})[S.shop + k] ?? !!p.now() ? "checked" : ""}> <span><b>${p.name}.</b> <span class="sub">${p.why}. VPBank xem: ${p.see.charAt(0).toLowerCase() + p.see.slice(1)}.</span></span></label>`).join("")}
-        <p class="sub small">VPBank không xem được mã đơn, thông tin người mua và hợp đồng phí. Mỗi đồng ý có hạn 12 tháng.<br>Không chọn vẫn dùng được mọi tính năng. Bạn có thể đổi lại bất cứ lúc nào trong Thiết lập.</p>
         <div class="acts"><button class="btn" data-do="prev">Quay lại</button><button class="btn p" data-do="first">Bắt đầu đối soát</button></div>`;
     return `<div class="setup"><div class="obar"><div class="obh"><b>Thiết lập cửa hàng</b><span>Bước ${n + 1}/${STEPS.length}: ${STEPS[n]}</span></div><div class="ckbar" role="progressbar" aria-label="Tiến độ thiết lập" aria-valuemin="0" aria-valuemax="${STEPS.length}" aria-valuenow="${n + 1}"><i style="width:${(n + 1) / STEPS.length * 100}%"></i></div></div>
       <section class="card big">${body}</section></div>`;
   };
-  document.addEventListener("change", e => { const k = e.target.dataset?.agree; if (k) (S.pick ||= {})[S.shop + k] = e.target.checked; }); // màn vẽ lại vẫn giữ lựa chọn
   const agree = (p, u = L.uid("own")) => L.api(bridge.post(u, "/consent", { purpose: p.api, scope: p.why, days: 365 }));
   CMD.unshare = el => {
     const p = PURPOSE[el.dataset.p || "fin"], fin = p.now(); if (!fin || L.busy()) return;
@@ -130,8 +126,7 @@
   CMD.share = el => { const p = PURPOSE[el?.dataset.p || "fin"]; form(`Chia sẻ với VPBank: ${p.name.toLowerCase()}`, `${shared(p)}${TERMS}`, "Đồng ý", null, async () => { await agree(p); return "Đã lưu đồng ý."; }); };
   CMD.first = () => {
     if (L.busy()) return;
-    const boxes = [...document.querySelectorAll(".setup [data-agree]")].map(x => { const k = x.dataset.agree, p = PURPOSE[k]; return { k, p, on: x.checked, old: p.now() }; });
-    document.querySelectorAll(".setup button, .setup [data-agree]").forEach(b => { b.disabled = true; });
+    document.querySelectorAll(".setup button").forEach(b => { b.disabled = true; });
     const go = document.querySelector('[data-do="first"]');
     go.innerHTML = '<span class="spin" aria-hidden="true"></span>Đang đối soát…';
     const shop = S.shop, lo = iso(D.shops[shop].from), hi = iso(D.cutoff), u = L.uid("own", shop);
@@ -141,11 +136,6 @@
       if (gone.length) await L.api(bridge.put(u, "/settings/sources", { sources: gone.map(s => ({ source_type: s.source_type, mode: "sample", partner_names: [], status: "ACTIVE" })) }));
       const r = await L.api(bridge.post(u, "/runs", { date_from: lo, date_to: hi, scope: "ALL" }));
       await L.api(bridge.put(u, "/settings/setup"));
-      for (const { k, p, on, old } of boxes) { // chỉ lưu mục vừa đổi: đánh dấu là đồng ý, bỏ dấu là rút lại
-        if (on && !old) await agree(p, u);
-        if (!on && old) await L.api(bridge.post(u, `/consent/${old.id}/revoke`));
-        if (S.pick) delete S.pick[shop + k]; // lần sau lấy theo trạng thái đã lưu
-      }
       S.ready = true; S.step = 0; S.ckshut[shop] = false;
       open_("#/hom-nay");
       return `Đã đối soát ${r.orders_processed} đơn, ${r.need_action} đơn cần xử lý.`;
