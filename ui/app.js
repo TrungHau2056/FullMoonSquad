@@ -541,20 +541,19 @@ function ordersView() {
 
 /* ---------- one order ---------- */
 const layer = (h, tag, cls, body) => `<section class="lay ${cls}"><header><h2>${h}</h2><span class="ltag">${cls === "ai" ? ic("spark", 13, 2) : ""}${tag}</span></header>${body}</section>`;
-/* Investigator: only where records disagree, and only when asked. It suggests; it changes no number and no status. */
+/* Only where records disagree, and only when asked: Investigator studies the records, Advisor writes this note. It changes no number and no status. */
 const AIX = new Map();
 function aiLayer(o) {
   if (!window.LIVE?.investigate || !window.API_BRIDGE?.findings[o.id]?.needs_ai) return "";
-  const x = AIX.get(o.id), name = c => (RCN[c] || [c])[0], li = (t, L) => L?.length ? `<p><b>${t}</b></p><ul>${L.map(i => `<li>${esc(i)}</li>`).join("")}</ul>` : "";
-  const go = t => `<div class="acts"><button class="btn sm" data-do="investigate" data-k="${o.id}">${ic("spark", 16, 2)}${t}</button></div>`;
-  if (S.aiDown) return layer("Phân tích thêm", "AI viết", "ai", '<p class="sub"><span class="chip">AI tạm ngừng</span> Các phần trên không dùng AI nên vẫn đầy đủ.</p>');
-  if (x?.wait) return layer("Phân tích thêm", "AI viết", "ai", '<p class="sub adraft" role="status"><span class="spin g"></span>AI đang so các chứng từ, tối đa khoảng 1 phút.</p>');
-  if (!x?.out) return layer("Phân tích thêm", "AI viết", "ai", `<p class="sub">${x?.err ? "AI chưa phân tích được. Bạn có thể thử lại." : "Chứng từ của đơn này chưa thống nhất. AI có thể so các khả năng và chỉ ra chứng từ cần xem tiếp."}</p>${go(x?.err ? "Thử lại" : "Nhờ AI phân tích")}`);
-  const r = x.out, sure = {high: "cao", medium: "vừa", low: "thấp"}[r.confidence] || r.confidence;
-  return layer("Phân tích thêm", "AI viết", "ai", `<p>${esc(money_(r.summary))}</p>${kv([["Khả năng AI nghiêng về", name(r.root_cause_code)], ["Độ chắc chắn", sure]])}
-    ${r.next_record_to_check ? `<p><b>Nên xem tiếp:</b> ${esc(money_(r.next_record_to_check))}</p>` : ""}
-    <details ${folded(o.id + ":ai", false)}><summary>Lý lẽ của AI</summary>${r.hypotheses.map(h => `<div class="hyp"><b>${esc(name(h.code))}</b>${li("Ủng hộ", h.supporting?.map(money_))}${li("Chưa chắc", h.against?.map(money_))}</div>`).join("")}</details>
-    <p class="sub small">AI chỉ gợi ý, không đổi số liệu hay trạng thái. Kiểm tra chứng từ trước khi quyết định.</p>`);
+  if (!S.aiDown) LIVE.savedNote(o.id);
+  const x = AIX.get(o.id), box = b => layer("AI xem giúp", "AI gợi ý", "ai", b);
+  if (S.aiDown) return box('<p class="sub"><span class="chip">AI tạm ngừng</span> Các phần trên không dùng AI nên vẫn đầy đủ.</p>');
+  if (x?.load) return box('<p class="sub">Đang mở…</p>');
+  if (x?.wait) return box('<p class="sub adraft" role="status"><span class="spin g"></span>AI đang xem chứng từ, có thể mất hơn 1 phút. Bạn vẫn làm việc khác được.</p>');
+  if (!x?.out) return box(`<p class="sub">${x?.err ? "AI chưa xem được đơn này." : "Chứng từ của đơn này chưa khớp nhau."}</p><div class="acts"><button class="btn sm" data-do="investigate" data-k="${o.id}">${ic("spark", 16, 2)}${x?.err ? "Thử lại" : "Nhờ AI xem"}</button></div>`);
+  /* two things only: what happened, what to check next. The cause is named only when AI disagrees with the rules above. */
+  const r = x.out, other = r.cause !== o.rc && RCN[r.cause];
+  return box(`<p>${esc(money_(r.summary))}</p>${other ? `<p><b>AI nghĩ khác:</b> ${esc(other[0])}</p>` : ""}<p><b>Cần kiểm tra:</b> ${esc(money_(r.next_step))}</p>`);
 }
 const money_ = t => String(t || "").replace(/(\d{1,3}(?:\.\d{3})+)\s*₫/g, (_, n) => n.replace(/\./g, ",") + " VND");
 /* records the numbers come from, then files people add. Demo: added files stay in this browser tab only. */

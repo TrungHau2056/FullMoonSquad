@@ -60,7 +60,7 @@ class AnthropicLLM:
         params = dict(model=self.model, max_tokens=16000, system=system,
                       messages=[{"role": "user", "content": USER_TEMPLATE.format(body=body)}])
         if not self.model.startswith(NO_EFFORT_PREFIXES):
-            params["output_config"] = {"effort": self.draft_effort if agent == "advisor" else self.effort}
+            params["output_config"] = {"effort": self.draft_effort if agent.startswith("advisor") else self.effort}
         client = self.client if timeout_s is None else self.client.with_options(timeout=timeout_s, max_retries=0)
         resp = self._create(client, params)
         text = "".join(b.text for b in resp.content if b.type == "text").strip()

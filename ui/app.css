@@ -576,7 +576,7 @@ dl.tf{display:grid;grid-template-columns:1fr;gap:8px;font-size:14px} dl.tf dt{co
 .lay+.lay{border-top:1px solid var(--line);padding-top:16px;margin-top:8px} .lay>header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px} .lay h2{margin:0;font-size:16px}
 .ltag{display:inline-flex;align-items:center;gap:4px;font-size:12.5px;line-height:20px;padding:1px 8px;border-radius:6px;background:#eef1f3;color:#46505a;white-space:nowrap}
 .lay.ai{background:#fbf7ee;border:1px solid #eadfc4!important;border-radius:10px;padding:14px 16px!important} .lay.ai .ltag{background:#f3e6c6;color:#7a5410}
-.lay ul{margin:4px 0 8px;padding-left:20px;list-style:disc} .lay .rcl{margin:0} .hyp{padding:8px 0;border-top:1px solid #eadfc4}
+.lay ul{margin:4px 0 8px;padding-left:20px;list-style:disc} .lay .rcl{margin:0}
 .evidence>header{display:flex;align-items:center;justify-content:space-between;gap:10px} .evidence h3{margin:12px 0 4px;font-size:15px}
 .files{list-style:none;margin:6px 0;padding:0} .files li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)} .files li>div{flex:1;min-width:0;display:grid} .files a{color:var(--green-d);font-weight:600;overflow-wrap:anywhere}
 .files .link{text-align:left;overflow-wrap:anywhere} .docv{border:1px solid var(--line);border-radius:8px;padding:18px;background:#fff} .docv h3{margin:10px 0 6px;font-size:17px}

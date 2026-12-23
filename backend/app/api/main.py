@@ -865,6 +865,31 @@ async def run_agent(agent: Literal["investigator", "advisor"], body: AIRunIn, re
                                        simulate=body.simulate))
 
 
+@r.post("/findings/{finding_id}/analysis", **doc(AI, "AI xem giúp một đơn có chứng từ mâu thuẫn", {
+    404: NOT_FOUND, 409: "Chứng từ của đơn không mâu thuẫn (`no_analysis_needed`)", 429: RATE_LIMITED}))
+async def analyze_order(finding_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Investigator điều tra, Advisor tóm tắt cho chủ shop. Chỉ trả lời của Advisor; không tạo hành động, không đổi số liệu.
+    Đơn đã có lời nhắn và số liệu chưa đổi thì trả lại lời nhắn đó, không gọi AI."""
+    p = gate().check(request, authorization, "run_ai", x_merchant=xm)
+    c = C()
+    f = _check_order_access(c, p, request, finding_id)
+    if not f.get("needs_ai"):
+        raise ProblemError(409, "no_analysis_needed", "Chứng từ của đơn này không mâu thuẫn, không cần AI xem.")
+    recs = c.approvals.recommendations(f)
+    return await adrive(c.runner.analyze_steps(p.merchant_id, f["order_id"], p.user_id, action=recs[0] if recs else None))
+
+
+@r.get("/findings/{finding_id}/analysis", **doc(AI, "Lời nhắn AI đã lưu của một đơn", {404: NOT_FOUND}))
+async def saved_analysis(finding_id: str, request: Request, authorization=Depends(bearer), xm=Depends(x_merchant)):
+    """Không gọi AI. Chưa có, hoặc số liệu của đơn đã đổi từ lúc viết, thì `note` là null."""
+    p = gate().check(request, authorization, "view_orders", x_merchant=xm)
+    c = C()
+    f = _check_order_access(c, p, request, finding_id)
+    recs = c.approvals.recommendations(f)
+    old = c.runner.saved_analysis(p.merchant_id, f["order_id"], action=recs[0] if recs else None) if f.get("needs_ai") else None
+    return old or dict(order_id=f["order_id"], status="NONE", note=None)
+
+
 # ------------------------------------------------------------------ hỏi đáp (chỉ đọc)
 @app.exception_handler(chat_svc.ChatError)
 async def _chat_error(request: Request, e: chat_svc.ChatError):

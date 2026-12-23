@@ -30,7 +30,9 @@ Trên giao diện, duyệt việc là một bước riêng và không gọi AI. 
 (POST /api/v1/actions/{id}/message) thì Advisor mới viết tin gửi đối tác. Tin cho khách và cửa hàng dùng mẫu có sẵn.
 
 Trang đơn chia theo nguồn: Số liệu (chứng từ), Nguyên nhân và Việc nên làm (quy tắc và câu soạn sẵn, không AI),
-Phân tích thêm (Investigator, chỉ ở đơn `needs_ai` và khi bấm nút, POST /api/v1/ai/investigator/run).
+AI xem giúp (chỉ ở đơn `needs_ai` và khi bấm nút, POST /api/v1/findings/{id}/analysis): Investigator điều tra → Advisor
+tóm tắt 2 câu và một việc cần kiểm tra. Bài điều tra đầy đủ chỉ nằm trong nhật ký lượt chạy AI.
+Lời nhắn được lưu kèm dấu vân tay của số liệu (`analysis_key`): mở lại đơn là có ngay, chỉ chạy lại khi số liệu, prompt hoặc model đổi.
 
 Pha 2, khi gọi thẳng API soạn đề xuất (POST /api/v1/findings/{id}/draft):
   rule: recommended_actions(finding) → chọn hành động ứng viên
@@ -81,6 +83,7 @@ Thiết kế này theo nguyên tắc quyền tối thiểu: nếu prompt bị ch
 |---|---|---|---|---|---|
 | Investigator | `agents/prompts/investigator.md` | `investigator-v4` | Có, bọc trong `UNTRUSTED_DATA` | Không, chỉ người trong shop xem | `InvestigatorOutput` |
 | Advisor | `agents/prompts/advisor.md` | `advisor-v8` | Không | Có (hồ sơ gửi đối tác do người gửi) | `AdvisorOutput` |
+| Advisor, lời nhắn trang đơn | `agents/prompts/advisor_note.md` | `advisor-note-v1` | Không | Không, chỉ người trong shop xem | `AdvisorNote` |
 | Chatbot | `chat/prompt.md` | `chat-v8` | Không | Không, chỉ người trong shop xem | Chữ, kiểm bằng `chat/checks.py` |
 
 ## 5. Lớp bảo vệ quanh model
